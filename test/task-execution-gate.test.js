@@ -142,6 +142,25 @@ test('rejects accessors, symbol keys and inherited action properties without inv
   assert.equal(f.calls.length, 0);
 });
 
+test('rejects non-string identifiers without coercing attacker-controlled values', async () => {
+  const f = fixture();
+  let coercions = 0;
+  const hostileIdentifier = { toString() { coercions++; return 'drt_task_123456'; } };
+  const invalidRequests = [
+    { ...validRequest(), taskId: hostileIdentifier },
+    { ...validRequest(), agentId: hostileIdentifier },
+    { ...validRequest(), agentId: Symbol('agent-id') },
+    validRequest({ taskId: hostileIdentifier, operation: 'invoke_tool', tool: 'repo.inspect' })
+  ];
+  for (const request of invalidRequests) {
+    assert.deepEqual(await f.gate.execute(request), {
+      status: 'denied', reason: 'invalid_or_mismatched_request'
+    });
+  }
+  assert.equal(coercions, 0);
+  assert.equal(f.calls.length, 0);
+});
+
 test('fails closed when any trusted context callback or clock throws', async () => {
   const factories = [
     () => fixture({ loadManifest: async () => { throw new Error('db unavailable'); } }),
@@ -155,6 +174,18 @@ test('fails closed when any trusted context callback or clock throws', async () 
     assert.deepEqual(result, { status: 'denied', reason: 'trusted_context_unavailable' });
     assert.equal(f.calls.length, 0);
   }
+});
+
+test('fails closed when persisted capability policy evaluation throws', async () => {
+  const manifest = makeManifest();
+  Object.defineProperty(manifest, 'allowedOperations', {
+    enumerable: true,
+    get() { throw new Error('corrupt persisted policy'); }
+  });
+  const f = fixture({ manifest });
+  const result = await f.gate.execute(validRequest());
+  assert.deepEqual(result, { status: 'denied', reason: 'capability_evaluation_failed' });
+  assert.equal(f.calls.length, 0);
 });
 
 test('reports executor failure as an unknown outcome and does not retry it', async () => {
