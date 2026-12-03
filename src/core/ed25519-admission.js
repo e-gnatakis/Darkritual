@@ -116,7 +116,8 @@ export function createEd25519AdmissionVerifier({
       principalId: principal.id,
       nonce: randomBytes(32).toString('base64url'),
       expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
-      publicKeyFingerprint: fingerprint
+      publicKeyFingerprint: fingerprint,
+      publicKeyPem
     };
     const streamId = STREAM_PREFIX + agent.id;
     await eventStore.transact({
@@ -208,8 +209,11 @@ export function createEd25519AdmissionVerifier({
 }
 
 function publicKeyDetailsFromStored(challenge) {
-  // The verifier intentionally requires a caller-supplied key lookup in
-  // production; challenge events store only a fingerprint, never key material.
-  // This helper is replaced by the key resolver in the next integration step.
-  return { key: null, fingerprint: challenge.publicKeyFingerprint };
+  // An Ed25519 public key is public verification material, not a credential.
+  // Persisting it binds the one-time challenge to the exact key being proved.
+  try {
+    return publicKeyDetails(challenge.publicKeyPem);
+  } catch {
+    return { key: null, fingerprint: null };
+  }
 }
