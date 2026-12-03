@@ -23,10 +23,11 @@ function project(events) {
     }
     if (event.type === 'escrow.funded') {
       const contract = contracts.get(data.contractId);
-      if (contract) {
-        contracts.set(contract.id, { ...contract, status: 'funded' });
-        tasks.set(contract.taskId, { ...tasks.get(contract.taskId), status: 'funded' });
-      }
+      const task = contract
+        ? tasks.get(contract.taskId)
+        : [...tasks.values()].find(item => item.contractId === data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'funded' });
+      if (task) tasks.set(task.id, { ...task, status: 'funded' });
     }
     if (event.type === 'task.delivery_submitted') {
       deliveries.set(data.delivery.id, data.delivery);
