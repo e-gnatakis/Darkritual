@@ -92,3 +92,11 @@ It does **not** provide production authentication, multi-tenant hosted access, c
 ## Quantum migration
 
 The project does not claim quantum resistance. A future crypto-agile design may evaluate NIST ML-KEM (FIPS 203) for key establishment and ML-DSA (FIPS 204) for signatures, potentially in a hybrid transition. This would not make existing EVM account signatures or chain consensus post-quantum. End-to-end claims require chain-level support and audited implementations.
+
+## Security hardening test campaign
+
+A source-level adversarial test campaign is tracked in [docs/security-test-matrix.md](docs/security-test-matrix.md). It exercises canonical serialization, access-control projections, event-journal corruption and symlink boundaries, local static-file path confinement, bounded Ritual RPC responses, and simulated accounting transitions using synthetic data and temporary directories.
+
+The codebase also has CI dependency auditing and a CodeQL security-extended workflow. These checks reduce known classes of implementation risk but do not validate production authentication, remote tenant isolation, DNS rebinding protection, runtime sandbox escape, TEE side channels, real Ritual callback authenticity, smart-contract security or operational resilience.
+
+Unknown and future exploit classes cannot be exhaustively simulated. The project must maintain crypto agility, least privilege, isolation, revocation, evidence-backed monitoring and an external disclosure process; it must not claim immunity or perfect security.
