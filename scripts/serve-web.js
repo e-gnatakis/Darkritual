@@ -18,6 +18,10 @@ const MIME = new Map([
   ['.svg', 'image/svg+xml']
 ]);
 
+/**
+ * Create a local preview HTTP server with static-root confinement and safe defaults.
+ * The caller controls the listening interface; the executable entry point binds only to loopback.
+ */
 export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null } = {}) {
   if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
     throw new TypeError('invalid_ritual_read_only_client');
