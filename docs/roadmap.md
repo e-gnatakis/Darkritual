@@ -131,7 +131,7 @@ Roadmap priorities may change when customer evidence, security review or operati
 
 ## Phase 0.6 — Security hardening and code quality
 
-**Current work:** PR #35, branch security/hardening-and-code-quality. Not yet merged.
+**Status:** PR #35 merged to main. Security hardening is complete for the local prototype; production assurance remains outstanding.
 
 - [x] Add adversarial canonicalization tests for accessors, proxies, prototype-sensitive keys, cycles, sparse arrays, unsupported values and payload limits.
 - [x] Harden idempotency hashing to canonical JSON and reject ambiguous JavaScript values.
