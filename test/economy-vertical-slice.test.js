@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: End-to-end local workflow tests spanning agent services, task negotiation, delivery and simulated settlement.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
