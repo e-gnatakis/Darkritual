@@ -1,0 +1,110 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { dirname, join, basename } from 'node:path';
+
+export class JsonlEventStore {
+  #journalPath;
+  #lockPath;
+  #clock;
+
+  constructor({ journalPath, clock = () => new Date() } = {}) {
+    if (typeof journalPath !== 'string' || journalPath.trim() === '') throw new TypeError('journal_path_required');
+    if (typeof clock !== 'function') throw new TypeError('invalid_clock');
+    this.#journalPath = journalPath;
+    this.#lockPath = join(dirname(journalPath), '.' + basename(journalPath) + '.lock');
+    this.#clock = clock;
+  }
+
+  async #withLock(operation) {
+    await mkdir(dirname(this.#journalPath), { recursive: true });
+    let lock;
+    try {
+      lock = await open(this.#lockPath, 'wx', 0o600);
+    } catch (error) {
+      if (error.code === 'EEXIST') throw new Error('event_store_locked');
+      throw error;
+    }
+    try {
+      return await operation();
+    } finally {
+      await lock.close();
+      await unlink(this.#lockPath).catch(() => {});
+    }
+  }
+
+  async #readUnlocked() {
+    let source;
+    try {
+      source = await readFile(this.#journalPath, 'utf8');
+    } catch (error) {
+      if (error.code === 'ENOENT') return [];
+      throw error;
+    }
+    if (!source) return [];
+    const lines = source.split('\n');
+    if (lines.at(-1) === '') lines.pop();
+    const events = [];
+    const versions = new Map();
+    for (let index = 0; index < lines.length; index += 1) {
+      let event;
+      try {
+        event = JSON.parse(lines[index]);
+      } catch {
+        throw new Error('event_journal_corrupt_at_line_' + (index + 1));
+      }
+      if (!event || typeof event !== 'object' ||
+          typeof event.id !== 'string' || typeof event.streamId !== 'string' ||
+          typeof event.type !== 'string' || !Number.isSafeInteger(event.version) || event.version < 1) {
+        throw new Error('event_journal_invalid_at_line_' + (index + 1));
+      }
+      const expected = (versions.get(event.streamId) ?? 0) + 1;
+      if (event.version !== expected) throw new Error('event_journal_version_gap_at_line_' + (index + 1));
+      versions.set(event.streamId, event.version);
+      events.push(event);
+    }
+    return events;
+  }
+
+  async append({ streamId, expectedVersion, type, actor, correlationId, causationId, payload }) {
+    if (typeof streamId !== 'string' || !streamId.trim() || streamId.length > 160) throw new TypeError('invalid_stream_id');
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) throw new TypeError('invalid_expected_version');
+    if (typeof type !== 'string' || !/^[a-z][a-z0-9_.-]{1,79}$/.test(type)) throw new TypeError('invalid_event_type');
+    if (!actor || typeof actor !== 'object' || typeof actor.type !== 'string' || typeof actor.id !== 'string') {
+      throw new TypeError('invalid_event_actor');
+    }
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) throw new TypeError('invalid_event_payload');
+
+    return this.#withLock(async () => {
+      const events = await this.#readUnlocked();
+      const actualVersion = events.reduce((version, item) => item.streamId === streamId ? item.version : version, 0);
+      if (actualVersion !== expectedVersion) throw new Error('event_stream_version_conflict');
+      const record = {
+        id: randomUUID(), streamId, version: actualVersion + 1, type, schemaVersion: 1,
+        at: this.#clock().toISOString(), actor: structuredClone(actor),
+        correlationId: correlationId ?? null, causationId: causationId ?? null,
+        payload: structuredClone(payload)
+      };
+      const handle = await open(this.#journalPath, 'a', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(record) + '\n', 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      return structuredClone(record);
+    });
+  }
+
+  async read({ streamId, fromVersion = 1 } = {}) {
+    if (!Number.isSafeInteger(fromVersion) || fromVersion < 1) throw new TypeError('invalid_from_version');
+    return this.#withLock(async () => (await this.#readUnlocked())
+      .filter(item => (!streamId || item.streamId === streamId) && item.version >= fromVersion)
+      .map(item => structuredClone(item)));
+  }
+
+  async streamVersion(streamId) {
+    if (typeof streamId !== 'string' || !streamId.trim()) throw new TypeError('invalid_stream_id');
+    return this.#withLock(async () => (await this.#readUnlocked())
+      .reduce((version, item) => item.streamId === streamId ? item.version : version, 0));
+  }
+}
