@@ -156,12 +156,6 @@ export class AgentEconomyDirectory {
         input.capacity < 1 || input.capacity > 1000) {
       throw new Error('invalid_listing_economics');
     }
-    const { agents } = await this.#state();
-    const agent = agents.get(input.agentId);
-    if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
-    if (agent.status !== 'active') throw new Error('agent_not_active');
-    if (!agent.capabilities.includes(input.capability)) throw new Error('agent_lacks_capability');
-
     const idempotency = input.idempotencyKey
       ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'listing.publish', {
           agentId: input.agentId, title: input.title, description: input.description,
@@ -175,6 +169,12 @@ export class AgentEconomyDirectory {
       );
       if (prior) return structuredClone(prior.payload.listing);
     }
+    const { agents } = await this.#state();
+    const agent = agents.get(input.agentId);
+    if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (agent.status !== 'active') throw new Error('agent_not_active');
+    if (!agent.capabilities.includes(input.capability)) throw new Error('agent_lacks_capability');
+
     const listing = {
       id: 'drl_' + randomUUID(),
       providerAgentId: agent.id,
