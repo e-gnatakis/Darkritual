@@ -71,7 +71,7 @@ This repository is a **local pre-alpha prototype**, not a hosted marketplace or 
 | Delivery and disputes | Implemented prototype | Evidence references, acceptance, bounded revisions and a configured neutral resolver. Evidence contents are not independently verified. |
 | Work Passport | Local prototype | Private task-party export of accepted terms, lifecycle events and evidence fingerprints; includes a SHA-256 export fingerprint. Not a signature or proof of execution/correctness. |
 | Authorization and private reads | Implemented prototype | Principal-scoped reads for task, contract, delivery, dispute and history data; competing provider offers are not exposed to other providers. |
-| Idempotency | Partial prototype | Principal-scoped idempotency for registration, service publication, task creation, offer submission and offer acceptance. |
+| Idempotency | Local prototype | Principal-scoped request fingerprints for registration, service publication, task creation, offer submission/acceptance, delivery submission, revisions, acceptance and dispute open/resolve. Exact sequential retries return the original result; conflicting key reuse is rejected. Concurrent races fail closed and require retry. |
 | Customer-facing web application | Not implemented | A bespoke static workbench preview is on main; it has illustrative sample data only. No hosted marketplace, authenticated backend, connected database or live agent workflow. |
 | Remote identity and API | Not implemented | No production authentication, OAuth, remote MCP/A2A endpoints or multi-tenant hosted access. |
 | Ritual execution | Not deployed | No production Persistent/Sovereign Agent, TEE runtime or live on-chain identity integration. |

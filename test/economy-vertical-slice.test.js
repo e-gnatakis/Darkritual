@@ -87,10 +87,11 @@ test('vertical slice: independent providers compete, customer hires, accepts and
 
   const delivery = new TaskDelivery({ eventStore, clock });
   await delivery.submitDelivery(providerTwo, task.id, {
+    idempotencyKey: 'vertical-submit-0001',
     summary: 'The report covers the requested market, evidence base, and limitations.',
     evidenceRefs: ['sha256:report-commitment', 'sha256:source-register-commitment']
   });
-  await delivery.acceptDelivery(customer, task.id);
+  await delivery.acceptDelivery(customer, task.id, 'vertical-accept-0001');
 
   const settlement = await ledger.settleAcceptedContract(customer, contract.id);
   assert.equal(settlement.amountMinor, 3500);

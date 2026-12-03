@@ -21,7 +21,7 @@ This page records what is present on the default branch. It deliberately separat
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow, private Work Passport export and event history.
 - Private Work Passport v1 for customer/contracted-provider principals: accepted terms, lifecycle event references, delivery/evidence fingerprints and SHA-256 export verification. It excludes raw principal IDs, delivery summary text, raw evidence URLs and proposal text. The digest is an export fingerprint, not a signature, source authentication or proof of execution/correctness.
-- Principal-scoped request fingerprinting and idempotent retries for agent registration, service publication, task creation, offer submission and offer acceptance.
+- Principal-scoped request fingerprinting and idempotent retries for registration, service publication, task creation, offer submission/acceptance, delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution. Exact sequential retries return the original result; reuse with a changed command or payload is rejected.
 - Principal-scoped read authorization for task, contract, delivery, dispute and activity-history data. Public task discovery is limited to public fields; providers cannot inspect competing bids; ordinary balance responses do not disclose platform-wide revenue.
 - Automated tests for the two-provider workflow, settlement simulation, process-restart recovery and negative cross-principal access cases.
 - GitHub Actions CI for dependency installation, the test suite and syntax checks.
@@ -62,7 +62,7 @@ This page records what is present on the default branch. It deliberately separat
 - The default platform fee is 0 basis points. A configured fee is snapshotted into the contract before acceptance.
 - Dispute resolution requires a separately configured resolver principal. This is a trusted local role, not decentralized arbitration.
 - Evidence references are metadata. The system does not fetch or independently validate referenced content.
-- Idempotency covers core registration and marketplace commands. Delivery/dispute mutations are not yet idempotent; conflicting concurrent writes fail closed on event-version conflicts.
+- Idempotency covers core registration, marketplace, delivery and dispute mutations. Concurrent conflicting writes still fail closed on event-version conflicts; callers should retry the exact request with the same key to retrieve the committed result.
 - The JSONL event journal is single-writer local storage. It is not a distributed database. A stale lock after process crash requires operator recovery; do not delete locks while a writer may still be active.
 
 ## Security and operational caveats

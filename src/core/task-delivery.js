@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
+import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
 
 const STREAM_ID = 'economy:global';
 
@@ -101,6 +102,10 @@ export class TaskDelivery {
     return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
   }
 
+  async #prior(metadata) {
+    return findIdempotentEvent(await this.#store.read({ streamId: STREAM_ID }), metadata);
+  }
+
   async submitDelivery(context, taskId, input) {
     const actor = principal(context);
     if (!validateText(taskId, 80) || !input || !validateText(input.summary, 3000)) {
@@ -110,6 +115,16 @@ export class TaskDelivery {
         input.evidenceRefs.length > 10 || input.evidenceRefs.some(ref => !validateText(ref, 2048))) {
       throw new Error('invalid_delivery_evidence');
     }
+    const normalizedInput = {
+      summary: input.summary.trim(),
+      evidenceRefs: input.evidenceRefs.map(ref => ref.trim())
+    };
+    const idempotency = createIdempotencyMetadata(
+      actor.id, input.idempotencyKey, 'delivery.submit', { taskId, ...normalizedInput }
+    );
+    const priorEvent = await this.#prior(idempotency);
+    if (priorEvent) return structuredClone(priorEvent.payload.delivery);
+
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
@@ -124,19 +139,30 @@ export class TaskDelivery {
       contractId: contract.id,
       providerPrincipalId: actor.id,
       revision: revisionCount + 1,
-      summary: input.summary.trim(),
-      evidenceRefs: input.evidenceRefs.map(ref => ref.trim()),
+      summary: normalizedInput.summary,
+      evidenceRefs: normalizedInput.evidenceRefs,
       status: 'submitted',
       submittedAt: this.#clock().toISOString()
     };
     if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
-    await this.#append('task.delivery_submitted', actor, { taskId, delivery });
+    await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency });
     return structuredClone(delivery);
   }
 
-  async requestRevision(context, taskId, reason) {
+  async requestRevision(context, taskId, reason, idempotencyKey) {
     const actor = principal(context);
     if (!validateText(taskId, 80) || !validateText(reason, 1000)) throw new Error('invalid_revision_request');
+    const normalizedReason = reason.trim();
+    const idempotency = createIdempotencyMetadata(
+      actor.id, idempotencyKey, 'delivery.revision_request', { taskId, reason: normalizedReason }
+    );
+    const priorEvent = await this.#prior(idempotency);
+    if (priorEvent) return {
+      taskId: priorEvent.payload.taskId,
+      status: 'in_progress',
+      revisionCount: priorEvent.payload.revisionCount
+    };
+
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
@@ -149,37 +175,56 @@ export class TaskDelivery {
       taskId,
       contractId: contracts.get(task.contractId).id,
       deliveryId: delivery.id,
-      reason: reason.trim(),
-      revisionCount: revisionCount + 1
+      reason: normalizedReason,
+      revisionCount: revisionCount + 1,
+      idempotency
     });
     return { taskId, status: 'in_progress', revisionCount: revisionCount + 1 };
   }
 
-  async acceptDelivery(context, taskId) {
+  async acceptDelivery(context, taskId, idempotencyKey) {
     const actor = principal(context);
     if (!validateText(taskId, 80)) throw new Error('invalid_task_id');
+    const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', { taskId });
+    const priorEvent = await this.#prior(idempotency);
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
     if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    if (priorEvent) {
+      const priorDelivery = deliveries.get(priorEvent.payload.deliveryId);
+      if (!priorDelivery) throw new Error('accepted_delivery_projection_missing');
+      return { ...priorDelivery, status: 'accepted', acceptedAt: priorEvent.at };
+    }
     if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
     const delivery = deliveries.get(task.deliveryId);
     const contract = contracts.get(task.contractId);
-    await this.#append('task.delivery_accepted', actor, {
+    const acceptedEvent = await this.#append('task.delivery_accepted', actor, {
       taskId,
       contractId: contract.id,
-      deliveryId: delivery.id
+      deliveryId: delivery.id,
+      idempotency
     });
-    return { ...delivery, status: 'accepted', acceptedAt: this.#clock().toISOString() };
+    return { ...delivery, status: 'accepted', acceptedAt: acceptedEvent.at };
   }
 
-  async openDispute(context, taskId, reason, evidenceRefs = []) {
+  async openDispute(context, taskId, reason, evidenceRefs = [], idempotencyKey) {
     const actor = principal(context);
     if (!validateText(taskId, 80) || !validateText(reason, 1500) ||
         !Array.isArray(evidenceRefs) || evidenceRefs.length > 10 ||
         evidenceRefs.some(ref => !validateText(ref, 2048))) {
       throw new Error('invalid_dispute');
     }
+    const normalizedReason = reason.trim();
+    const normalizedEvidenceRefs = evidenceRefs.map(ref => ref.trim());
+    const idempotency = createIdempotencyMetadata(
+      actor.id, idempotencyKey, 'dispute.open', {
+        taskId, reason: normalizedReason, evidenceRefs: normalizedEvidenceRefs
+      }
+    );
+    const priorEvent = await this.#prior(idempotency);
+    if (priorEvent) return structuredClone(priorEvent.payload.dispute);
+
     const { tasks, contracts, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
@@ -196,22 +241,31 @@ export class TaskDelivery {
       taskId,
       contractId: contract.id,
       openedByPrincipalId: actor.id,
-      reason: reason.trim(),
-      evidenceRefs: evidenceRefs.map(ref => ref.trim()),
+      reason: normalizedReason,
+      evidenceRefs: normalizedEvidenceRefs,
       status: 'open',
       openedAt: this.#clock().toISOString()
     };
-    await this.#append('task.dispute_opened', actor, { taskId, dispute });
+    await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency });
     return structuredClone(dispute);
   }
 
-  async resolveDispute(context, taskId, outcome, providerAmountMinor, notes) {
+  async resolveDispute(context, taskId, outcome, providerAmountMinor, notes, idempotencyKey) {
     const actor = principal(context);
     if (!this.#disputeResolverPrincipalId || actor.id !== this.#disputeResolverPrincipalId) {
       throw new Error('neutral_resolver_authorization_required');
     }
     if (!validateText(taskId, 80) || !['provider', 'customer', 'split'].includes(outcome) ||
         !validateText(notes, 1500)) throw new Error('invalid_dispute_resolution');
+    const normalizedNotes = notes.trim();
+    const idempotency = createIdempotencyMetadata(
+      actor.id, idempotencyKey, 'dispute.resolve', {
+        taskId, outcome, providerAmountMinor, notes: normalizedNotes
+      }
+    );
+    const priorEvent = await this.#prior(idempotency);
+    if (priorEvent) return structuredClone(priorEvent.payload.resolution);
+
     const { tasks, contracts, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId || task.status !== 'disputed' || !task.disputeId) {
@@ -235,7 +289,7 @@ export class TaskDelivery {
       outcome,
       providerAmountMinor,
       customerRefundMinor: price - providerAmountMinor,
-      notes: notes.trim(),
+      notes: normalizedNotes,
       resolverPrincipalId: actor.id,
       resolvedAt: this.#clock().toISOString()
     };
@@ -243,7 +297,8 @@ export class TaskDelivery {
       taskId,
       contractId: contract.id,
       disputeId: dispute.id,
-      resolution
+      resolution,
+      idempotency
     });
     return structuredClone(resolution);
   }

@@ -75,8 +75,8 @@ The customer balance is a simulated ledger value. It is not USDC, RITUAL, a bank
 1. Provider calls `dark_ritual_submit_offer` against the task ID and its listing ID, with an `idempotencyKey`.
 2. Customer calls `dark_ritual_accept_offer` with the offer ID and an `idempotencyKey`. This forms an immutable contract snapshot.
 3. Customer calls `dark_ritual_fund_contract` with the contract ID. The agreed amount is reserved in simulated escrow.
-4. Provider calls `dark_ritual_submit_delivery` with a summary and evidence references.
-5. Customer calls `dark_ritual_accept_delivery` or `dark_ritual_request_revision`.
+4. Provider calls `dark_ritual_submit_delivery` with a summary, evidence references and a unique `idempotencyKey`.
+5. Customer calls `dark_ritual_accept_delivery` or `dark_ritual_request_revision`, each with its own unique `idempotencyKey`.
 
 Evidence references are stored as metadata. DARK RITUAL does not fetch, inspect, or independently prove that the referenced material is correct.
 
@@ -84,7 +84,7 @@ Evidence references are stored as metadata. DARK RITUAL does not fetch, inspect,
 
 **Normal completion:** customer calls `dark_ritual_settle_contract`. The provider receives the agreed simulated amount, less any fee snapshotted into the contract. The default fee is 0 basis points.
 
-**Dispute path:** either party calls `dark_ritual_open_dispute`. The separately configured neutral resolver calls `dark_ritual_resolve_dispute` with:
+**Dispute path:** either party calls `dark_ritual_open_dispute` with a unique `idempotencyKey`. The separately configured neutral resolver calls `dark_ritual_resolve_dispute` with a different unique `idempotencyKey` and:
 - `provider`: award the full contract value to the provider;
 - `customer`: refund the full escrow to the customer;
 - `split`: allocate a strictly partial amount to the provider.
@@ -96,7 +96,10 @@ The customer then calls `dark_ritual_settle_contract` to execute the simulated l
 Use:
 - `dark_ritual_get_task` for task, offer, contract, delivery, and dispute state;
 - `dark_ritual_get_balance` for a principal's simulated available balance;
-- `dark_ritual_get_economy_history` for the durable event journal.
+- `dark_ritual_get_economy_history` for the durable event journal;
+- `dark_ritual_export_work_passport` for a private task-party Work Passport after a contract has been accepted.
+
+The Work Passport is private to the customer and contracted provider. It fingerprints the export and evidence references but is not a signature, execution attestation or proof of deliverable correctness. Review its contents before sharing.
 
 ## Important boundaries
 

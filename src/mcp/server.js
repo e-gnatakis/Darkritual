@@ -169,7 +169,8 @@ server.registerTool('dark_ritual_submit_delivery', {
   inputSchema: {
     taskId: z.string().min(8).max(80),
     summary: z.string().min(1).max(3000),
-    evidenceRefs: z.array(z.string().min(1).max(2048)).min(1).max(10)
+    evidenceRefs: z.array(z.string().min(1).max(2048)).min(1).max(10),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await delivery.submitDelivery(principalContext, input.taskId, input)));
 
@@ -177,24 +178,29 @@ server.registerTool('dark_ritual_request_revision', {
   description: 'As the customer, request a bounded revision to a submitted delivery with a specific reason.',
   inputSchema: {
     taskId: z.string().min(8).max(80),
-    reason: z.string().min(1).max(1000)
+    reason: z.string().min(1).max(1000),
+    idempotencyKey: z.string().min(8).max(128)
   }
-}, async input => textResult(await delivery.requestRevision(principalContext, input.taskId, input.reason)));
+}, async input => textResult(await delivery.requestRevision(principalContext, input.taskId, input.reason, input.idempotencyKey)));
 
 server.registerTool('dark_ritual_accept_delivery', {
   description: 'As the customer, explicitly accept a submitted delivery. This makes the funded contract eligible for settlement.',
-  inputSchema: { taskId: z.string().min(8).max(80) }
-}, async input => textResult(await delivery.acceptDelivery(principalContext, input.taskId)));
+  inputSchema: {
+    taskId: z.string().min(8).max(80),
+    idempotencyKey: z.string().min(8).max(128)
+  }
+}, async input => textResult(await delivery.acceptDelivery(principalContext, input.taskId, input.idempotencyKey)));
 
 server.registerTool('dark_ritual_open_dispute', {
   description: 'Open a dispute as either task party, with a reason and evidence references. Resolution requires a separately configured neutral principal.',
   inputSchema: {
     taskId: z.string().min(8).max(80),
     reason: z.string().min(1).max(1500),
-    evidenceRefs: z.array(z.string().min(1).max(2048)).max(10).optional()
+    evidenceRefs: z.array(z.string().min(1).max(2048)).max(10).optional(),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await delivery.openDispute(
-  principalContext, input.taskId, input.reason, input.evidenceRefs ?? []
+  principalContext, input.taskId, input.reason, input.evidenceRefs ?? [], input.idempotencyKey
 )));
 
 server.registerTool('dark_ritual_resolve_dispute', {
@@ -203,10 +209,11 @@ server.registerTool('dark_ritual_resolve_dispute', {
     taskId: z.string().min(8).max(80),
     outcome: z.enum(['provider', 'customer', 'split']),
     providerAmountMinor: z.number().int().nonnegative().safe(),
-    notes: z.string().min(1).max(1500)
+    notes: z.string().min(1).max(1500),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await delivery.resolveDispute(
-  principalContext, input.taskId, input.outcome, input.providerAmountMinor, input.notes
+  principalContext, input.taskId, input.outcome, input.providerAmountMinor, input.notes, input.idempotencyKey
 )));
 
 server.registerTool('dark_ritual_settle_contract', {
