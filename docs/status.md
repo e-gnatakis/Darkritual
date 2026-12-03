@@ -99,3 +99,31 @@ We update this page when implementation changes—not when a feature is merely p
 - The helper is not connected to AgentEconomyDirectory, authenticated transport, case management, runtime permissions, Ritual execution or independent evidence verification. Its thresholds are not calibrated and must not be used as production authorization.
 
 This is a merged policy prototype, not an operational neutral-governance service.
+
+## Security hardening and code-quality review — PR #35
+
+**Branch:** security/hardening-and-code-quality  
+**State:** Active review branch; not yet merged.  
+**Assessment boundary:** local prototype source and isolated CI tests only. No external penetration test or production target test has been performed.
+
+### Changes in this review branch
+
+- Hardened canonical idempotency serialization. It rejects accessors without invoking them, symbols, non-plain objects, dangerous prototype keys, cycles, sparse arrays, non-finite numbers, unsupported JavaScript values, and oversized/deep requests. Key reuse with a different command or canonical payload remains a hard conflict.
+- Hardened the local static preview boundary: deny dotfiles, block symlink escapes, cap served files at 5 MiB, and return a controlled 503 if the configured web root is unavailable.
+- Bounded Ritual JSON-RPC response bodies to 1 MiB, including streaming responses, and cancel an oversized stream. The client remains read-only and host-allowlisted.
+- Hardened local event-journal file access with no-follow opens where supported, regular-file checks and restrictive permissions. Stale lock files continue to fail closed and require operator recovery.
+- Closed a potential public offer-disclosure path: the unscoped task read now returns only public discovery fields; offers and provider proposals require task-party authorization.
+- Removed the superseded in-memory AgentGateway prototype and its duplicate authorizeAction policy/tests. The active event-sourced directory, task-capability evaluator and execution-gate path remain.
+- Added a security test matrix and module-purpose/trust-boundary comments across active JavaScript modules and test files. Exported APIs and security-sensitive boundaries received additional JSDoc.
+
+### Verified checks so far
+
+- GitHub Actions on commit cc7d241: npm test passed (111 tests, 0 failures), npm run check passed, and npm audit --omit=dev --audit-level=high reported 0 vulnerabilities.
+- CodeQL security-extended analysis initialized successfully; final analysis result is still pending.
+- New public-offer confidentiality regression test was observed failing against the old implementation before the task-read code was changed. A fresh full-suite run is required after that fix and all subsequent edits.
+
+### Remaining limitations
+
+This work does not provide production authentication, remote multi-tenant isolation, an agent runtime sandbox, DNS-pinned SSRF protection, external egress enforcement, signed manifests, cryptographic proof-of-control, distributed storage, managed backups, TEE deployment, live Ritual callbacks, wallet custody or real escrow.
+
+The test matrix is [docs/security-test-matrix.md](security-test-matrix.md). It distinguishes covered prototype behavior from production controls that do not yet exist. Passing CI or CodeQL is not an independent security audit or guarantee against unknown/future exploits.
