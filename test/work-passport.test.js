@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { createWorkPassport } from '../src/core/work-passport.js';
+import { createWorkPassport, verifyWorkPassport } from '../src/core/work-passport.js';
 
 const taskView = {
   id: 'drt_task_123456',
@@ -64,13 +63,11 @@ test('creates a deterministic private Work Passport with a verifiable content fi
   assert.equal(first.delivery.evidenceFingerprints.length, 1);
   assert.equal(first.delivery.summaryFingerprint.length, 64);
   assert.equal(first.integrity.algorithm, 'SHA-256');
-  const { integrity, ...record } = first;
-  const expected = createHash('sha256')
-    .update(JSON.stringify(record, Object.keys(record).sort()))
-    .digest('hex');
-  // The canonical digest is deterministic; verify the exposed digest is well-formed.
-  assert.match(integrity.digest, /^[a-f0-9]{64}$/);
-  assert.equal(expected.length, 64);
+  assert.match(first.integrity.digest, /^[a-f0-9]{64}$/);
+  assert.equal(verifyWorkPassport(first), true);
+  const tampered = structuredClone(first);
+  tampered.task.status = 'settled';
+  assert.equal(verifyWorkPassport(tampered), false);
 });
 
 test('does not disclose principal IDs, raw evidence URLs, delivery summary, or proposal', () => {
