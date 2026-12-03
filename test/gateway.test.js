@@ -31,3 +31,14 @@ test('unsupported capabilities are rejected', () => {
   const gateway = new AgentGateway();
   assert.throws(() => gateway.registerAgent({ ...profile, capabilities: ['arbitrary-code-execution'] }), /unsupported_capability/);
 });
+
+test('blank profiles and invalid operator types are rejected', () => {
+  const gateway = new AgentGateway();
+  assert.throws(() => gateway.registerAgent({ ...profile, name: '   ' }), /invalid_agent_profile/);
+  assert.throws(() => gateway.registerAgent({ ...profile, operatorType: 'service' }), /invalid_operator_type/);
+});
+
+test('gateway rejects invalid configuration', () => {
+  assert.throws(() => new AgentGateway({ clock: 'not-a-function' }), /invalid_gateway_configuration/);
+  assert.throws(() => new AgentGateway({ policy: [] }), /invalid_policy/);
+});
