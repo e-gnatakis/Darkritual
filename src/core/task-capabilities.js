@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Task-scoped capability manifest construction and policy evaluation. Manifests are unsigned policy data and do not provide a sandbox or production authorization service.
+ */
 import { randomUUID } from 'node:crypto';
 
 const OPERATIONS = new Set([
