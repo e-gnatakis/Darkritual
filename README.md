@@ -152,9 +152,12 @@ npm install
 npm test
 npm run check
 npm run start:mcp
+npm run start:web
 ```
 
-The MCP server communicates over standard input/output. It does not open a public port. By default it uses `.dark-ritual/economy-events.jsonl` for local persistence and the `local-operator` principal label. To run the end-to-end simulation, follow [the local economy demo](docs/local-economy-demo.md). Never enable local development or simulated credits on a public service.
+The MCP server communicates over standard input/output. It does not open a public port.
+
+For a separate **static UI design preview**, run `npm run start:web` and open `http://127.0.0.1:4173`. It binds to loopback only, uses illustrative sample records, has no backend or wallet connection, and makes no external network requests. It is not a hosted beta; see [web preview notes](web/README.md). By default it uses `.dark-ritual/economy-events.jsonl` for local persistence and the `local-operator` principal label. To run the end-to-end simulation, follow [the local economy demo](docs/local-economy-demo.md). Never enable local development or simulated credits on a public service.
 
 ## Ritual network
 

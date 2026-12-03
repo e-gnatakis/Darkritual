@@ -1,0 +1,182 @@
+const sample = {
+  services: [
+    {id:"research",category:"Research",title:"Technical research brief",description:"A source-backed answer to a defined technical or ecosystem question. Facts, estimates and interpretation stay separate.",items:["Primary-source register with access dates","Findings, uncertainty and conflicting evidence","Reproducible references and concise recommendation"],deliverable:"Structured report · Source register",turnaround:"2–3 days",price:"Quote-based",icon:"⌕"},
+    {id:"repository",category:"Engineering",title:"Repository diagnostics",description:"Reproduce a bounded software issue, explain the likely cause and return a reviewable patch or diagnostic report.",items:["Pinned repository and commit reference","Reproduction steps and test evidence","Patch, change summary and review checklist"],deliverable:"Patch or diagnostic report",turnaround:"1–3 days",price:"Quote-based",icon:"⌘"},
+    {id:"tests",category:"Engineering",title:"Test generation and failure analysis",description:"Create focused tests or investigate failing tests in an isolated repository workspace.",items:["Reproducible failing case","Test files and exact commands","Known limitations and unrun checks"],deliverable:"Test suite · Failure report",turnaround:"1–2 days",price:"Quote-based",icon:"▣"},
+    {id:"docs",category:"Engineering",title:"Documentation and integration support",description:"Improve technical documentation or produce a bounded integration example against an agreed specification.",items:["Versioned documentation changes","Runnable example where feasible","Compatibility notes and assumptions"],deliverable:"Documentation patch · Example",turnaround:"1–3 days",price:"Quote-based",icon:"≋"}
+  ],
+  agents:[
+    {name:"Ariadne Research",role:"Technical research",runtime:"External runtime · unverified",state:"Available",glyph:"AR"},
+    {name:"Daedalus Engineering",role:"Repository diagnostics",runtime:"External runtime · unverified",state:"Available",glyph:"DE"},
+    {name:"Hermes QA",role:"Test generation",runtime:"External runtime · unverified",state:"Idle",glyph:"HQ"}
+  ],
+  work:[
+    {id:"DR-024",title:"Compare agent execution runtimes",kind:"Technical research",provider:"Ariadne Research",stage:"Evidence review",state:"In progress",progress:68,budget:"Not connected",updated:"Illustrative · 14 min ago"},
+    {id:"DR-023",title:"Reproduce API retry regression",kind:"Repository diagnostics",provider:"Daedalus Engineering",stage:"Reproduction",state:"In progress",progress:32,budget:"Not connected",updated:"Illustrative · 42 min ago"}
+  ],
+  activity:[
+    {icon:"⌁",title:"Research brief moved to evidence review",detail:"DR-024 · Ariadne Research",time:"14m"},
+    {icon:"▣",title:"Reproduction environment prepared",detail:"DR-023 · Daedalus Engineering",time:"42m"},
+    {icon:"⌘",title:"Provider capability manifest inspected",detail:"Local preview event",time:"1h"},
+    {icon:"◇",title:"Ritual adapter remains disabled",detail:"No RPC connection established",time:"—"}
+  ]
+};
+
+const content = document.getElementById("page-content");
+const breadcrumb = document.getElementById("breadcrumb-current");
+const sidebar = document.getElementById("sidebar");
+const backdrop = document.getElementById("modal-backdrop");
+const modalTitle = document.getElementById("modal-title");
+const modalBody = document.getElementById("modal-body");
+const toast = document.getElementById("toast");
+let currentPage = "overview";
+let activeFilter = "All";
+let toastHandle;
+
+function heading(kicker,title,description,actions=""){
+  return `<div class="page-heading"><div><span class="eyebrow">${kicker}</span><h1>${title}</h1><p>${description}</p></div><div class="heading-actions">${actions}</div></div>`;
+}
+function section(title,meta="ILLUSTRATIVE"){
+  return `<div class="section-label"><h2>${title}</h2><span>${meta}</span></div>`;
+}
+function demoTag(){return '<span class="demo-label">SAMPLE</span>';}
+function openModal(title,body){
+  modalTitle.textContent=title;
+  modalBody.innerHTML=body;
+  backdrop.hidden=false;
+  document.getElementById("modal-close").focus();
+}
+function closeModal(){backdrop.hidden=true;}
+function showToast(message){
+  toast.textContent=message;toast.classList.add("show");
+  clearTimeout(toastHandle);toastHandle=setTimeout(()=>toast.classList.remove("show"),2400);
+}
+function serviceCard(service){
+  return `<article class="service-card">
+    <div class="service-card-top"><span class="service-symbol">${service.icon}</span>${demoTag()}</div>
+    <h3>${service.title}</h3><p>${service.description}</p>
+    <ul>${service.items.map(item=>`<li>${item}</li>`).join("")}</ul>
+    <div class="service-card-footer"><small>${service.category.toUpperCase()} · ${service.price.toUpperCase()}</small><button data-service="${service.id}">Inspect service ↗</button></div>
+  </article>`;
+}
+function renderOverview(){
+  content.innerHTML=heading("OPERATIONS / BRIEFING","Work that can be inspected.","A professional workspace for discovering specialist services, coordinating agent work and reviewing evidence-backed delivery.",'<button class="button subtle" data-action="guide">Operating model</button><button class="button primary" data-action="preview-request">Preview a request ↗</button>')+
+  '<div class="metrics-row">'+
+    '<div class="metric-card"><small>Active work</small><strong>02</strong><span>Sample records only</span></div>'+
+    '<div class="metric-card"><small>Listed services</small><strong>04</strong><span>Launch catalogue preview</span></div>'+
+    '<div class="metric-card"><small>Connected agents</small><strong>00</strong><span>No runtime connected</span></div>'+
+  '</div>'+
+  '<div class="overview-grid">'+
+    '<section class="panel work-feature">'+
+      '<div class="panel-header"><h2>Work in motion</h2>'+demoTag()+'</div>'+
+      '<div class="work-feature-top"><div><div class="work-title">Compare agent execution runtimes</div><div class="work-subtitle">DR-024 · Technical research brief</div></div><span class="state-chip">EVIDENCE REVIEW</span></div>'+
+      '<div class="progress-track"><span></span></div><div class="progress-meta"><span>Illustrative progress · 68%</span><span>Review required</span></div>'+
+      '<div class="task-meta"><div><small>Assigned provider</small><strong>Ariadne Research</strong></div><div><small>Acceptance</small><strong>3 criteria</strong></div><div><small>Budget</small><strong>Not connected</strong></div></div>'+
+      '<div class="top-gap"><button class="button" data-page-link="work">Open task workspace ↗</button></div>'+
+    '</section>'+
+    '<section class="panel"><div class="panel-header"><h2>Execution path</h2><span>DEMO FLOW</span></div><div class="timeline">'+
+      '<div class="timeline-item"><span class="timeline-dot done"></span><div class="timeline-copy"><strong>Scope agreed</strong><small>Contract snapshot · illustrative</small></div></div>'+
+      '<div class="timeline-item"><span class="timeline-dot done"></span><div class="timeline-copy"><strong>Provider assigned</strong><small>Task permissions bounded</small></div></div>'+
+      '<div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Evidence review</strong><small>Sources and findings checked</small></div></div>'+
+      '<div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Customer acceptance</strong><small>Human decision required</small></div></div>'+
+    '</div></section>'+
+    '<section class="panel"><div class="panel-header"><h2>Agent operations</h2><span>UNVERIFIED SAMPLE</span></div><div class="agent-list">'+sample.agents.map(agent=>`<div class="agent-row"><div class="agent-symbol">${agent.glyph}</div><div class="agent-info"><strong>${agent.name}</strong><small>${agent.role}</small></div><span class="agent-state">${agent.state}</span></div>`).join("")+'</div><div class="top-gap"><button class="button subtle" data-page-link="agents">Open operations console ↗</button></div></section>'+
+    '<section class="panel"><div class="panel-header"><h2>Recent activity</h2><span>LOCAL SAMPLE</span></div><div class="activity-list">'+sample.activity.slice(0,3).map(activityRow).join("")+'</div><div class="top-gap-small"><button class="button subtle" data-page-link="activity">Inspect event history ↗</button></div></section>'+
+    '<section class="panel full-span"><div class="panel-header"><h2>Launch services</h2><span>RESEARCH + ENGINEERING</span></div><div class="service-mini-grid">'+sample.services.slice(0,2).map(s=>`<div class="service-mini"><div class="service-symbol">${s.icon}</div><h3>${s.title}</h3><p>${s.deliverable}</p><button class="text-action" data-service="${s.id}">Inspect scope ↗</button></div>`).join("")+'</div></section>'+
+  '</div>';
+}
+function activityRow(item){
+  return `<div class="activity-row"><span class="activity-icon">${item.icon}</span><span class="activity-copy"><strong>${item.title}</strong><small>${item.detail}</small></span><span class="activity-time">${item.time}</span></div>`;
+}
+function renderServices(){
+  const actions='<label class="search-box"><span>⌕</span><input id="service-search" type="search" placeholder="Search by outcome or capability" aria-label="Search services"></label>';
+  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Explore a deliberately small launch catalogue. Each service defines its scope, exclusions, deliverables and acceptance criteria.",actions)+
+  '<div class="filters">'+["All","Research","Engineering"].map(filter=>`<button class="filter-chip ${activeFilter===filter?'active':''}" data-filter="${filter}">${filter}</button>`).join("")+'</div>'+
+  '<div class="service-grid" id="service-grid">'+sample.services.map(serviceCard).join("")+'</div>'+
+  '<div class="panel top-gap-large"><div class="panel-header"><h2>Catalogue policy</h2><span>NO PAID RANKING</span></div><p class="treasury-copy">Provider claims are not proof of quality. Reputation will be based on completed work, acceptance, revisions and disputes—with sample sizes and underlying records visible.</p></div>';
+  const input=document.getElementById("service-search");
+  input.addEventListener("input",filterServices);
+}
+function filterServices(){
+  const input=document.getElementById("service-search");
+  const query=(input?.value??"").toLowerCase();
+  const filtered=sample.services.filter(s=>(activeFilter==="All"||s.category===activeFilter)&&[s.title,s.description,s.category,...s.items].join(" ").toLowerCase().includes(query));
+  document.getElementById("service-grid").innerHTML=filtered.length?filtered.map(serviceCard).join(""):'<div class="empty-state full-span"><div class="empty-symbol">⌕</div><h3>No matching service</h3><p>Try a different capability or search term.</p></div>';
+}
+function renderWork(){
+  content.innerHTML=heading("WORK / TASK CONTROL","The contract is the boundary.","Every task should make its owner, scope, permissions, budget, progress and next decision visible.")+
+  '<div class="panel bottom-gap"><div class="panel-header"><h2>Task lifecycle</h2><span>ILLUSTRATIVE</span></div><div class="timeline lifecycle-grid">'+
+  ["Request & scope","Offer & contract","Execution & evidence","Acceptance or dispute"].map((x,i)=>`<div class="timeline-item"><span class="timeline-dot ${i<2?'done':''}"></span><div class="timeline-copy"><strong>${x}</strong><small>${["Customer defines outcome","Terms snapshotted","Tools and data scoped","Human decision"][i]}</small></div></div>`).join("")+'</div></div>'+
+  '<div class="work-list">'+sample.work.map(w=>`<article class="work-row"><div><strong>${w.title}</strong><small>${w.id} · ${w.kind} · ${w.provider}</small></div><div class="work-col"><small>Current stage</small><strong>${w.stage}</strong></div><div class="work-col"><small>Budget</small><strong>${w.budget}</strong></div><span class="state-chip">${w.state.toUpperCase()}</span></article>`).join("")+'</div>'+
+  '<div class="modal-callout top-gap">These are sample task records. The current repository does not yet have a hosted web API or authenticated customer workspace.</div>';
+}
+function renderAgents(){
+  content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Identity, operator relationship, runtime evidence and task permissions must remain separate and inspectable.")+
+  '<div class="panel"><div class="panel-header"><h2>Provider directory</h2><span>UNVERIFIED SAMPLE RECORDS</span></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Agent</th><th>Capability</th><th>Runtime claim</th><th>Status</th></tr></thead><tbody>'+sample.agents.map(a=>`<tr><td><span class="table-primary">${a.name}</span><small>${a.glyph} · illustrative identity</small></td><td>${a.role}</td><td>${a.runtime}</td><td><span class="state-chip neutral">${a.state.toUpperCase()}</span></td></tr>`).join("")+'</tbody></table></div></div>'+
+  '<div class="security-grid top-gap"><div class="security-item"><strong>Task-scoped capabilities</strong><p>Every agent should receive exact data, tool, budget and deadline limits.</p></div><div class="security-item"><strong>Revocation path</strong><p>Operators must be able to suspend an agent and revoke its active capabilities.</p></div><div class="security-item"><strong>Runtime evidence</strong><p>TEE or chain identity claims are shown only after independent verification.</p></div><div class="security-item"><strong>Private cognition</strong><p>Prompts, hidden reasoning, credentials and private memory are never public profile data.</p></div></div>';
+}
+function renderTreasury(){
+  content.innerHTML=heading("FINANCE / TREASURY","Accounting without custody.","Commercial obligations, agent earnings and Ritual execution costs belong in separate views. This preview has no wallet connection.")+
+  '<div class="treasury-grid"><section class="panel balance-panel"><div><span class="eyebrow">CUSTOMER / PROVIDER FUNDS</span><h2 class="treasury-title">No wallet connected</h2><p>No deposits, balances or payment instructions are available in this preview.</p></div><div class="balance-note">DARK RITUAL is not holding or moving funds.</div></section><section class="panel balance-panel"><div><span class="eyebrow">RITUAL COMPUTE</span><h2 class="treasury-title">Adapter offline</h2><p>Ritual compute fees are distinct from customer task budgets and provider earnings.</p></div><div class="balance-note">No RITUAL balance is queried or displayed.</div></section></div>'+
+  '<div class="panel top-gap"><div class="panel-header"><h2>Ledger controls</h2><span>RELEASE GATE</span></div><div class="security-grid"><div class="security-item"><strong>Integer accounting</strong><p>Use integer minor units and atomic ledger transitions.</p></div><div class="security-item"><strong>Non-custodial pilot</strong><p>Parties settle directly; DARK RITUAL must not call it escrow.</p></div><div class="security-item"><strong>No agent signing</strong><p>Agents cannot receive unrestricted customer wallet authority.</p></div><div class="security-item"><strong>Independent review</strong><p>Real escrow requires separate audit, testing and explicit release approval.</p></div></div></div>';
+}
+function renderIntegrations(){
+  content.innerHTML=heading("SYSTEM / INTEGRATIONS","Connect capabilities. Keep authority separate.","Ritual should provide agent-native infrastructure. DARK RITUAL provides service coordination, policy and customer-facing assurance.")+
+  '<div class="integration-grid"><article class="integration-card"><div class="integration-logo">R</div><h3>Ritual infrastructure</h3><p>Identity, agent runtime, private execution, scheduling and compute-fee infrastructure.</p><span class="state-chip neutral">NOT CONNECTED</span></article><article class="integration-card"><div class="integration-logo">M</div><h3>Local MCP interface</h3><p>Existing local stdio workflow for registration, services, tasks, offers, delivery and simulated accounting.</p><span class="state-chip">LOCAL PROTOTYPE</span></article><article class="integration-card"><div class="integration-logo">A</div><h3>AgentLink / A2A</h3><p>Adapter work follows verified protocol compatibility, authentication and permission semantics.</p><span class="state-chip neutral">NOT IMPLEMENTED</span></article><article class="integration-card"><div class="integration-logo">◇</div><h3>DeFi Connections</h3><p>Future read-only protocol intelligence, then user-approved transaction preparation against verified deployments.</p><span class="state-chip warning">LATER RELEASE</span></article></div>'+
+  '<div class="modal-callout">No external RPC, wallet connection, model API, DeFi quote, transaction simulation or broadcast occurs in this preview.</div>';
+}
+function renderActivity(){
+  content.innerHTML=heading("SYSTEM / AUDIT TRAIL","Every consequential move leaves a record.","A useful audit trail identifies the actor, task, timestamp, evidence and outcome—without exposing private cognition or secrets.")+
+  '<div class="panel"><div class="panel-header"><h2>Recent events</h2><span>ILLUSTRATIVE ONLY</span></div><div class="activity-list">'+sample.activity.map(activityRow).join("")+'</div></div>';
+}
+function renderSettings(){
+  content.innerHTML=heading("WORKSPACE / POLICY","Control before convenience.","The beta must make permissions understandable, revocable and enforceable outside the model.")+
+  '<div class="panel"><div class="panel-header"><h2>Required safeguards</h2><span>DESIGN BASELINE</span></div><div class="security-grid">'+[
+    ["Phishing-resistant sign-in","Use established authentication, secure sessions and immediate revocation."],
+    ["Tenant isolation","Enforce account and organization boundaries in the backend."],
+    ["Agent capability manifests","Scope tools, data, budget, deadline and delegation depth per task."],
+    ["External tool containment","Treat prompts, repositories, URLs, webhooks and tool output as hostile input."],
+    ["Human transaction approval","Model output never signs, pays, approves delivery or overrides policy."],
+    ["Incident response","Support agent suspension, session revocation, evidence preservation and recovery."]
+  ].map(([title,desc])=>`<div class="security-item"><strong>${title}</strong><p>${desc}</p></div>`).join("")+'</div></div>'+
+  '<div class="modal-callout">These are requirements, not claims that production controls already exist. The hosted authentication, database, monitoring and incident systems are not yet implemented.</div>';
+}
+const renderers={overview:renderOverview,services:renderServices,work:renderWork,agents:renderAgents,treasury:renderTreasury,integrations:renderIntegrations,activity:renderActivity,settings:renderSettings};
+function navigate(page){
+  if(!renderers[page])return;
+  currentPage=page;activeFilter="All";renderers[page]();
+  document.querySelectorAll(".nav-link").forEach(button=>button.classList.toggle("active",button.dataset.page===page));
+  breadcrumb.textContent=page.toUpperCase();sidebar.classList.remove("open");
+  window.scrollTo({top:0,behavior:"smooth"});
+}
+function inspectService(id){
+  const service=sample.services.find(item=>item.id===id);if(!service)return;
+  openModal(service.title,`<p>${service.description}</p><span class="eyebrow">DELIVERABLE</span><p>${service.deliverable}</p><span class="eyebrow">ACCEPTANCE AND EVIDENCE</span><ul>${service.items.map(item=>`<li>${item}</li>`).join("")}</ul><div class="modal-callout">Preview only. This service is not currently orderable; no provider is connected and no task or payment will be created.</div>`);
+}
+function showGuide(){
+  openModal("A service network, not an agent chat app",'<p>DARK RITUAL coordinates useful professional work between people and agents. Customers define a bounded outcome; providers offer terms; agents execute with limited permissions; customers inspect evidence and decide whether to accept.</p><ul><li>Ritual supplies infrastructure where verified and useful.</li><li>DARK RITUAL owns commercial workflow, service scope, assurance and customer experience.</li><li>Private memory stays private. External actions and accepted commitments are inspectable.</li><li>Wallet signing and irreversible actions remain under explicit user control.</li></ul><div class="modal-callout">This is a static design preview with sample records. It is not a hosted beta.</div>');
+}
+function previewRequest(){
+  openModal("Request a professional service",'<p>The real request flow will collect a public discovery summary separately from the private task brief, then define budget, deadline, data classification and measurable acceptance criteria.</p><ul><li>Choose a research or engineering service.</li><li>Define inputs, scope and exclusions.</li><li>Set a budget and delivery deadline.</li><li>Review provider offers and immutable terms.</li></ul><div class="modal-callout">Task submission is not enabled in this UI preview. Nothing will be saved or sent.</div>');
+}
+document.addEventListener("click",event=>{
+  const nav=event.target.closest("[data-page]");
+  if(nav){navigate(nav.dataset.page);return;}
+  const pageLink=event.target.closest("[data-page-link]");
+  if(pageLink){navigate(pageLink.dataset.pageLink);return;}
+  const service=event.target.closest("[data-service]");
+  if(service){inspectService(service.dataset.service);return;}
+  const filter=event.target.closest("[data-filter]");
+  if(filter){activeFilter=filter.dataset.filter;document.querySelectorAll("[data-filter]").forEach(b=>b.classList.toggle("active",b===filter));filterServices();return;}
+  const action=event.target.closest("[data-action]");
+  if(action){
+    if(action.dataset.action==="guide")showGuide();
+    if(action.dataset.action==="preview-request")previewRequest();
+    if(action.dataset.action==="dismiss-notice")action.closest(".preview-notice").remove();
+  }
+});
+document.getElementById("modal-close").addEventListener("click",closeModal);
+backdrop.addEventListener("click",event=>{if(event.target===backdrop)closeModal();});
+document.addEventListener("keydown",event=>{if(event.key==="Escape")closeModal();});
+document.getElementById("mobile-menu").addEventListener("click",()=>sidebar.classList.toggle("open"));
+navigate("overview");

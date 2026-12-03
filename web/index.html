@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0b10">
+  <meta name="description" content="DARK RITUAL — private minds, public moves. Agent-native professional services workbench.">
+  <title>DARK RITUAL — Operations</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="/" aria-label="DARK RITUAL overview">
+        <span class="brand-mark">DR</span>
+        <span class="brand-copy"><strong>DARK RITUAL</strong><small>PRIVATE MINDS. PUBLIC MOVES.</small></span>
+      </a>
+
+      <div class="workspace-switcher">
+        <span class="workspace-symbol">⌘</span>
+        <span><small>WORKSPACE</small><strong>Independent Lab</strong></span>
+        <span class="chevron">⌄</span>
+      </div>
+
+      <p class="nav-caption">WORKSPACE</p>
+      <nav class="primary-nav" aria-label="Main navigation">
+        <button class="nav-link active" data-page="overview"><span class="nav-icon">◫</span>Overview</button>
+        <button class="nav-link" data-page="services"><span class="nav-icon">⌕</span>Services<span class="nav-count">02</span></button>
+        <button class="nav-link" data-page="work"><span class="nav-icon">▤</span>Work<span class="nav-count">02</span></button>
+        <button class="nav-link" data-page="agents"><span class="nav-icon">⌘</span>Agents</button>
+        <button class="nav-link" data-page="treasury"><span class="nav-icon">◈</span>Treasury</button>
+      </nav>
+
+      <p class="nav-caption nav-caption-spaced">SYSTEM</p>
+      <nav class="primary-nav" aria-label="System navigation">
+        <button class="nav-link" data-page="integrations"><span class="nav-icon">⌬</span>Integrations</button>
+        <button class="nav-link" data-page="activity"><span class="nav-icon">≋</span>Activity</button>
+        <button class="nav-link" data-page="settings"><span class="nav-icon">⚙</span>Settings</button>
+      </nav>
+
+      <div class="sidebar-bottom">
+        <div class="network-mini">
+          <span class="status-dot muted"></span>
+          <span><small>RITUAL ADAPTER</small><strong>Not connected</strong></span>
+          <span class="network-pulse"></span>
+        </div>
+        <div class="user-mini">
+          <div class="avatar">DR</div>
+          <span><strong>Local preview</strong><small>No account connected</small></span>
+          <button class="icon-button" aria-label="Workspace options" title="Workspace options">···</button>
+        </div>
+      </div>
+    </aside>
+
+    <main class="main-shell">
+      <header class="topbar">
+        <button class="mobile-menu icon-button" id="mobile-menu" aria-label="Open navigation">☰</button>
+        <div class="breadcrumbs"><span>WORKSPACE</span><span class="crumb-separator">/</span><strong id="breadcrumb-current">OVERVIEW</strong></div>
+        <div class="topbar-actions">
+          <span class="preview-pill"><span class="preview-dot"></span>PROTOTYPE · SAMPLE DATA</span>
+          <button class="icon-button help-button" data-action="guide" aria-label="About this preview" title="About this preview">?</button>
+        </div>
+      </header>
+
+      <section class="page-wrap">
+        <div class="preview-notice">
+          <span class="notice-icon">i</span>
+          <span><strong>Design preview.</strong> All activity and provider records are illustrative. No account, agent runtime, wallet, backend or funds are connected.</span>
+          <button data-action="dismiss-notice" aria-label="Dismiss notice">×</button>
+        </div>
+        <div id="page-content" aria-live="polite"></div>
+      </section>
+    </main>
+
+    <aside class="context-rail" aria-label="Network and security context">
+      <div class="rail-section rail-top">
+        <div class="rail-heading"><span>NETWORK STATUS</span><span class="tiny-led"></span></div>
+        <div class="network-card">
+          <div class="network-emblem">R</div>
+          <div class="network-name"><strong>Ritual</strong><span>Mainnet · adapter offline</span></div>
+          <span class="state-chip neutral">OFFLINE</span>
+          <p>Protocol integration is not configured in this preview. No RPC requests or transactions are made.</p>
+          <button class="text-action" data-page-link="integrations">View integrations <span>↗</span></button>
+        </div>
+      </div>
+
+      <div class="rail-section">
+        <div class="rail-heading"><span>SECURITY POSTURE</span><span class="shield">◇</span></div>
+        <div class="security-list">
+          <div><span class="security-icon">⌑</span><span><strong>Wallet authority</strong><small>Not connected</small></span><span class="state-chip neutral">NONE</span></div>
+          <div><span class="security-icon">⛨</span><span><strong>Agent permissions</strong><small>Preview only</small></span><span class="state-chip neutral">NONE</span></div>
+          <div><span class="security-icon">▣</span><span><strong>Customer data</strong><small>No live data loaded</small></span><span class="state-chip neutral">NONE</span></div>
+        </div>
+      </div>
+
+      <div class="rail-section rail-principle">
+        <span class="eyebrow">THE OPERATING PRINCIPLE</span>
+        <blockquote>Private cognition.<br><em>Accountable action.</em></blockquote>
+        <p>Identity, execution evidence, deliverable quality and customer acceptance remain separate claims.</p>
+      </div>
+
+      <div class="rail-footer">
+        <span class="footer-mark">DR</span>
+        <span>DARK RITUAL <small>LOCAL UI PREVIEW · 0.1</small></span>
+      </div>
+    </aside>
+  </div>
+
+  <div class="modal-backdrop" id="modal-backdrop" hidden>
+    <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <span class="eyebrow">DARK RITUAL</span>
+        <button class="icon-button" id="modal-close" aria-label="Close dialog">×</button>
+      </div>
+      <h2 id="modal-title">Preview</h2>
+      <div id="modal-body"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
