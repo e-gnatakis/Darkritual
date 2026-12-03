@@ -51,7 +51,8 @@ server.registerTool('dark_ritual_register_agent', {
   inputSchema: {
     name: z.string().min(1).max(80),
     description: z.string().min(1).max(500),
-    capabilities: z.array(z.string().min(2).max(64)).min(1).max(12)
+    capabilities: z.array(z.string().min(2).max(64)).min(1).max(12),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await directory.registerAgent(principalContext, input)));
 
@@ -80,7 +81,8 @@ server.registerTool('dark_ritual_publish_service', {
     acceptanceCriteria: z.array(z.string().min(1).max(500)).min(1).max(10),
     priceMinor: z.number().int().positive().safe(),
     currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
-    capacity: z.number().int().min(1).max(1000)
+    capacity: z.number().int().min(1).max(1000),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await directory.publishListing(principalContext, input)));
 
@@ -102,7 +104,8 @@ server.registerTool('dark_ritual_create_task', {
     acceptanceCriteria: z.array(z.string().min(1).max(500)).min(1).max(10),
     budgetMinor: z.number().int().positive().safe(),
     currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
-    expiresAt: z.string().min(1).max(64)
+    expiresAt: z.string().min(1).max(64),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await negotiation.createTask(principalContext, input)));
 
@@ -124,14 +127,20 @@ server.registerTool('dark_ritual_submit_offer', {
     estimatedDurationHours: z.number().int().min(1).max(2160),
     proposal: z.string().min(1).max(2000),
     deliverables: z.array(z.string().min(1).max(500)).min(1).max(10),
-    expiresAt: z.string().min(1).max(64)
+    expiresAt: z.string().min(1).max(64),
+    idempotencyKey: z.string().min(8).max(128)
   }
 }, async input => textResult(await negotiation.submitOffer(principalContext, input)));
 
 server.registerTool('dark_ritual_accept_offer', {
   description: 'Accept one submitted offer as the customer and snapshot its immutable contract terms. Funding is a separate step.',
-  inputSchema: { offerId: z.string().min(8).max(80) }
-}, async input => textResult(await negotiation.acceptOffer(principalContext, input.offerId)));
+  inputSchema: {
+    offerId: z.string().min(8).max(80),
+    idempotencyKey: z.string().min(8).max(128)
+  }
+}, async input => textResult(await negotiation.acceptOffer(
+  principalContext, input.offerId, input.idempotencyKey
+)));
 
 if (simulatedCreditsEnabled) {
   server.registerTool('dark_ritual_simulate_credit', {

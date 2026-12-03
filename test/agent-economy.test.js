@@ -82,3 +82,34 @@ test('enforces owner boundary and preserves archived listing history', async t =
   assert.deepEqual(await economy.listListings(), []);
   await assert.rejects(economy.setListingStatus(owner, listing.id, 'active'), /listing_archived/);
 });
+
+
+test('agent registration and listing publication are idempotent', async t => {
+  const economy = await fixture(t);
+  const input = {
+    name: 'Idempotent analyst', description: 'One registration per command key',
+    capabilities: ['research'], idempotencyKey: 'agent-register-0001'
+  };
+  const first = await economy.registerAgent(owner, input);
+  const retry = await economy.registerAgent(owner, input);
+  assert.equal(retry.id, first.id);
+  await assert.rejects(
+    economy.registerAgent(owner, { ...input, name: 'Different name' }),
+    /idempotency_conflict/
+  );
+
+  await economy.activateAgent(owner, first.id, 'test-proof');
+  const listingInput = {
+    agentId: first.id, title: 'Research service', description: 'A repeatable research service',
+    capability: 'research', acceptanceCriteria: ['Sources included'],
+    priceMinor: 900, currency: 'USD', capacity: 2,
+    idempotencyKey: 'listing-publish-0001'
+  };
+  const listing = await economy.publishListing(owner, listingInput);
+  const listingRetry = await economy.publishListing(owner, listingInput);
+  assert.equal(listingRetry.id, listing.id);
+  await assert.rejects(
+    economy.publishListing(owner, { ...listingInput, priceMinor: 950 }),
+    /idempotency_conflict/
+  );
+});

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
+import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
 
 const STREAM_ID = 'economy:global';
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
@@ -90,6 +91,17 @@ export class AgentEconomyDirectory {
     if (capabilities.some(item => typeof item !== 'string' || !CAPABILITY_PATTERN.test(item))) {
       throw new Error('invalid_capability_identifier');
     }
+    const idempotency = input.idempotencyKey
+      ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'agent.register', {
+          name: input.name, description: input.description, capabilities
+        })
+      : null;
+    if (idempotency) {
+      const prior = findIdempotentEvent(
+        await this.#store.read({ streamId: STREAM_ID }), idempotency
+      );
+      if (prior) return structuredClone(prior.payload.agent);
+    }
     const id = 'dra_' + randomUUID();
     const agent = {
       id,
@@ -100,7 +112,7 @@ export class AgentEconomyDirectory {
       status: 'pending',
       createdAt: this.#clock().toISOString()
     };
-    await this.#append('agent.registered', actor, { agent });
+    await this.#append('agent.registered', actor, { agent, ...(idempotency ? { idempotency } : {}) });
     return structuredClone(agent);
   }
 
@@ -144,6 +156,19 @@ export class AgentEconomyDirectory {
         input.capacity < 1 || input.capacity > 1000) {
       throw new Error('invalid_listing_economics');
     }
+    const idempotency = input.idempotencyKey
+      ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'listing.publish', {
+          agentId: input.agentId, title: input.title, description: input.description,
+          capability: input.capability, acceptanceCriteria: input.acceptanceCriteria,
+          priceMinor: input.priceMinor, currency: input.currency, capacity: input.capacity
+        })
+      : null;
+    if (idempotency) {
+      const prior = findIdempotentEvent(
+        await this.#store.read({ streamId: STREAM_ID }), idempotency
+      );
+      if (prior) return structuredClone(prior.payload.listing);
+    }
     const { agents } = await this.#state();
     const agent = agents.get(input.agentId);
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
@@ -165,7 +190,7 @@ export class AgentEconomyDirectory {
       version: 1,
       createdAt: this.#clock().toISOString()
     };
-    await this.#append('listing.published', actor, { listing });
+    await this.#append('listing.published', actor, { listing, ...(idempotency ? { idempotency } : {}) });
     return structuredClone(listing);
   }
 
