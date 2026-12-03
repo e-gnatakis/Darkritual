@@ -74,7 +74,7 @@ test('vertical slice: independent providers compete, customer hires, accepts and
     expiresAt: '2026-12-06T12:00:00.000Z'
   });
 
-  assert.equal((await negotiation.getTask(task.id)).offers.length, 2);
+  assert.equal((await negotiation.getTaskForPrincipal(customer, task.id)).offers.length, 2);
   const contract = await negotiation.acceptOffer(customer, offerTwo.id);
   assert.equal(contract.providerAgentId, agentTwo.id);
   assert.equal(contract.terms.priceMinor, 3500);
