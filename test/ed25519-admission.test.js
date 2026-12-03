@@ -87,6 +87,26 @@ test('expires challenges and rejects malformed or tampered proofs', async t => {
   assert.equal(await admission.verifyAndConsume(agent, valid), false);
 });
 
+
+test('rejects private-key PEM instead of persisting credential material', async t => {
+  const { admission, agent, privateKey, publicKeyPem } = await fixture(t);
+  const privateKeyPem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+  await assert.rejects(
+    admission.issueChallenge({
+      principalContext: owner,
+      agent,
+      publicKeyPem: privateKeyPem
+    }),
+    /invalid_admission_public_key/
+  );
+  const challenge = await admission.issueChallenge({
+    principalContext: owner,
+    agent,
+    publicKeyPem
+  });
+  assert.equal(typeof challenge.publicKeyFingerprint, 'string');
+});
+
 test('concurrent valid proof replays consume a challenge exactly once', async t => {
   const { admission, agent, privateKey, publicKeyPem } = await fixture(t);
   const challenge = await admission.issueChallenge({
