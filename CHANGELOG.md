@@ -4,6 +4,8 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
+- Added a local task execution gate prototype that loads policy and usage through trusted callbacks, rejects action-field escalation, and never invokes the executor for denied or approval-required actions.
+
 - Added a task-scoped capability manifest evaluator prototype with exact tool/resource/domain allowlists, expiry, budget bounds and one-level delegation decisions. It is not yet wired into an agent runtime; spend and delegation require human approval.
 
 - Added principal-scoped idempotency to delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution; exact retries return the original result and conflicting key reuse is rejected.
