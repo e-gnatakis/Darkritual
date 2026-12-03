@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Principal-scoped projection of economy journal events. Call only with an authenticated principal ID; it controls private task and offer history visibility.
+ */
 /**
  * Filter an append-only economy journal to events a principal is authorized to inspect.
  * Customers see all offers on their tasks; providers see only their own offers.
