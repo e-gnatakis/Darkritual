@@ -109,7 +109,7 @@ test('disputes require a neutral resolver and preserve the resolution record', a
   assert.equal((await f.delivery.getTask(f.task.id)).status, 'dispute_resolved');
 });
 
-test('rejects a dispute resolver who is also a party and invalid outcome amounts', async t => {
+test('rejects invalid dispute outcome amounts', async t => {
   const f = await fixture(t);
   await f.delivery.submitDelivery(f.provider, f.task.id, {
     summary: 'Disputed delivery', evidenceRefs: ['sha256:work']
