@@ -14,6 +14,7 @@ export class RitualRpcError extends Error {
 }
 
 function validateRpcUrl(value) {
+  if (typeof value !== 'string') throw new TypeError('invalid_ritual_rpc_url');
   let url;
   try {
     url = new URL(value);
@@ -51,6 +52,11 @@ function parseQuantity(value, code) {
  * verified proof of RPC honesty. Callers must still validate returned data.
  */
 export class RitualReadOnlyClient {
+  #rpcUrl;
+  #fetchImpl;
+  #timeoutMs;
+  #nextRequestId = 1;
+
   constructor({
     rpcUrl = DEFAULT_RPC_URL,
     fetchImpl = globalThis.fetch,
@@ -60,23 +66,22 @@ export class RitualReadOnlyClient {
     if (!Number.isInteger(timeoutMs) || timeoutMs < 100 || timeoutMs > 30000) {
       throw new TypeError('invalid_ritual_rpc_timeout');
     }
-    this.rpcUrl = validateRpcUrl(rpcUrl);
-    this.fetchImpl = fetchImpl;
-    this.timeoutMs = timeoutMs;
-    this.nextRequestId = 1;
+    this.#rpcUrl = validateRpcUrl(rpcUrl);
+    this.#fetchImpl = fetchImpl;
+    this.#timeoutMs = timeoutMs;
   }
 
   async #rpc(method, params) {
     if (!READ_METHODS.has(method)) throw new RitualRpcError('read_only_method_not_allowed', 'Ritual RPC method is not enabled');
-    const id = this.nextRequestId++;
+    const id = this.#nextRequestId++;
     let response;
     try {
-      response = await this.fetchImpl(this.rpcUrl, {
+      response = await this.#fetchImpl(this.#rpcUrl, {
         method: 'POST',
         redirect: 'error',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ jsonrpc: '2.0', id, method, params }),
-        signal: AbortSignal.timeout(this.timeoutMs)
+        signal: AbortSignal.timeout(this.#timeoutMs)
       });
     } catch {
       throw new RitualRpcError('rpc_transport_error', 'Could not reach the configured Ritual RPC endpoint');
