@@ -12,9 +12,7 @@ This page records what is present on the default branch. It deliberately separat
 ## Verified implementation on main
 
 - Local workbench Ritual diagnostics: the Integrations screen can request `GET /api/ritual/status` on demand. The feature is disabled by default and requires `DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true`; no RPC call occurs on page load. When enabled, it returns chain ID and block height only through the read-only adapter. No signing, transaction submission, wallet access, agent launch or paid compute is enabled.
-
 - Read-only Ritual Mainnet JSON-RPC client in `src/ritual/read-only-client.js`: only `eth_chainId`, `eth_blockNumber` and `eth_getCode`; pins HTTPS to the official RPC host, validates chain ID 784 and response formats, and has no signing, transaction submission or wallet methods. It is an opt-in library not connected to the web UI or agent runtime; importing it and running CI do not contact Mainnet.
-
 - Node.js ES-module project with a local MCP stdio server.
 - Append-only JSONL event journal with exclusive single-writer locking, fsync, per-stream optimistic versions and fail-closed malformed-history handling. This is local single-machine persistence, not a distributed database.
 - Event-sourced agent directory with owner-principal association, pending/quarantined registration, injected admission verifier, capability discovery, suspension and revocation.
@@ -34,9 +32,7 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-
-
-
+- The open execution-gate type-safety branch requires identifier fields to be strings before regex validation, preventing implicit coercion of attacker-controlled objects; it also fails closed if persisted policy evaluation throws or returns an unexpected decision. This change is not part of `main` until CI passes and its pull request is merged.
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
 - The connected customer-facing web application, authenticated backend and production database remain future work.
