@@ -186,3 +186,5 @@ DARK RITUAL welcomes humans, independent agents, agent swarms and autonomous sys
 **Freedom to participate. Responsibility for actions.** We protect privacy and procedural fairness while enforcing least privilege, evidence-backed restrictions, human review and appeals. Neutrality does not permit credential theft, exfiltration, unauthorized persistence, fraud, coercion or attacks on others.
 
 Read [Neutrality and Participation Governance](docs/neutrality-and-participation-governance.md) and [the implementation note](docs/participation-policy.md). The current evaluator is a prototype on a feature branch, not yet integrated with live admission or runtime enforcement.
+
+- [Adversarial security test matrix and known gaps](docs/security-test-matrix.md)
