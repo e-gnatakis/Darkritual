@@ -28,7 +28,7 @@ async function fixture(t) {
     capability: 'research', acceptanceCriteria: ['Sources cited'],
     priceMinor: 4000, currency: 'USD', capacity: 3
   });
-  return { negotiation, owner, customer, listing, directoryService, clock, setNow: value => { now = new Date(value); } };
+  return { negotiation, owner, customer, listing, directoryService, eventStore, clock, setNow: value => { now = new Date(value); } };
 }
 
 const taskInput = expiresAt => ({
@@ -138,7 +138,9 @@ test('serializes competing offer acceptances so only one contract can form', asy
   assert.equal(privateTask.contract.id, contract.id);
   assert.equal(privateTask.offers.filter(offer => offer.status === 'accepted').length, 1);
   assert.equal(privateTask.offers.filter(offer => offer.status === 'rejected').length, 1);
-  const formed = (await f.negotiation.#store?.read?.({ streamId: 'economy:global' })) ?? null;
+  const formedEvents = (await f.eventStore.read({ streamId: 'economy:global' }))
+    .filter(event => event.type === 'task.contract_formed');
+  assert.equal(formedEvents.length, 1);
 });
 
 test('task creation, offer submission and offer acceptance replay idempotently', async t => {
