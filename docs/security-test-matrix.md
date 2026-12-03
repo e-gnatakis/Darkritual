@@ -1,5 +1,6 @@
 # DARK RITUAL security test matrix
 
+**Last reviewed:** 2026-12-04 (main commit ead0c9a)  
 **Scope:** local repository prototype and GitHub Actions CI.  
 **Assessment type:** source review plus automated adversarial regression tests.  
 **Not performed:** external penetration test, smart-contract audit, live-agent runtime test or production infrastructure assessment.
