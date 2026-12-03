@@ -4,6 +4,8 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
+- Added an atomic event-store transition primitive and applied it to simulated credit issuance, contract funding and settlement. Each ledger decision now reads the latest journal state and appends its event under the same exclusive lock, preventing concurrent reservations from spending the same simulated balance. Local JSONL only; lock contention fails closed and this is not production escrow or a distributed database.
+
 - Hardened task execution gate identifier handling: reject non-string task and agent identifiers before regular-expression validation to prevent implicit attacker-controlled coercion; fail closed if persisted policy evaluation throws or returns an unknown decision (PR #31; CI passed). Still an in-process prototype, not a sandbox or production runtime.
 
 - Added an opt-in, on-demand local workbench Ritual status probe. It is disabled by default, makes no request on page load, uses a same-origin API endpoint, and exposes only chain ID/block-height diagnostics; no signing or transaction methods.
