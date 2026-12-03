@@ -13,6 +13,11 @@ jobs:
         with:
           node-version: 22
       - run: npm install --ignore-scripts --no-audit --no-fund
+      - name: Export generated lockfile for initial repository pinning
+        run: |
+          echo DARK_RITUAL_LOCKFILE_BEGIN
+          cat package-lock.json
+          echo DARK_RITUAL_LOCKFILE_END
       - run: npm test
       - run: npm run check
       - name: Audit production dependencies
