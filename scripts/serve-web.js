@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { RitualReadOnlyClient } from '../src/ritual/read-only-client.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -12,7 +13,10 @@ const MIME = new Map([
   ['.svg', 'image/svg+xml']
 ]);
 
-export function createWebServer({ rootDir = defaultRoot } = {}) {
+export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null } = {}) {
+  if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
+    throw new TypeError('invalid_ritual_read_only_client');
+  }
   const rootPromise = realpath(rootDir);
   return createServer(async (request, response) => {
     if (!['GET', 'HEAD'].includes(request.method ?? '')) {
@@ -27,6 +31,46 @@ export function createWebServer({ rootDir = defaultRoot } = {}) {
     } catch {
       response.writeHead(400, { 'Cache-Control': 'no-store' });
       response.end();
+      return;
+    }
+
+    if (pathname === '/api/ritual/status') {
+      if (request.method !== 'GET') {
+        response.writeHead(405, { 'Allow': 'GET', 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+
+      let statusCode = 200;
+      let payload;
+      if (!ritualReadOnlyClient) {
+        payload = { enabled: false, state: 'disabled', readOnly: true };
+      } else {
+        try {
+          const network = await ritualReadOnlyClient.getNetworkStatus();
+          payload = { enabled: true, state: 'available', ...network };
+        } catch (error) {
+          statusCode = 503;
+          const errorCode = typeof error?.code === 'string' && /^[a-z0-9_]{1,64}$/.test(error.code)
+            ? error.code
+            : 'ritual_rpc_unavailable';
+          payload = { enabled: true, state: 'unavailable', readOnly: true, errorCode };
+        }
+      }
+
+      const body = JSON.stringify(payload);
+      response.writeHead(statusCode, {
+        'Content-Type': 'application/json; charset=utf-8',
+        'Content-Length': Buffer.byteLength(body),
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'X-Frame-Options': 'DENY',
+        'Referrer-Policy': 'no-referrer',
+        'Cross-Origin-Opener-Policy': 'same-origin',
+        'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+        'Content-Security-Policy': "default-src 'none'; connect-src 'self'; frame-ancestors 'none'"
+      });
+      response.end(body);
       return;
     }
 
@@ -58,7 +102,7 @@ export function createWebServer({ rootDir = defaultRoot } = {}) {
         'Referrer-Policy': 'no-referrer',
         'Cross-Origin-Opener-Policy': 'same-origin',
         'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
-        'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
+        'Content-Security-Policy': "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'"
       });
       response.end(request.method === 'HEAD' ? undefined : body);
     } catch {
@@ -71,7 +115,10 @@ export function createWebServer({ rootDir = defaultRoot } = {}) {
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4173);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_port');
-  const server = createWebServer();
+  const ritualReadOnlyClient = process.env.DARK_RITUAL_ENABLE_RITUAL_READ_ONLY === 'true'
+    ? new RitualReadOnlyClient()
+    : null;
+  const server = createWebServer({ ritualReadOnlyClient });
   server.listen(port, '127.0.0.1', () => {
     process.stdout.write(`DARK RITUAL preview listening on http://127.0.0.1:${port}\n`);
   });
