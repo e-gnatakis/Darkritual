@@ -102,12 +102,8 @@ export class TaskDelivery {
     return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
   }
 
-  async #prior(actor, idempotencyKey, command, request) {
-    const metadata = createIdempotencyMetadata(actor.id, idempotencyKey, command, request);
-    return findIdempotentEvent(
-      await this.#store.read({ streamId: STREAM_ID }),
-      metadata
-    );
+  async #prior(metadata) {
+    return findIdempotentEvent(await this.#store.read({ streamId: STREAM_ID }), metadata);
   }
 
   async submitDelivery(context, taskId, input) {
@@ -123,20 +119,12 @@ export class TaskDelivery {
       summary: input.summary.trim(),
       evidenceRefs: input.evidenceRefs.map(ref => ref.trim())
     };
-    const priorEvent = await this.#prior(
-      actor, input.idempotencyKey, 'delivery.submit', { taskId, ...normalizedInput }
+    const idempotency = createIdempotencyMetadata(
+      actor.id, input.idempotencyKey, 'delivery.submit', { taskId, ...normalizedInput }
     );
+    const priorEvent = await this.#prior(idempotency);
     if (priorEvent) return structuredClone(priorEvent.payload.delivery);
-    const normalizedReason = reason.trim();
-    const priorEvent = await this.#prior(actor, idempotencyKey, 'delivery.revision_request', {
-      taskId, reason: normalizedReason
-    });
-    if (priorEvent) return {
-      taskId: priorEvent.payload.taskId,
-      status: 'in_progress',
-      revisionCount: priorEvent.payload.revisionCount
-    };
-    const priorEvent = await this.#prior(actor, idempotencyKey, 'delivery.accept', { taskId });
+
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
@@ -157,7 +145,6 @@ export class TaskDelivery {
       submittedAt: this.#clock().toISOString()
     };
     if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
-    const idempotency = createIdempotencyMetadata(actor.id, input.idempotencyKey, 'delivery.submit', { taskId, ...normalizedInput });
     await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency });
     return structuredClone(delivery);
   }
@@ -165,6 +152,17 @@ export class TaskDelivery {
   async requestRevision(context, taskId, reason, idempotencyKey) {
     const actor = principal(context);
     if (!validateText(taskId, 80) || !validateText(reason, 1000)) throw new Error('invalid_revision_request');
+    const normalizedReason = reason.trim();
+    const idempotency = createIdempotencyMetadata(
+      actor.id, idempotencyKey, 'delivery.revision_request', { taskId, reason: normalizedReason }
+    );
+    const priorEvent = await this.#prior(idempotency);
+    if (priorEvent) return {
+      taskId: priorEvent.payload.taskId,
+      status: 'in_progress',
+      revisionCount: priorEvent.payload.revisionCount
+    };
+
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
@@ -179,7 +177,7 @@ export class TaskDelivery {
       deliveryId: delivery.id,
       reason: normalizedReason,
       revisionCount: revisionCount + 1,
-      idempotency: createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.revision_request', { taskId, reason: normalizedReason })
+      idempotency
     });
     return { taskId, status: 'in_progress', revisionCount: revisionCount + 1 };
   }
@@ -187,12 +185,15 @@ export class TaskDelivery {
   async acceptDelivery(context, taskId, idempotencyKey) {
     const actor = principal(context);
     if (!validateText(taskId, 80)) throw new Error('invalid_task_id');
+    const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', { taskId });
+    const priorEvent = await this.#prior(idempotency);
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
     if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
     if (priorEvent) {
       const priorDelivery = deliveries.get(priorEvent.payload.deliveryId);
+      if (!priorDelivery) throw new Error('accepted_delivery_projection_missing');
       return { ...priorDelivery, status: 'accepted', acceptedAt: priorEvent.at };
     }
     if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
@@ -202,7 +203,7 @@ export class TaskDelivery {
       taskId,
       contractId: contract.id,
       deliveryId: delivery.id,
-      idempotency: createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', { taskId })
+      idempotency
     });
     return { ...delivery, status: 'accepted', acceptedAt: this.#clock().toISOString() };
   }
@@ -216,15 +217,14 @@ export class TaskDelivery {
     }
     const normalizedReason = reason.trim();
     const normalizedEvidenceRefs = evidenceRefs.map(ref => ref.trim());
-    const priorEvent = await this.#prior(actor, idempotencyKey, 'dispute.open', {
-      taskId, reason: normalizedReason, evidenceRefs: normalizedEvidenceRefs
-    });
+    const idempotency = createIdempotencyMetadata(
+      actor.id, idempotencyKey, 'dispute.open', {
+        taskId, reason: normalizedReason, evidenceRefs: normalizedEvidenceRefs
+      }
+    );
+    const priorEvent = await this.#prior(idempotency);
     if (priorEvent) return structuredClone(priorEvent.payload.dispute);
-    const normalizedNotes = notes.trim();
-    const priorEvent = await this.#prior(actor, idempotencyKey, 'dispute.resolve', {
-      taskId, outcome, providerAmountMinor, notes: normalizedNotes
-    });
-    if (priorEvent) return structuredClone(priorEvent.payload.resolution);
+
     const { tasks, contracts, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
@@ -246,7 +246,6 @@ export class TaskDelivery {
       status: 'open',
       openedAt: this.#clock().toISOString()
     };
-    const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'dispute.open', { taskId, reason: normalizedReason, evidenceRefs: normalizedEvidenceRefs });
     await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency });
     return structuredClone(dispute);
   }
@@ -258,6 +257,15 @@ export class TaskDelivery {
     }
     if (!validateText(taskId, 80) || !['provider', 'customer', 'split'].includes(outcome) ||
         !validateText(notes, 1500)) throw new Error('invalid_dispute_resolution');
+    const normalizedNotes = notes.trim();
+    const idempotency = createIdempotencyMetadata(
+      actor.id, idempotencyKey, 'dispute.resolve', {
+        taskId, outcome, providerAmountMinor, notes: normalizedNotes
+      }
+    );
+    const priorEvent = await this.#prior(idempotency);
+    if (priorEvent) return structuredClone(priorEvent.payload.resolution);
+
     const { tasks, contracts, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId || task.status !== 'disputed' || !task.disputeId) {
@@ -290,9 +298,7 @@ export class TaskDelivery {
       contractId: contract.id,
       disputeId: dispute.id,
       resolution,
-      idempotency: createIdempotencyMetadata(actor.id, idempotencyKey, 'dispute.resolve', {
-        taskId, outcome, providerAmountMinor, notes: normalizedNotes
-      })
+      idempotency
     });
     return structuredClone(resolution);
   }
