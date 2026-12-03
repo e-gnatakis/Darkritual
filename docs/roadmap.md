@@ -7,6 +7,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [x] Publish product purpose, current limitations and support policy.
 - [x] Establish MIT licensing, contribution guidance, security policy and initial threat model.
 - [x] Establish product charter and initial beta scope.
+- [x] Define launch service contracts, security/privacy controls, beta UX and staged DeFi integration boundaries.
 - [x] Establish brand identity, design tokens and communication standards.
 - [x] Add local MCP gateway prototype and CI tests.
 - [ ] Obtain independent review of public product claims and threat model.
