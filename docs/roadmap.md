@@ -30,9 +30,12 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 
 ## Phase 2 — Customer-facing service experience
 
+The visual direction is now represented by a static local preview on `main`. This does not satisfy the phase exit criteria: no customer accounts, authenticated API, persistent production database or real task workflow is connected.
+
 - [x] Define service listings, task briefs, offers, contract snapshots, deliverables and acceptance criteria.
 - [x] Define technical research and software engineering as the first service categories.
-- [ ] Complete the bespoke web workbench and responsive service catalogue.
+- [x] Deliver a bespoke static workbench design/interaction preview with responsive service catalogue concepts (PR #17; sample data only, no connected backend).
+- [ ] Convert the static preview into a connected, accessible customer/provider application with real service data and server-enforced authorization.
 - [ ] Add real human authentication, organization membership and session revocation.
 - [ ] Add an authenticated backend with server-enforced tenant isolation and authorization.
 - [ ] Add production database migrations, transaction boundaries, backup and restore.
