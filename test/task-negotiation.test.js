@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for task/offer ownership, immutable acceptance, expiry, cancellation and concurrent acceptance behavior.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
