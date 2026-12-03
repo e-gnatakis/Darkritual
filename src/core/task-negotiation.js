@@ -142,6 +142,14 @@ export class TaskNegotiation {
         input.acceptanceCriteria.length > 10 || input.acceptanceCriteria.some(item => !validateText(item, 500))) {
       throw new Error('invalid_acceptance_criteria');
     }
+    if (input.publicSummary !== undefined && !validateText(input.publicSummary, 1000)) {
+      throw new Error('invalid_public_summary');
+    }
+    if (input.publicAcceptanceCriteria !== undefined &&
+        (!Array.isArray(input.publicAcceptanceCriteria) || input.publicAcceptanceCriteria.length > 10 ||
+         input.publicAcceptanceCriteria.some(item => !validateText(item, 500)))) {
+      throw new Error('invalid_public_acceptance_criteria');
+    }
     if (!Number.isSafeInteger(input.budgetMinor) || input.budgetMinor <= 0 ||
         typeof input.currency !== 'string' || !/^[A-Z][A-Z0-9._-]{1,15}$/.test(input.currency)) {
       throw new Error('invalid_task_budget');
@@ -165,6 +173,8 @@ export class TaskNegotiation {
       customerPrincipalId: actor.id,
       title: input.title.trim(),
       description: input.description.trim(),
+      publicSummary: (input.publicSummary ?? input.title).trim(),
+      publicAcceptanceCriteria: (input.publicAcceptanceCriteria ?? []).map(item => item.trim()),
       capability: input.capability,
       acceptanceCriteria: input.acceptanceCriteria.map(item => item.trim()),
       budgetMinor: input.budgetMinor,
@@ -332,14 +342,52 @@ export class TaskNegotiation {
     return { ...task, status: 'cancelled' };
   }
 
+  // Public task reads expose only the discovery brief. Customer-private description,
+  // full acceptance criteria, principal IDs and contract data require party authorization.
   async getTask(taskId) {
-    const { tasks, offers, contracts } = await this.#state();
+    const { tasks, offers } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
     return {
+      id: task.id,
+      title: task.title,
+      description: task.publicSummary ?? task.title,
+      capability: task.capability,
+      acceptanceCriteria: structuredClone(task.publicAcceptanceCriteria ?? []),
+      budgetMinor: task.budgetMinor,
+      currency: task.currency,
+      status: task.status,
+      expiresAt: task.expiresAt,
+      createdAt: task.createdAt,
+      offers: [...offers.values()].filter(item => item.taskId === taskId).map(item => ({
+        id: item.id,
+        taskId: item.taskId,
+        providerAgentId: item.providerAgentId,
+        priceMinor: item.priceMinor,
+        currency: item.currency,
+        estimatedDurationHours: item.estimatedDurationHours,
+        proposal: item.proposal,
+        deliverables: structuredClone(item.deliverables),
+        expiresAt: item.expiresAt,
+        status: item.status,
+        createdAt: item.createdAt
+      }))
+    };
+  }
+
+  async getTaskForPrincipal(context, taskId) {
+    const actor = principal(context);
+    const { tasks, offers, contracts } = await this.#state();
+    const task = tasks.get(taskId);
+    if (!task) return null;
+    const contract = task.contractId ? contracts.get(task.contractId) : null;
+    if (task.customerPrincipalId !== actor.id && contract?.providerPrincipalId !== actor.id) {
+      throw new Error('task_access_denied');
+    }
+    return {
       ...structuredClone(task),
       offers: [...offers.values()].filter(item => item.taskId === taskId).map(item => structuredClone(item)),
-      contract: task.contractId ? structuredClone(contracts.get(task.contractId)) : null
+      contract: contract ? structuredClone(contract) : null
     };
   }
 
@@ -353,6 +401,17 @@ export class TaskNegotiation {
       .filter(task => !capability || task.capability === capability)
       .filter(task => !currency || task.currency === currency)
       .filter(task => maxBudgetMinor === undefined || task.budgetMinor <= maxBudgetMinor)
-      .map(task => structuredClone(task));
+      .map(task => ({
+        id: task.id,
+        title: task.title,
+        description: task.publicSummary ?? task.title,
+        capability: task.capability,
+        acceptanceCriteria: structuredClone(task.publicAcceptanceCriteria ?? []),
+        budgetMinor: task.budgetMinor,
+        currency: task.currency,
+        status: task.status,
+        expiresAt: task.expiresAt,
+        createdAt: task.createdAt
+      }));
   }
 }
