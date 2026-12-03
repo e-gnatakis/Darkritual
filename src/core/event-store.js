@@ -95,6 +95,55 @@ export class JsonlEventStore {
     });
   }
 
+  /**
+   * Evaluate a synchronous state transition and append its event while holding
+   * the same exclusive journal lock. This prevents read-check-append races for
+   * invariants such as available-balance reservations.
+   *
+   * decide receives a detached snapshot of the selected stream and returns
+   * { append: true, payload, value } or { append: false, value }. It must not
+   * perform I/O or call back into this store.
+   */
+  async transact({ streamId, type, actor, correlationId, causationId, decide } = {}) {
+    if (typeof streamId !== 'string' || !streamId.trim() || streamId.length > 160) throw new TypeError('invalid_stream_id');
+    if (typeof type !== 'string' || !/^[a-z][a-z0-9_.-]{1,79}$/.test(type)) throw new TypeError('invalid_event_type');
+    if (!actor || typeof actor !== 'object' || typeof actor.type !== 'string' || typeof actor.id !== 'string') {
+      throw new TypeError('invalid_event_actor');
+    }
+    if (typeof decide !== 'function') throw new TypeError('invalid_event_transaction_decider');
+
+    return this.#withLock(async () => {
+      const events = (await this.#readUnlocked())
+        .filter(item => item.streamId === streamId)
+        .map(item => structuredClone(item));
+      const plan = decide(events);
+      if (!plan || typeof plan !== 'object' || typeof plan.append !== 'boolean' ||
+          Object.hasOwn(plan, 'then')) {
+        throw new TypeError('invalid_event_transaction_plan');
+      }
+      if (!plan.append) return structuredClone(plan.value);
+      if (!plan.payload || typeof plan.payload !== 'object' || Array.isArray(plan.payload)) {
+        throw new TypeError('invalid_event_payload');
+      }
+
+      const actualVersion = events.reduce((version, item) => item.version > version ? item.version : version, 0);
+      const record = {
+        id: randomUUID(), streamId, version: actualVersion + 1, type, schemaVersion: 1,
+        at: this.#clock().toISOString(), actor: structuredClone(actor),
+        correlationId: correlationId ?? null, causationId: causationId ?? null,
+        payload: structuredClone(plan.payload)
+      };
+      const handle = await open(this.#journalPath, 'a', 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(record) + '\\n', 'utf8');
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      return structuredClone(plan.value);
+    });
+  }
+
   async read({ streamId, fromVersion = 1 } = {}) {
     if (!Number.isSafeInteger(fromVersion) || fromVersion < 1) throw new TypeError('invalid_from_version');
     return this.#withLock(async () => (await this.#readUnlocked())
