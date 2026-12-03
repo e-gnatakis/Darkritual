@@ -118,9 +118,9 @@ This is a merged policy prototype, not an operational neutral-governance service
 
 ### Verified checks so far
 
-- GitHub Actions on commit cc7d241: npm test passed (111 tests, 0 failures), npm run check passed, and npm audit --omit=dev --audit-level=high reported 0 vulnerabilities.
-- CodeQL security-extended analysis initialized successfully; final analysis result is still pending.
-- New public-offer confidentiality regression test was observed failing against the old implementation before the task-read code was changed. A fresh full-suite run is required after that fix and all subsequent edits.
+- GitHub Actions on the locked-dependency branch passed npm ci, npm test (111 tests, 0 failures), npm run check, and npm audit --omit=dev --audit-level=high (0 reported production dependency vulnerabilities). The committed npm lockfile is lockfileVersion 3 and pins 95 package entries, including @modelcontextprotocol/sdk 1.32.2.
+- Pinned CodeQL v4 security-extended analysis completed successfully and uploaded SARIF for JavaScript/TypeScript and GitHub Actions. This confirms scan execution and upload, not a zero-alert certification; review individual findings in the repository Security tab.
+- The public-offer confidentiality regression was observed failing against the old implementation, then passed after the unscoped task read was narrowed and integration tests were updated to use the authorized customer view.
 
 ### Remaining limitations
 
