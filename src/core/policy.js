@@ -1,14 +1,5 @@
 import { isIP } from 'node:net';
 
-const DEFAULT_ALLOWED_ACTIONS = new Set([
-  'publish_service',
-  'discover_agent',
-  'propose_deal',
-  'accept_nonfinancial_task',
-  'request_payment',
-  'transfer_asset'
-]);
-
 const BLOCKED_HOSTS = new Set([
   'localhost',
   'localhost.localdomain',
@@ -89,37 +80,6 @@ export function validatePublicHttpsUrl(input) {
   }
 
   return { ok: true, normalized: url.toString() };
-}
-
-export function authorizeAction(action, policy = {}) {
-  const allowed = policy.allowedActions instanceof Set ? policy.allowedActions : DEFAULT_ALLOWED_ACTIONS;
-  if (!action || typeof action !== 'object' || typeof action.type !== 'string' || !allowed.has(action.type)) {
-    return { decision: 'deny', reason: 'action_not_allowlisted' };
-  }
-
-  const amount = action.amount === undefined ? 0 : action.amount;
-  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
-    return { decision: 'deny', reason: 'invalid_amount' };
-  }
-
-  const maxPerAction = policy.maxPerAction ?? 10;
-  const maxDaily = policy.maxDaily ?? 25;
-  const spentToday = policy.spentToday ?? 0;
-  const approvalAbove = policy.approvalAbove ?? 5;
-  const limits = [maxPerAction, maxDaily, spentToday, approvalAbove];
-
-  if (limits.some(value => typeof value !== 'number' || !Number.isFinite(value)) ||
-      maxPerAction < 0 || maxDaily < 0 || spentToday < 0 || approvalAbove < 0) {
-    return { decision: 'deny', reason: 'invalid_policy' };
-  }
-  if (amount > maxPerAction) return { decision: 'deny', reason: 'per_action_limit_exceeded' };
-  if (spentToday + amount > maxDaily) return { decision: 'deny', reason: 'daily_limit_exceeded' };
-
-  // All asset transfers require explicit principal approval in this MVP.
-  if (action.type === 'transfer_asset' || amount > approvalAbove) {
-    return { decision: 'approval_required', reason: 'principal_approval_required' };
-  }
-  return { decision: 'allow', reason: 'within_policy' };
 }
 
 export function validateText(value, maxLength = 500) {
