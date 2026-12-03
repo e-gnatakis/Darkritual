@@ -4,6 +4,8 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
+- Added a task-scoped capability manifest evaluator prototype with exact tool/resource/domain allowlists, expiry, budget bounds and one-level delegation decisions. It is not yet wired into an agent runtime; spend and delegation require human approval.
+
 - Added principal-scoped idempotency to delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution; exact retries return the original result and conflicting key reuse is rejected.
 
 - Added private Work Passport v1 exports through an authorized MCP tool, including evidence-reference fingerprints and SHA-256 export verification. This is not a signature or proof of execution/correctness.
