@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Local double-entry accounting simulation for task reservations and settlement. Balances are test values only; no real asset, custody or blockchain transaction is involved.
+ */
 import { randomUUID } from 'node:crypto';
 
 const STREAM_ID = 'economy:global';
