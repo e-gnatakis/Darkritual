@@ -1,0 +1,41 @@
+# Task Execution Gate Prototype
+
+**Status:** Local in-process enforcement prototype; not production runtime isolation.  
+**Module:** `src/core/task-execution-gate.js`
+
+## What it does
+
+The gate sits immediately before an injected tool executor. It obtains the task capability manifest, agent authorization and budget/delegation usage from trusted server callbacks. It does not accept a manifest or budget supplied by the agent/action caller.
+
+It rejects malformed or cross-task requests, requires an active trusted manifest, verifies the agent is authorized for the task, and fails closed if trusted usage context is unavailable. It invokes the executor only when the policy evaluator returns `allow`.
+
+For `approval_required`, the result is `pending_approval` and the executor is not called. This module does not approve actions or implement the approval workflow.
+
+## Strict action shapes
+
+Each operation has an exact set of accepted fields. Extra fields are rejected, preventing a caller from smuggling policy overrides or unrelated authority through an otherwise permitted tool call.
+
+## Security boundary and limitations
+
+- The manifest loader must read from trusted server-side storage; do not load agent-supplied manifests.
+- The authorization callback must verify authenticated agent identity and task membership.
+- Usage context must come from trusted ledger/orchestration state.
+- The executor must be a narrow, separately secured adapter. Never pass arbitrary shell, filesystem, network or wallet authority to it.
+- This module is in-process and does not provide isolation against a compromised application process.
+- It does not provide atomic spend reservations, durable replay protection, concurrent execution serialization, manifest signatures, revocation propagation, network DNS/redirect checks, SSRF protection or sandboxing.
+- The network operation policy is only a hostname decision; it must not be wired to a general-purpose HTTP client until a separate egress proxy enforces DNS/IP/redirect policy.
+- The module has no wallet-signing or transaction operation. Spending/delegation decisions remain pending approval and are never executed by this gate.
+- No live agent runtime is connected by this change.
+
+## Required before hosted execution
+
+1. Bind callbacks to authenticated tenant-scoped server services.
+2. Persist and sign/version manifests; implement revocation and key rotation.
+3. Reserve budget atomically before any financial side effect.
+4. Serialize/replay-protect concurrent task actions.
+5. Run tools in isolated ephemeral workers with least-privilege filesystem and egress.
+6. Implement explicit approval records and policy-bound approval tokens.
+7. Add DNS pinning, redirect validation, request limits and SSRF-resistant egress.
+8. Add adversarial tests and independent review of the deployed runtime.
+
+See also [Security and Privacy Model](security-and-privacy-model.md) and [Task Capability Manifest](task-capability-manifest.md).

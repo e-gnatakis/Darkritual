@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #25)  
+**Last reviewed:** 2026-12-03 (task execution gate prototype added on open branch)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -20,6 +20,7 @@ This page records what is present on the default branch. It deliberately separat
 - Delivery submission with evidence references, customer acceptance and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow, private Work Passport export and event history.
+- Task execution gate prototype in `src/core/task-execution-gate.js`: loads manifest, agent authorization and usage through trusted server callbacks; rejects extra action fields; invokes an injected executor only for `allow`. Approval-required decisions do not execute. This is an in-process library prototype, not a sandbox or production runtime; no real agent tools are connected.
 - Task-scoped capability manifest builder and fail-closed policy evaluator: exact tool/resource/domain allowlists, expiry, integer spend bounds and one-level subcontractor decisions. Spending and delegation return `approval_required`. This is a policy library only: it is not connected to an execution gateway, manifests are unsigned, and runtime egress/ledger enforcement is not implemented.
 - Private Work Passport v1 for customer/contracted-provider principals: accepted terms, lifecycle event references, delivery/evidence fingerprints and SHA-256 export verification. It excludes raw principal IDs, delivery summary text, raw evidence URLs and proposal text. The digest is an export fingerprint, not a signature, source authentication or proof of execution/correctness.
 - Principal-scoped request fingerprinting and idempotent retries for registration, service publication, task creation, offer submission/acceptance, delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution. Exact sequential retries return the original result; reuse with a changed command or payload is rejected.
