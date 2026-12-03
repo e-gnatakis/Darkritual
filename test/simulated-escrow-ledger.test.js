@@ -103,7 +103,7 @@ test('settles accepted delivery exactly once and applies the fee disclosed in th
   });
   await assert.rejects(
     f.ledger.settleAcceptedContract(f.customer, f.contract.id),
-    /delivery_not_accepted/
+    /delivery_or_dispute_resolution_required/
   );
   await delivery.acceptDelivery(f.customer, f.contract.taskId);
   await assert.rejects(
