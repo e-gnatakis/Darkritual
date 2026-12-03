@@ -35,8 +35,8 @@
 | Prompt injection | Hostile text in briefs, repositories, pages or agent output | External content is documented as untrusted; no production LLM execution runtime exists | Partially covered / runtime absent |
 | SSRF / DNS rebinding | Public hostname resolves to private IP or redirects to metadata endpoint | URL helper is syntax-only; no DNS pinning or egress gateway exists | Not secured; production blocker |
 | Secret leakage | Secret accidentally appears in source, logs or exports | Repository policy forbids it; no automated secret scanner result yet | Partially covered |
-| Dependency compromise | Vulnerable package or malicious install script | CI uses committed package-lock.json with npm ci, .npmrc disables install scripts by default, and npm audit --omit=dev --audit-level=high passed with 0 reported production vulnerabilities on the reviewed commit | Pending CI verification |
-| Static code vulnerabilities | Injection, unsafe flows, insecure API patterns | Pinned CodeQL v4 security-extended workflow completed successfully and uploaded SARIF for JavaScript/TypeScript and GitHub Actions; individual alert count is not available through the current repository tooling and must be reviewed in GitHub Security | Pending CI verification |
+| Dependency compromise | Vulnerable package or malicious install script | CI uses committed package-lock.json with npm ci, .npmrc disables install scripts by default, and npm audit --omit=dev --audit-level=high passed with 0 reported production vulnerabilities on the PR #35 merge commit | Production dependency audit verified; development dependencies are not covered by this specific audit command |
+| Static code vulnerabilities | Injection, unsafe flows, insecure API patterns | Pinned CodeQL v4 security-extended workflow completed successfully on the PR #35 merge commit and uploaded SARIF for JavaScript/TypeScript and GitHub Actions; individual alert count and findings have not yet been reviewed | Scan execution and SARIF upload verified; finding triage pending |
 | Remote authentication / tenant isolation | Spoofed principal, stolen session, cross-tenant API access | No hosted HTTP API or production authentication exists | Not testable; production blocker |
 | Runtime escape / tool abuse | Agent escapes filesystem, shell, browser or network limits | No isolated agent execution runtime exists | Not testable; production blocker |
 | Ritual contract exploit | Forged identity, replayed callback, incorrect attestation, contract bug | Current adapter is read-only; no live Ritual execution/settlement integration | Not testable; integration blocker |
@@ -65,3 +65,14 @@ Tests use synthetic data, temporary directories and injected RPC responses. No t
 6. Load/chaos testing of the production database, queues, rate limits, recovery and incident controls.
 
 No checklist can guarantee discovery of unknown or future vulnerabilities. This matrix records tested behavior and known gaps; it is not a security certification.
+
+
+## Review note: open dashboard PR #13 (2026-12-04)
+
+PR #13 is not merged and GitHub reports the branch as not mergeable against current `main`. Its head is based on pre-hardening commit `f6f4038`, before PRs #32–#35. The current branch must not be merged as-is.
+
+The dashboard server serializes the result of `listOpenTasks()`, agent records, service listings and recent event actors directly into `/api/state`. In the PR's base revision, `listOpenTasks()` returns full task objects, including customer principal IDs, private descriptions and full acceptance criteria. Agent and listing records also contain operator/provider principal IDs, and recent events expose actor IDs. The local bearer token is a local access boundary; it does not make disclosure of unnecessary private fields safe.
+
+Before integration, rebase or port the dashboard onto current `main`, use the current public task projection, explicitly whitelist response fields, omit principal identifiers and raw private task terms, avoid returning internal error messages, and add regression tests proving private fields are absent. The existing dashboard test verifies token gating and a basic state response but does not test data minimization or private-field leakage.
+
+This is a blocking privacy review finding, not evidence of a remote exploit. The dashboard remains local-only and must not be exposed through a tunnel, reverse proxy or public network.
