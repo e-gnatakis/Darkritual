@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Shared text validation and preliminary HTTPS destination checks. URL validation is not complete SSRF protection and must not be used as an outbound-network security boundary.
+ */
 import { isIP } from 'node:net';
 
 const BLOCKED_HOSTS = new Set([
