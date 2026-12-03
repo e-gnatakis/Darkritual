@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
-import { mkdir, open, readFile, unlink } from 'node:fs/promises';
+import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 
 export class JsonlEventStore {
@@ -93,8 +93,13 @@ export class JsonlEventStore {
         correlationId: correlationId ?? null, causationId: causationId ?? null,
         payload: structuredClone(payload)
       };
-      const handle = await open(this.#journalPath, 'a', 0o600);
+      let handle;
       try {
+        // Open without following a symlink and enforce private file permissions.
+        handle = await open(this.#journalPath,
+          constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
+        if (!(await handle.stat()).isFile()) throw new Error('event_journal_not_regular_file');
+        await handle.chmod(0o600);
         await handle.writeFile(JSON.stringify(record) + '\n', 'utf8');
         await handle.sync();
       } catch (error) {
