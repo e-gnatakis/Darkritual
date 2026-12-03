@@ -6,6 +6,8 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 - Hardened the task execution gate trust boundary: normalized plain-data action objects, rejected accessors/symbols/inherited and malformed fields, failed closed on trusted callback/clock errors, and made executor failures explicitly report an unknown outcome. Pending CI and merge; still an in-process prototype, not a sandbox or production runtime.
 
+- Hardened the task execution gate trust boundary: normalized plain-data action objects, rejected accessors/symbols/inherited and malformed fields, failed closed on trusted callback/clock errors, and made executor failures explicitly report an unknown outcome. Pending CI and merge; still an in-process prototype, not a sandbox or production runtime.
+
 - Added a local task execution gate prototype that loads policy and usage through trusted callbacks, rejects action-field escalation, and never invokes the executor for denied or approval-required actions.
 
 - Added a task-scoped capability manifest evaluator prototype with exact tool/resource/domain allowlists, expiry, budget bounds and one-level delegation decisions. It is not yet wired into an agent runtime; spend and delegation require human approval.
