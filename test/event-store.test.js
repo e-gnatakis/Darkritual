@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonlEventStore } from '../src/core/event-store.js';
@@ -88,3 +88,23 @@ test('rejects invalid event envelopes', async t => {
   await assert.rejects(store.append({ ...makeEvent(-1), expectedVersion: -1 }), /invalid_expected_version/);
   await assert.rejects(store.append({ ...makeEvent(0), actor: null }), /invalid_event_actor/);
 });
+
+test('refuses symlinked journal files instead of reading or writing through them', async t => {
+  const { store, directory } = await fixture(t);
+  const target = join(directory, 'outside.jsonl');
+  const journal = join(directory, 'events.jsonl');
+  await writeFile(target, 'private target content');
+  await symlink(target, journal);
+
+  await assert.rejects(store.read(), /event_journal_symlink_blocked/);
+  await assert.rejects(store.append(makeEvent(0)), /event_journal_symlink_blocked/);
+  assert.equal(await readFile(target, 'utf8'), 'private target content');
+});
+
+test('fails closed when a stale exclusive lock exists', async t => {
+  const { store, directory } = await fixture(t);
+  await writeFile(join(directory, '.events.jsonl.lock'), 'stale lock marker');
+  await assert.rejects(store.read(), /event_store_locked/);
+  await assert.rejects(store.append(makeEvent(0)), /event_store_locked/);
+});
+
