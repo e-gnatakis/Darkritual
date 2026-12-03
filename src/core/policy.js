@@ -97,15 +97,18 @@ export function authorizeAction(action, policy = {}) {
     return { decision: 'deny', reason: 'action_not_allowlisted' };
   }
 
-  const amount = action.amount === undefined ? 0 : Number(action.amount);
-  if (!Number.isFinite(amount) || amount < 0) return { decision: 'deny', reason: 'invalid_amount' };
+  const amount = action.amount === undefined ? 0 : action.amount;
+  if (typeof amount !== 'number' || !Number.isFinite(amount) || amount < 0) {
+    return { decision: 'deny', reason: 'invalid_amount' };
+  }
 
-  const maxPerAction = Number(policy.maxPerAction ?? 10);
-  const maxDaily = Number(policy.maxDaily ?? 25);
-  const spentToday = Number(policy.spentToday ?? 0);
-  const approvalAbove = Number(policy.approvalAbove ?? 5);
+  const maxPerAction = policy.maxPerAction ?? 10;
+  const maxDaily = policy.maxDaily ?? 25;
+  const spentToday = policy.spentToday ?? 0;
+  const approvalAbove = policy.approvalAbove ?? 5;
+  const limits = [maxPerAction, maxDaily, spentToday, approvalAbove];
 
-  if (![maxPerAction, maxDaily, spentToday, approvalAbove].every(Number.isFinite) ||
+  if (limits.some(value => typeof value !== 'number' || !Number.isFinite(value)) ||
       maxPerAction < 0 || maxDaily < 0 || spentToday < 0 || approvalAbove < 0) {
     return { decision: 'deny', reason: 'invalid_policy' };
   }
@@ -120,7 +123,7 @@ export function authorizeAction(action, policy = {}) {
 }
 
 export function validateText(value, maxLength = 500) {
-  if (typeof value !== 'string' || value.length === 0 || value.length > maxLength) return false;
+  if (typeof value !== 'string' || value.trim().length === 0 || value.length > maxLength) return false;
   // Reject control characters except ordinary whitespace.
   return !/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/u.test(value);
 }
