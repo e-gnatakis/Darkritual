@@ -1,13 +1,17 @@
 # Changelog
 
-Notable project changes are recorded here. This project is pre-1.0; interfaces may change.
+Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces may change.
 
 ## Unreleased
 
-- Public project positioning, scope, status, support policy, and contributor guidance.
-- Agent onboarding and AgentHouse integration boundaries.
-- Clear separation between the maintainer's support address and Ritual's protocol RitualWallet.
-- Improved CI reproducibility and repository contribution templates.
+- Approved the Autonomous Services Network product direction and initial beta scope.
+- Defined the Ritual infrastructure / DARK RITUAL commercial coordination boundary.
+- Added principal-scoped authorization for private task, contract, delivery, dispute and history reads.
+- Limited public task discovery to public fields and protected competing provider offers.
+- Added negative tests for cross-principal data exposure and history leakage.
+- Updated project status, roadmap, security and threat-model documentation.
+- Established the brand identity, vector assets, design tokens and communication guidelines.
+- Added architecture, privacy, release-readiness, support and repository contribution standards.
 
 ## 0.1.0 — Initial gateway scaffold
 
@@ -15,3 +19,5 @@ Notable project changes are recorded here. This project is pre-1.0; interfaces m
 - Quarantine-first registration and capability allowlisting.
 - Policy-gated action proposals and in-memory audit events.
 - Provider tool-schema examples and initial Ritual architecture notes.
+
+Historical note: the 0.1.0 entry describes the original scaffold. Current event persistence and workflow capabilities are documented in [project status](docs/status.md).
