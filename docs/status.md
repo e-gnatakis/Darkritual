@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #27)  
+**Last reviewed:** 2026-12-03 (after PR #28)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -10,6 +10,8 @@
 This page records what is present on the default branch. It deliberately separates implemented local behavior from production readiness and from work that remains in open branches or pull requests.
 
 ## Verified implementation on main
+
+- Read-only Ritual Mainnet JSON-RPC client in `src/ritual/read-only-client.js`: only `eth_chainId`, `eth_blockNumber` and `eth_getCode`; pins HTTPS to the official RPC host, validates chain ID 784 and response formats, and has no signing, transaction submission or wallet methods. It is an opt-in library not connected to the web UI or agent runtime; importing it and running CI do not contact Mainnet.
 
 - Node.js ES-module project with a local MCP stdio server.
 - Append-only JSONL event journal with exclusive single-writer locking, fsync, per-stream optimistic versions and fail-closed malformed-history handling. This is local single-machine persistence, not a distributed database.
@@ -30,7 +32,6 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-- A read-only Ritual Mainnet JSON-RPC adapter is proposed in the current branch. It permits only chain ID, block height and contract-code inspection against the official HTTPS RPC hostname; no live RPC request is made by CI or by importing the module. It is not connected to the web application or an agent runtime and is not Ritual-integrated production functionality.
 
 
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
