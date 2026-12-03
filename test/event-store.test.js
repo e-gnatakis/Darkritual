@@ -16,6 +16,49 @@ const makeEvent = (expectedVersion, payload = { amount: 10 }) => ({
   actor: { type: 'principal', id: 'customer-1' }, payload
 });
 
+
+test('evaluates and appends a state transition under one journal lock', async t => {
+  const { store } = await fixture(t);
+  const first = await store.transact({
+    streamId: 'task:one',
+    type: 'task.reserved',
+    actor: { type: 'principal', id: 'customer-1' },
+    decide: events => ({
+      append: true,
+      payload: { amount: 10 },
+      value: { status: 'reserved', previousEvents: events.length }
+    })
+  });
+  assert.deepEqual(first, { status: 'reserved', previousEvents: 0 });
+  assert.equal(await store.streamVersion('task:one'), 1);
+
+  const repeated = await store.transact({
+    streamId: 'task:one',
+    type: 'task.reserved',
+    actor: { type: 'principal', id: 'customer-1' },
+    decide: events => ({
+      append: false,
+      value: { status: 'already_reserved', previousEvents: events.length }
+    })
+  });
+  assert.deepEqual(repeated, { status: 'already_reserved', previousEvents: 1 });
+  assert.equal(await store.streamVersion('task:one'), 1);
+});
+
+test('rejects asynchronous or malformed transaction decisions without appending', async t => {
+  const { store } = await fixture(t);
+  const base = {
+    streamId: 'task:one',
+    type: 'task.reserved',
+    actor: { type: 'principal', id: 'customer-1' }
+  };
+  await assert.rejects(store.transact({
+    ...base,
+    decide: async () => ({ append: true, payload: { amount: 10 }, value: true })
+  }), /invalid_event_transaction_plan/);
+  assert.equal(await store.streamVersion('task:one'), 0);
+});
+
 test('appends ordered events and rebuilds stream version from journal', async t => {
   const { store } = await fixture(t);
   const first = await store.append(makeEvent(0));
