@@ -387,7 +387,10 @@ export class TaskNegotiation {
     }
     return {
       ...structuredClone(task),
-      offers: [...offers.values()].filter(item => item.taskId === taskId).map(item => structuredClone(item)),
+      offers: [...offers.values()]
+        .filter(item => item.taskId === taskId)
+        .filter(item => actor.id === task.customerPrincipalId || item.providerPrincipalId === actor.id)
+        .map(item => structuredClone(item)),
       contract: contract ? structuredClone(contract) : null
     };
   }
