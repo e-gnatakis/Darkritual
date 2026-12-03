@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Regression tests for URL syntax checks, private/reserved destination rejection and safe text validation.
 // Security regression tests for URL syntax checks and text validation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
