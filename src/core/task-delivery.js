@@ -14,6 +14,7 @@ function project(events) {
   const tasks = new Map();
   const contracts = new Map();
   const deliveries = new Map();
+  const disputes = new Map();
   for (const event of events) {
     const data = event.payload;
     if (event.type === 'task.created') tasks.set(data.task.id, data.task);
@@ -48,22 +49,41 @@ function project(events) {
       const contract = contracts.get(data.contractId);
       if (contract) contracts.set(contract.id, { ...contract, status: 'delivery_accepted' });
     }
+    if (event.type === 'task.dispute_opened') {
+      disputes.set(data.dispute.id, data.dispute);
+      const task = tasks.get(data.taskId);
+      if (task) tasks.set(task.id, { ...task, status: 'disputed', disputeId: data.dispute.id });
+    }
+    if (event.type === 'task.dispute_resolved') {
+      const dispute = disputes.get(data.disputeId);
+      if (dispute) disputes.set(dispute.id, { ...dispute, status: 'resolved', resolution: data.resolution });
+      const task = tasks.get(data.taskId);
+      if (task) tasks.set(task.id, { ...task, status: 'dispute_resolved' });
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'dispute_resolved', disputeResolution: data.resolution });
+    }
   }
-  return { tasks, contracts, deliveries };
+  return { tasks, contracts, deliveries, disputes };
 }
 
 /** Delivery evidence is referenced, not fetched or treated as cryptographic proof. */
 export class TaskDelivery {
   #store;
   #clock;
+  #disputeResolverPrincipalId;
 
-  constructor({ eventStore, clock = () => new Date() } = {}) {
+  constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
-    if (typeof clock !== 'function') throw new TypeError('invalid_delivery_configuration');
+    if (typeof clock !== 'function' ||
+        (disputeResolverPrincipalId !== null &&
+         (typeof disputeResolverPrincipalId !== 'string' || disputeResolverPrincipalId.trim().length < 3))) {
+      throw new TypeError('invalid_delivery_configuration');
+    }
     this.#store = eventStore;
     this.#clock = clock;
+    this.#disputeResolverPrincipalId = disputeResolverPrincipalId;
   }
 
   async #state() {
@@ -147,14 +167,90 @@ export class TaskDelivery {
     return { ...delivery, status: 'accepted', acceptedAt: this.#clock().toISOString() };
   }
 
+  async openDispute(context, taskId, reason, evidenceRefs = []) {
+    const actor = principal(context);
+    if (!validateText(taskId, 80) || !validateText(reason, 1500) ||
+        !Array.isArray(evidenceRefs) || evidenceRefs.length > 10 ||
+        evidenceRefs.some(ref => !validateText(ref, 2048))) {
+      throw new Error('invalid_dispute');
+    }
+    const { tasks, contracts, disputes } = await this.#state();
+    const task = tasks.get(taskId);
+    if (!task || !task.contractId) throw new Error('task_contract_not_found');
+    const contract = contracts.get(task.contractId);
+    if (![contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id)) {
+      throw new Error('task_party_authorization_required');
+    }
+    if (!['submitted', 'in_progress'].includes(task.status)) throw new Error('task_not_disputable');
+    if (task.disputeId || [...disputes.values()].some(item => item.taskId === taskId && item.status === 'open')) {
+      throw new Error('dispute_already_open');
+    }
+    const dispute = {
+      id: 'drdis_' + randomUUID(),
+      taskId,
+      contractId: contract.id,
+      openedByPrincipalId: actor.id,
+      reason: reason.trim(),
+      evidenceRefs: evidenceRefs.map(ref => ref.trim()),
+      status: 'open',
+      openedAt: this.#clock().toISOString()
+    };
+    await this.#append('task.dispute_opened', actor, { taskId, dispute });
+    return structuredClone(dispute);
+  }
+
+  async resolveDispute(context, taskId, outcome, providerAmountMinor, notes) {
+    const actor = principal(context);
+    if (!this.#disputeResolverPrincipalId || actor.id !== this.#disputeResolverPrincipalId) {
+      throw new Error('neutral_resolver_authorization_required');
+    }
+    if (!validateText(taskId, 80) || !['provider', 'customer', 'split'].includes(outcome) ||
+        !validateText(notes, 1500)) throw new Error('invalid_dispute_resolution');
+    const { tasks, contracts, disputes } = await this.#state();
+    const task = tasks.get(taskId);
+    if (!task || !task.contractId || task.status !== 'disputed' || !task.disputeId) {
+      throw new Error('dispute_not_open');
+    }
+    const contract = contracts.get(task.contractId);
+    if (actor.id === contract.customerPrincipalId || actor.id === contract.providerPrincipalId) {
+      throw new Error('dispute_parties_cannot_resolve');
+    }
+    const price = contract.terms.priceMinor;
+    if (!Number.isSafeInteger(providerAmountMinor) || providerAmountMinor < 0 || providerAmountMinor > price) {
+      throw new Error('invalid_resolution_amount');
+    }
+    if ((outcome === 'provider' && providerAmountMinor !== price) ||
+        (outcome === 'customer' && providerAmountMinor !== 0) ||
+        (outcome === 'split' && (providerAmountMinor === 0 || providerAmountMinor === price))) {
+      throw new Error('resolution_amount_mismatch');
+    }
+    const dispute = disputes.get(task.disputeId);
+    const resolution = {
+      outcome,
+      providerAmountMinor,
+      customerRefundMinor: price - providerAmountMinor,
+      notes: notes.trim(),
+      resolverPrincipalId: actor.id,
+      resolvedAt: this.#clock().toISOString()
+    };
+    await this.#append('task.dispute_resolved', actor, {
+      taskId,
+      contractId: contract.id,
+      disputeId: dispute.id,
+      resolution
+    });
+    return structuredClone(resolution);
+  }
+
   async getTask(taskId) {
-    const { tasks, contracts, deliveries } = await this.#state();
+    const { tasks, contracts, deliveries, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
     return {
       ...structuredClone(task),
       contract: task.contractId ? structuredClone(contracts.get(task.contractId)) : null,
-      delivery: task.deliveryId ? structuredClone(deliveries.get(task.deliveryId)) : null
+      delivery: task.deliveryId ? structuredClone(deliveries.get(task.deliveryId)) : null,
+      dispute: task.disputeId ? structuredClone(disputes.get(task.disputeId)) : null
     };
   }
 }
