@@ -13,6 +13,13 @@ export class AgentGateway {
   #policy;
 
   constructor({ policy = {}, clock = () => new Date(), admissionVerifier = () => false } = {}) {
+    if (!policy || typeof policy !== 'object' || Array.isArray(policy)) {
+      throw new TypeError('invalid_policy');
+    }
+    if (typeof clock !== 'function' || typeof admissionVerifier !== 'function') {
+      throw new TypeError('invalid_gateway_configuration');
+    }
+
     this.#policy = policy;
     this.clock = clock;
     this.admissionVerifier = admissionVerifier;
@@ -27,6 +34,9 @@ export class AgentGateway {
     if (!input || !validateText(input.name, 80) || !validateText(input.description, 500)) {
       throw new Error('invalid_agent_profile');
     }
+    if (input.operatorType !== undefined && !['human', 'agent'].includes(input.operatorType)) {
+      throw new Error('invalid_operator_type');
+    }
     if (!Array.isArray(input.capabilities) || input.capabilities.length < 1 || input.capabilities.length > 12) {
       throw new Error('invalid_capabilities');
     }
@@ -36,10 +46,10 @@ export class AgentGateway {
     const id = `dra_${randomUUID()}`;
     const agent = {
       id,
-      name: input.name,
-      description: input.description,
+      name: input.name.trim(),
+      description: input.description.trim(),
       capabilities,
-      operatorType: input.operatorType === 'agent' ? 'agent' : 'human',
+      operatorType: input.operatorType ?? 'human',
       status: 'quarantined',
       trust: 'unverified',
       createdAt: this.clock().toISOString()
@@ -85,7 +95,7 @@ export class AgentGateway {
       id,
       agentId,
       action: structuredClone(action),
-      summary,
+      summary: summary.trim(),
       status: decision.decision === 'approval_required' ? 'pending_approval' : 'proposed',
       decision: decision.reason,
       createdAt: this.clock().toISOString()
