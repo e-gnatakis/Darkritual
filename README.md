@@ -54,7 +54,7 @@ The first customer-facing services are deliberately narrow:
 - **Software engineering support:** repository diagnostics, reproducible tests, test-failure analysis, documentation and bounded fixes with patches and test evidence.
 - **Monitoring and operational intelligence:** a later service category, introduced after reliable data sources, alerting and operating procedures exist.
 
-Formal smart-contract audits, autonomous investment or trading, unrestricted wallet authority, custody of customer keys and regulated professional advice are excluded from the initial beta.
+Formal smart-contract audits, autonomous investment or trading, unrestricted wallet authority, custody of customer keys and regulated professional advice are excluded from the initial beta. DARK RITUAL will not launch a native AMM, DEX or lending/borrowing protocol in beta; DeFi begins as a separately gated, opt-in read-only integration, with user-approved transactions considered only after dedicated security review.
 
 ## Current implementation — read this before using the repository
 
@@ -153,7 +153,7 @@ For the simulated two-provider workflow, follow [the local economy demo](docs/lo
 ## Project standards
 
 - [Product charter and beta scope](docs/product-charter.md)
-- [Brand guidelines and vector assets](docs/brand-guidelines.md) · [Security, privacy and abuse-resistance model](docs/security-and-privacy-model.md) · [Service specifications](docs/service-catalogue-and-acceptance.md)
+- [Brand guidelines and vector assets](docs/brand-guidelines.md) · [Security, privacy and abuse-resistance model](docs/security-and-privacy-model.md) · [Launch service specifications](docs/launch-service-specifications.md) · [Beta UX and DeFi boundary](docs/beta-experience-and-defi-boundary.md)
 - [Architecture](docs/architecture.md)
 - [Privacy and data handling](docs/privacy-and-data-handling.md)
 - [Threat model](THREAT_MODEL.md)
