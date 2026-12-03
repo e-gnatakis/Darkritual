@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PRs #15–#18)  
+**Last reviewed:** 2026-12-03 (after PRs #15–#22; Work Passport branch under review)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -26,6 +26,8 @@ This page records what is present on the default branch. It deliberately separat
 - GitHub Actions CI for dependency installation, the test suite and syntax checks.
 
 ## Work that is not part of main yet
+
+- A Work Passport v1 is implemented on the feature branch `feature/work-passport-v1`, not yet merged. It creates a private task-party export with accepted contract terms, event timeline, evidence-reference fingerprints and a SHA-256 content fingerprint. It has not yet passed CI on the branch. Its digest is not a signature, source authentication or proof of execution/correctness.
 
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
