@@ -7,6 +7,7 @@ import { AgentEconomyDirectory } from '../core/agent-economy.js';
 import { TaskNegotiation } from '../core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../core/task-delivery.js';
+import { filterPrincipalHistory } from '../core/authorized-history.js';
 
 // This stdio adapter is local-only and single-principal. It is not a remote
 // multi-tenant authentication system. Each local operator configures its own
@@ -237,28 +238,7 @@ server.registerTool('dark_ritual_get_economy_history', {
   inputSchema: { limit: z.number().int().min(1).max(500).optional() }
 }, async input => {
   const events = await eventStore.read({ streamId: 'economy:global' });
-  const taskIds = new Set();
-  const contractTasks = new Map();
-  for (const event of events) {
-    const data = event.payload ?? {};
-    if (event.type === 'task.created' && data.task?.customerPrincipalId === principalContext.id) {
-      taskIds.add(data.task.id);
-    }
-    if (event.type === 'task.contract_formed' && data.contract) {
-      contractTasks.set(data.contract.id, data.contract.taskId);
-      if ([data.contract.customerPrincipalId, data.contract.providerPrincipalId].includes(principalContext.id)) {
-        taskIds.add(data.contract.taskId);
-      }
-    }
-  }
-  const visible = events.filter(event => {
-    if (event.actor?.id === principalContext.id) return true;
-    const data = event.payload ?? {};
-    const taskId = data.taskId ?? data.task?.id ?? data.offer?.taskId ?? data.delivery?.taskId ?? data.dispute?.taskId;
-    const contractId = data.contractId ?? data.contract?.id ?? data.transaction?.contractId;
-    return (taskId && taskIds.has(taskId)) ||
-      (contractId && taskIds.has(contractTasks.get(contractId)));
-  });
+  const visible = filterPrincipalHistory(events, principalContext.id);
   return textResult(visible.slice(-Math.min(input.limit ?? 100, 500)));
 });
 
