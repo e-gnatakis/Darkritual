@@ -49,6 +49,31 @@ async function fixture(t) {
   return { provider, customer, resolver, task, contract, delivery, negotiation };
 }
 
+test('task reads enforce party access and public discovery hides private task fields', async t => {
+  const f = await fixture(t);
+  const intruder = { type: 'principal', id: 'unrelated-user' };
+
+  const publicTask = (await f.negotiation.listOpenTasks()).find(item => item.id === f.task.id);
+  assert.equal(publicTask.description, f.task.title);
+  assert.deepEqual(publicTask.acceptanceCriteria, []);
+  assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(publicTask, 'contractId'), false);
+
+  await assert.rejects(
+    f.negotiation.getTaskForPrincipal(intruder, f.task.id),
+    /task_access_denied/
+  );
+  await assert.rejects(
+    f.delivery.getTaskForPrincipal(intruder, f.task.id),
+    /task_access_denied/
+  );
+
+  const customerView = await f.negotiation.getTaskForPrincipal(f.customer, f.task.id);
+  assert.equal(customerView.description, 'Deliver evidence-backed research');
+  const providerView = await f.negotiation.getTaskForPrincipal(f.provider, f.task.id);
+  assert.equal(providerView.contract.id, f.contract.id);
+});
+
 test('provider submits evidence references and customer accepts delivery', async t => {
   const f = await fixture(t);
   const submitted = await f.delivery.submitDelivery(f.provider, f.task.id, {
