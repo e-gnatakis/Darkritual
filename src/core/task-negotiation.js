@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
+import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
 
 const STREAM_ID = 'economy:global';
 
@@ -145,6 +146,19 @@ export class TaskNegotiation {
         typeof input.currency !== 'string' || !/^[A-Z][A-Z0-9._-]{1,15}$/.test(input.currency)) {
       throw new Error('invalid_task_budget');
     }
+    const idempotency = input.idempotencyKey
+      ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'task.create', {
+          title: input.title, description: input.description, capability: input.capability,
+          acceptanceCriteria: input.acceptanceCriteria, budgetMinor: input.budgetMinor,
+          currency: input.currency, expiresAt: input.expiresAt
+        })
+      : null;
+    if (idempotency) {
+      const prior = findIdempotentEvent(
+        await this.#store.read({ streamId: STREAM_ID }), idempotency
+      );
+      if (prior) return structuredClone(prior.payload.task);
+    }
     const expiresAt = futureDate(input.expiresAt, now, 30 * 24 * 60 * 60 * 1000);
     const task = {
       id: 'drt_' + randomUUID(),
@@ -159,7 +173,7 @@ export class TaskNegotiation {
       expiresAt,
       createdAt: now.toISOString()
     };
-    await this.#append('task.created', actor, { task });
+    await this.#append('task.created', actor, { task, ...(idempotency ? { idempotency } : {}) });
     return structuredClone(task);
   }
 
@@ -175,6 +189,19 @@ export class TaskNegotiation {
       throw new Error('invalid_deliverables');
     }
     const now = this.#clock();
+    const idempotency = input.idempotencyKey
+      ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'offer.submit', {
+          taskId: input.taskId, listingId: input.listingId, priceMinor: input.priceMinor,
+          estimatedDurationHours: input.estimatedDurationHours, proposal: input.proposal,
+          deliverables: input.deliverables, expiresAt: input.expiresAt
+        })
+      : null;
+    if (idempotency) {
+      const prior = findIdempotentEvent(
+        await this.#store.read({ streamId: STREAM_ID }), idempotency
+      );
+      if (prior) return structuredClone(prior.payload.offer);
+    }
     const { tasks, offers } = await this.#state();
     const task = tasks.get(input.taskId);
     if (!task || !['open', 'negotiating'].includes(task.status)) throw new Error('task_not_open_for_offers');
@@ -214,7 +241,7 @@ export class TaskNegotiation {
       status: 'submitted',
       createdAt: now.toISOString()
     };
-    await this.#append('offer.submitted', actor, { offer });
+    await this.#append('offer.submitted', actor, { offer, ...(idempotency ? { idempotency } : {}) });
     return structuredClone(offer);
   }
 
@@ -241,8 +268,17 @@ export class TaskNegotiation {
     return { ...offer, status: 'rejected' };
   }
 
-  async acceptOffer(context, offerId) {
+  async acceptOffer(context, offerId, idempotencyKey) {
     const actor = principal(context);
+    const idempotency = idempotencyKey
+      ? createIdempotencyMetadata(actor.id, idempotencyKey, 'offer.accept', { offerId })
+      : null;
+    if (idempotency) {
+      const prior = findIdempotentEvent(
+        await this.#store.read({ streamId: STREAM_ID }), idempotency
+      );
+      if (prior) return structuredClone(prior.payload.contract);
+    }
     const now = this.#clock();
     const { tasks, offers, contracts } = await this.#state();
     const offer = offers.get(offerId);
@@ -280,7 +316,8 @@ export class TaskNegotiation {
     await this.#append('task.contract_formed', actor, {
       taskId: task.id,
       acceptedOfferId: offer.id,
-      contract
+      contract,
+      ...(idempotency ? { idempotency } : {})
     });
     return structuredClone(contract);
   }
