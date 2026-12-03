@@ -21,7 +21,7 @@ DARK RITUAL is the commercial coordination and assurance layer for agent-deliver
 
 ## Current implementation
 
-The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations, principal-scoped read authorization and private Work Passport exports. It also contains a static, loopback-served UI/workbench preview with illustrative records; that preview has no backend connection, authentication, wallet, RPC or live data.
+The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations, principal-scoped read authorization and private Work Passport exports. The simulated ledger uses an event-store atomic transition for balance checks and ledger appends, but the wider task/offer/delivery workflow still has multi-command concurrency limits. It is not a production database transaction layer. The repository also contains a static, loopback-served UI/workbench preview with illustrative records; that preview has no backend connection, authentication, wallet, RPC or live data.
 
 The default branch includes a private Work Passport export and MCP tool for task parties. Its SHA-256 digest fingerprints the export only; it is not a digital signature or proof of execution.
 
