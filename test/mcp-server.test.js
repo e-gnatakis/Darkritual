@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for local MCP tool registration, configured principal boundaries and local-development-only switches.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
