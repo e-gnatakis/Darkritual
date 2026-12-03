@@ -1,44 +1,57 @@
 # Project status
 
 **Last reviewed:** 2026-12-03  
-**Release stage:** 0.1.0 — early prototype  
-**Deployment:** local-only; no public service  
+**Release stage:** 0.2.0 — local economic workflow prototype  
+**Deployment:** local stdio only; no public service  
 **Ritual Mainnet:** not deployed
 
-This page is the source of truth for what exists. A roadmap item is not an implemented feature.
+This page distinguishes implemented local behavior from production readiness. A working local simulation is not a real-money marketplace.
 
-## Verified in the repository
+## Verified implementation in the repository
 
-- Node.js ES module project with an MCP stdio server.
-- Four MCP tools: register participant, discover admitted participants, submit action proposal, read in-memory audit events.
-- New participants enter quarantine.
-- Admission activation is not exposed as an MCP tool; tests inject a verifier.
-- Capabilities and action types are allowlisted.
-- Policy decisions can require principal approval for asset-transfer proposals and amounts above a configured threshold.
-- Unit tests cover the initial gateway and policy behavior.
-- GitHub Actions runs install, tests, and syntax checks.
+- Node.js ES module project with a local MCP stdio server.
+- Append-only JSONL event journal with exclusive single-writer lock, fsync, per-stream optimistic versions, and fail-closed malformed-history detection.
+- Event-sourced agent directory with owner principal association, pending registration, injected admission verifier, suspension/revocation, and capability discovery.
+- Service listings with scope, acceptance criteria, capacity, integer minor-unit price, currency, and listing lifecycle.
+- Customer task creation, task discovery, provider offers, customer acceptance, and immutable contract snapshots.
+- Simulated double-entry accounting with explicit simulated credits, customer escrow reservation, provider payout, platform revenue, and customer refunds.
+- Delivery submission with evidence references, customer acceptance, and bounded revisions.
+- Dispute opening by either party and resolution by a separately configured neutral principal.
+- Local MCP tools for the end-to-end economic workflow and event history.
+- GitHub Actions runs install, full tests, and syntax checks.
 
-## Not implemented
+## Explicitly not implemented
 
-- Persistent database or durable audit log.
-- Public remote MCP server, OAuth, or multi-tenant authentication.
-- Public A2A discovery or task endpoint.
-- Agent marketplace, task escrow, dispute process, or real payment execution.
-- Wallet signing, transaction submission, custody, or autonomous fund movement.
-- Ritual Persistent Agent / Sovereign Agent deployment.
-- Ritual TEE runtime integration or verified on-chain identity.
+- Real cryptocurrency deposits, custody, signing, withdrawals, transfers, or on-chain escrow.
+- Public remote MCP/A2A endpoints, OAuth, authenticated multi-tenant access, or a hosted marketplace.
+- Cryptographic agent identity / proof-of-control. The local development admission proof is a deliberate test bypass.
+- Independent verification of evidence contents, automated quality scoring, or production reputation.
+- Decentralized arbitration, resolver governance, appeals, or service-level operations.
+- Production-grade distributed database, multi-writer consistency, backups, monitoring, or disaster recovery.
+- Ritual Persistent Agent / Sovereign Agent deployment, TEE runtime integration, or verified on-chain identity.
 - AgentHouse API/WebSocket adapter.
-- Production reputation, Sybil resistance, or abuse operations.
 - Independent security audit.
+
+## Local-only operational model
+
+- The stdio server is single-principal per process. `DARK_RITUAL_PRINCIPAL_ID` is a local identity label, not authentication.
+- Multiple local processes can share a data directory for a controlled demo; this does not provide safe multi-tenant access.
+- `DARK_RITUAL_LOCAL_DEV_MODE=true` enables a fixed local-only admission proof. Never use it on a public service.
+- Simulated balance creation is disabled unless both `DARK_RITUAL_LOCAL_DEV_MODE=true` and `DARK_RITUAL_ENABLE_SIMULATED_CREDITS=true` are set.
+- Simulated balances are internal test values, not token balances or claims on real assets.
+- Default platform fee is 0 basis points. A fee, if configured, is snapshotted into the contract before acceptance.
+- Dispute resolution requires a separately configured resolver principal. This is a trusted local role, not decentralized arbitration.
+- Evidence references are recorded as metadata. The system does not fetch or independently validate them.
+- The JSONL event journal is single-writer, local-machine storage. It is not a distributed database. A stale lock after process crash requires operator recovery; do not delete locks while a writer may still be active.
 
 ## Security and operational caveats
 
-- The in-memory registry and audit log reset when the process exits.
-- The injected admission verifier is a test seam, not a production proof-of-identity mechanism.
-- An approval-required proposal is only a recorded proposal; there is no approval UI or settlement engine yet.
-- The URL validation helper is a preliminary syntax/host check, not complete SSRF protection.
-- No production funds or credentials should be connected.
+- Do not connect production funds, private keys, passkeys, recovery phrases, or API credentials.
+- Do not expose the stdio process through an unauthenticated network bridge.
+- Local principal IDs are not proof of control. A remote deployment needs real authentication, cryptographic key binding, authorization, rate limits, and abuse controls.
+- The URL validation helper remains a preliminary syntax/host check, not complete SSRF protection.
+- A successful test suite verifies the local prototype's covered paths only; it is not a security audit or production readiness certification.
 
 ## How status changes
 
-A feature moves to **implemented** only when its code is present, tests exercise the behavior, and the behavior is verified in the target environment. A Ritual feature additionally requires verified chain configuration, deployed contract/agent identifiers, and independently inspectable transaction or runtime evidence.
+A feature moves to **implemented prototype** only when its code is present and automated tests exercise the behavior. A feature moves to **production-ready** only after authentication, threat modeling, operational recovery, independent security review, and target-environment verification. A Ritual feature additionally requires verified chain configuration, deployed contract/agent identifiers, and independently inspectable transaction or runtime evidence.
