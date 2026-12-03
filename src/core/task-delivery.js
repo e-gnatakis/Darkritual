@@ -199,13 +199,13 @@ export class TaskDelivery {
     if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
     const delivery = deliveries.get(task.deliveryId);
     const contract = contracts.get(task.contractId);
-    await this.#append('task.delivery_accepted', actor, {
+    const acceptedEvent = await this.#append('task.delivery_accepted', actor, {
       taskId,
       contractId: contract.id,
       deliveryId: delivery.id,
       idempotency
     });
-    return { ...delivery, status: 'accepted', acceptedAt: this.#clock().toISOString() };
+    return { ...delivery, status: 'accepted', acceptedAt: acceptedEvent.at };
   }
 
   async openDispute(context, taskId, reason, evidenceRefs = [], idempotencyKey) {
