@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Customer/provider delivery lifecycle, revisions and dispute records. Principal authorization is enforced against task and contract relationships.
+ */
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
