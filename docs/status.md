@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #33)  
+**Last reviewed:** 2026-12-04 (after PR #35 and dashboard proposal review)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -30,10 +30,10 @@ This page records what is present on the default branch. It deliberately separat
 - Automated tests for the two-provider workflow, settlement simulation, process-restart recovery and negative cross-principal access cases.
 - GitHub Actions CI for dependency installation, the test suite and syntax checks.
 
-## Work that is not part of main yet
+## Additional work and open proposals
 
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
-- A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
+- A separate read-only local operator dashboard is proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch. The PR is based on pre-hardening commit `f6f4038` and GitHub currently reports it as not mergeable against `main`; its API response also needs a privacy-safe projection review before integration. Do not describe it as implemented.
 - The connected customer-facing web application, authenticated backend and production database remain future work.
 - The brand kit and repository standards are present on `main` (merged in PR #18): brand guidelines, CSS tokens, SVG logo lockup/mark/favicon/social card, architecture, privacy baseline, release checklist and contribution/community templates.
 
