@@ -156,9 +156,10 @@ export class TaskNegotiation {
     }
     const idempotency = input.idempotencyKey
       ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'task.create', {
-          title: input.title, description: input.description, capability: input.capability,
-          acceptanceCriteria: input.acceptanceCriteria, budgetMinor: input.budgetMinor,
-          currency: input.currency, expiresAt: input.expiresAt
+          title: input.title, description: input.description, publicSummary: input.publicSummary ?? input.title,
+          publicAcceptanceCriteria: input.publicAcceptanceCriteria ?? [],
+          capability: input.capability, acceptanceCriteria: input.acceptanceCriteria,
+          budgetMinor: input.budgetMinor, currency: input.currency, expiresAt: input.expiresAt
         })
       : null;
     if (idempotency) {
