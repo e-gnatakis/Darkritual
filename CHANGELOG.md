@@ -4,7 +4,7 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
-- Added a feature-branch prototype for private Work Passport exports, including party-authorized retrieval, evidence-reference fingerprints and SHA-256 export verification. Not yet merged; not a signature or proof of execution/correctness.
+- Added private Work Passport v1 exports through an authorized MCP tool, including evidence-reference fingerprints and SHA-256 export verification. This is not a signature or proof of execution/correctness.
 
 - Added a static, bespoke DARK RITUAL workbench preview; illustrative only, not a connected beta.
 - Reconciled status and roadmap wording to distinguish the merged design preview from the unmerged local operator dashboard (PR #13) and future authenticated web application.
