@@ -217,28 +217,49 @@ server.registerTool('dark_ritual_get_balance', {
   principalId: principalContext.id,
   currency: input.currency,
   availableMinor: await ledger.getAvailableBalance(principalContext, input.currency),
-  platformRevenueMinor: await ledger.getPlatformRevenue(input.currency),
   simulated: true
 }));
 
 server.registerTool('dark_ritual_get_task', {
-  description: 'Read a task, offers, contract, delivery and dispute state from the local event journal.',
+  description: 'Read the public discovery brief, or full task, contract, delivery and dispute details when this principal is a task party or configured resolver.',
   inputSchema: { taskId: z.string().min(8).max(80) }
 }, async input => {
   const [negotiationView, deliveryView] = await Promise.all([
-    negotiation.getTask(input.taskId),
-    delivery.getTask(input.taskId)
+    negotiation.getTaskForPrincipal(principalContext, input.taskId),
+    delivery.getTaskForPrincipal(principalContext, input.taskId)
   ]);
   if (!negotiationView) return textResult(null);
   return textResult({ ...negotiationView, ...deliveryView, offers: negotiationView.offers });
 });
 
 server.registerTool('dark_ritual_get_economy_history', {
-  description: 'Read recent durable economy events from the local append-only journal. Event payloads are public workflow metadata, not private agent memory.',
+  description: 'Read recent events created by this principal or belonging to tasks where this principal is a customer or contracted provider.',
   inputSchema: { limit: z.number().int().min(1).max(500).optional() }
 }, async input => {
   const events = await eventStore.read({ streamId: 'economy:global' });
-  return textResult(events.slice(-Math.min(input.limit ?? 100, 500)));
+  const taskIds = new Set();
+  const contractTasks = new Map();
+  for (const event of events) {
+    const data = event.payload ?? {};
+    if (event.type === 'task.created' && data.task?.customerPrincipalId === principalContext.id) {
+      taskIds.add(data.task.id);
+    }
+    if (event.type === 'task.contract_formed' && data.contract) {
+      contractTasks.set(data.contract.id, data.contract.taskId);
+      if ([data.contract.customerPrincipalId, data.contract.providerPrincipalId].includes(principalContext.id)) {
+        taskIds.add(data.contract.taskId);
+      }
+    }
+  }
+  const visible = events.filter(event => {
+    if (event.actor?.id === principalContext.id) return true;
+    const data = event.payload ?? {};
+    const taskId = data.taskId ?? data.task?.id ?? data.offer?.taskId ?? data.delivery?.taskId ?? data.dispute?.taskId;
+    const contractId = data.contractId ?? data.contract?.id ?? data.transaction?.contractId;
+    return (taskId && taskIds.has(taskId)) ||
+      (contractId && taskIds.has(contractTasks.get(contractId)));
+  });
+  return textResult(visible.slice(-Math.min(input.limit ?? 100, 500)));
 });
 
 const transport = new StdioServerTransport();
