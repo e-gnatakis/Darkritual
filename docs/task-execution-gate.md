@@ -9,7 +9,7 @@ The gate sits immediately before an injected tool executor. It obtains the task 
 
 It rejects malformed or cross-task requests, requires an active trusted manifest, verifies the agent is authorized for the task, and fails closed if trusted context is missing or a trusted callback/clock throws. It invokes the executor only when the policy evaluator returns `allow`.
 
-Input normalization accepts only plain data objects with exact own enumerable data fields. It rejects accessors, symbol keys, inherited properties, extra fields and operation-specific type/format errors before loading trusted context. The executor receives a normalized copy rather than the caller's original object.
+Input normalization accepts only plain data objects with exact own enumerable data fields. It rejects accessors, symbol keys, inherited properties, extra fields and operation-specific type/format errors before loading trusted context. Identifiers must already be strings; the gate never coerces attacker-controlled values to strings. Policy-evaluator exceptions and unexpected decision shapes also fail closed. The executor receives a normalized copy rather than the caller's original object.
 
 For `approval_required`, the result is `pending_approval` and the executor is not called. This module does not approve actions or implement the approval workflow.
 
