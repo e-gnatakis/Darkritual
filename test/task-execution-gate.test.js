@@ -19,25 +19,33 @@ function makeManifest(overrides = {}) {
     ...overrides
   }, { clock: () => now });
 }
-function fixture({ manifest = makeManifest(), authorized = true, usage = { spentMinor: 0, delegationDepth: 0 } } = {}) {
+function fixture({
+  manifest = makeManifest(),
+  authorized = true,
+  usage = { spentMinor: 0, delegationDepth: 0 },
+  loadManifest,
+  authorizeAgent,
+  loadUsage,
+  executor,
+  clock = () => now
+} = {}) {
   const calls = [];
   const gate = new TaskExecutionGate({
-    loadManifest: async taskId => taskId === manifest.taskId ? manifest : null,
-    authorizeAgent: async input => authorized && input.taskId === manifest.taskId,
-    loadUsage: async () => usage,
-    executor: async input => { calls.push(input); return { ok: true }; },
-    clock: () => now
+    loadManifest: loadManifest ?? (async taskId => taskId === manifest.taskId ? manifest : null),
+    authorizeAgent: authorizeAgent ?? (async input => authorized && input.taskId === manifest.taskId),
+    loadUsage: loadUsage ?? (async () => usage),
+    executor: executor ?? (async input => { calls.push(input); return { ok: true }; }),
+    clock
   });
   return { gate, calls };
+}
+function validRequest(action = { taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'repo.inspect' }) {
+  return { taskId: 'drt_task_123456', agentId: 'dra_agent_123456', action };
 }
 
 test('executes an allowlisted action only after trusted manifest, agent and usage checks', async () => {
   const f = fixture();
-  const result = await f.gate.execute({
-    taskId: 'drt_task_123456',
-    agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'repo.inspect' }
-  });
+  const result = await f.gate.execute(validRequest());
   assert.deepEqual(result, { status: 'executed', result: { ok: true } });
   assert.equal(f.calls.length, 1);
   assert.equal(f.calls[0].action.tool, 'repo.inspect');
@@ -45,11 +53,9 @@ test('executes an allowlisted action only after trusted manifest, agent and usag
 
 test('does not execute actions that require approval', async () => {
   const f = fixture();
-  const result = await f.gate.execute({
-    taskId: 'drt_task_123456',
-    agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_task_123456', operation: 'spend', amountMinor: 100, currency: 'USD' }
-  });
+  const result = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456', operation: 'spend', amountMinor: 100, currency: 'USD'
+  }));
   assert.equal(result.status, 'pending_approval');
   assert.equal(f.calls.length, 0);
 });
@@ -60,53 +66,105 @@ test('fails closed when manifest is absent or the agent is not authorized', asyn
     loadUsage: async () => ({ spentMinor: 0, delegationDepth: 0 }),
     executor: async () => assert.fail('must not execute'), clock: () => now
   });
-  assert.equal((await missing.execute({
-    taskId: 'drt_task_123456', agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_task_123456', operation: 'read_resource', resourceId: 'repo:main' }
-  })).reason, 'trusted_manifest_not_found');
+  assert.equal((await missing.execute(validRequest({
+    taskId: 'drt_task_123456', operation: 'read_resource', resourceId: 'repo:main'
+  }))).reason, 'trusted_manifest_not_found');
 
   const denied = fixture({ authorized: false });
-  assert.equal((await denied.gate.execute({
-    taskId: 'drt_task_123456', agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_task_123456', operation: 'read_resource', resourceId: 'repo:main' }
-  })).reason, 'agent_not_authorized_for_task');
+  assert.equal((await denied.gate.execute(validRequest({
+    taskId: 'drt_task_123456', operation: 'read_resource', resourceId: 'repo:main'
+  }))).reason, 'agent_not_authorized_for_task');
   assert.equal(denied.calls.length, 0);
 });
 
 test('fails closed when trusted budget/delegation context is unavailable', async () => {
   const f = fixture({ usage: { spentMinor: '0', delegationDepth: 0 } });
-  const result = await f.gate.execute({
-    taskId: 'drt_task_123456', agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_task_123456', operation: 'read_resource', resourceId: 'repo:main' }
-  });
+  const result = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456', operation: 'read_resource', resourceId: 'repo:main'
+  }));
   assert.equal(result.reason, 'trusted_usage_context_unavailable');
   assert.equal(f.calls.length, 0);
 });
 
 test('rejects unknown fields and cross-task actions before loading or executing tools', async () => {
   const f = fixture();
-  const bad = await f.gate.execute({
-    taskId: 'drt_task_123456', agentId: 'dra_agent_123456',
-    action: {
-      taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'repo.inspect',
-      allowedTools: ['shell.exec'], overridePolicy: true
-    }
-  });
+  const bad = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'repo.inspect',
+    allowedTools: ['shell.exec'], overridePolicy: true
+  }));
   assert.equal(bad.reason, 'invalid_or_mismatched_request');
-  const mismatch = await f.gate.execute({
-    taskId: 'drt_task_123456', agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_other_task', operation: 'read_resource', resourceId: 'repo:main' }
-  });
+  const mismatch = await f.gate.execute(validRequest({
+    taskId: 'drt_other_task', operation: 'read_resource', resourceId: 'repo:main'
+  }));
   assert.equal(mismatch.reason, 'invalid_or_mismatched_request');
   assert.equal(f.calls.length, 0);
 });
 
 test('denies actions outside the manifest and never treats approval as execution', async () => {
   const f = fixture();
-  const result = await f.gate.execute({
-    taskId: 'drt_task_123456', agentId: 'dra_agent_123456',
-    action: { taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'shell.exec' }
-  });
+  const result = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'shell.exec'
+  }));
   assert.equal(result.status, 'denied');
   assert.equal(f.calls.length, 0);
+});
+
+test('rejects malformed operation values before trusted callbacks run', async () => {
+  let loads = 0;
+  const f = fixture({ loadManifest: async () => { loads++; return makeManifest(); } });
+  for (const action of [
+    { taskId: 'drt_task_123456', operation: 'spend', amountMinor: '100', currency: 'USD' },
+    { taskId: 'drt_task_123456', operation: 'spend', amountMinor: Number.MAX_SAFE_INTEGER + 1, currency: 'USD' },
+    { taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'Shell.Exec' },
+    { taskId: 'drt_task_123456', operation: 'network_request', host: '127.0.0.1' },
+    { taskId: 'drt_task_123456', operation: 'delegate', targetAgentId: 'dra_agent_allowed', childBudgetMinor: 0 }
+  ]) {
+    assert.equal((await f.gate.execute(validRequest(action))).reason, 'invalid_or_mismatched_request');
+  }
+  assert.equal(loads, 0);
+  assert.equal(f.calls.length, 0);
+});
+
+test('rejects accessors, symbol keys and inherited action properties without invoking getters', async () => {
+  const f = fixture();
+  let getterCalls = 0;
+  const accessor = { taskId: 'drt_task_123456', operation: 'invoke_tool' };
+  Object.defineProperty(accessor, 'tool', { enumerable: true, get() { getterCalls++; return 'repo.inspect'; } });
+  const symbolAction = { taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'repo.inspect' };
+  symbolAction[Symbol('extra')] = true;
+  const inherited = Object.assign(Object.create({ overridePolicy: true }), {
+    taskId: 'drt_task_123456', operation: 'invoke_tool', tool: 'repo.inspect'
+  });
+  for (const action of [accessor, symbolAction, inherited]) {
+    assert.equal((await f.gate.execute(validRequest(action))).reason, 'invalid_or_mismatched_request');
+  }
+  assert.equal(getterCalls, 0);
+  assert.equal(f.calls.length, 0);
+});
+
+test('fails closed when any trusted context callback or clock throws', async () => {
+  const factories = [
+    () => fixture({ loadManifest: async () => { throw new Error('db unavailable'); } }),
+    () => fixture({ authorizeAgent: async () => { throw new Error('auth unavailable'); } }),
+    () => fixture({ loadUsage: async () => { throw new Error('ledger unavailable'); } }),
+    () => fixture({ clock: () => { throw new Error('clock unavailable'); } })
+  ];
+  for (const create of factories) {
+    const f = create();
+    const result = await f.gate.execute(validRequest());
+    assert.deepEqual(result, { status: 'denied', reason: 'trusted_context_unavailable' });
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('reports executor failure as an unknown outcome and does not retry it', async () => {
+  let executions = 0;
+  const f = fixture({
+    executor: async () => { executions++; throw new Error('remote worker disconnected'); }
+  });
+  const result = await f.gate.execute(validRequest());
+  assert.deepEqual(result, {
+    status: 'execution_failed', reason: 'executor_failed', outcome: 'unknown'
+  });
+  assert.equal(executions, 1);
 });
