@@ -104,7 +104,7 @@ test('vertical slice: independent providers compete, customer hires, accepts and
   assert.equal(await ledger.getPlatformRevenue('USD'), 87);
   assert.equal(await ledger.getEscrowBalance(contract.id, 'USD'), 0);
 
-  const completed = await negotiation.getTask(task.id);
+  const completed = await negotiation.getTaskForPrincipal(customer, task.id);
   assert.equal(completed.status, 'settled');
   assert.equal(completed.offers.find(item => item.id === offerOne.id).status, 'rejected');
   assert.equal(completed.offers.find(item => item.id === offerTwo.id).status, 'accepted');
