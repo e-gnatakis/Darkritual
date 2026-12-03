@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { JsonlEventStore } from '../src/core/event-store.js';
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-events-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  return { store: new JsonlEventStore({ journalPath: join(directory, 'events.jsonl') }), directory };
+}
+
+const makeEvent = (expectedVersion, payload = { amount: 10 }) => ({
+  streamId: 'task:one', expectedVersion, type: 'task.created',
+  actor: { type: 'principal', id: 'customer-1' }, payload
+});
+
+test('appends ordered events and rebuilds stream version from journal', async t => {
+  const { store } = await fixture(t);
+  const first = await store.append(makeEvent(0));
+  const second = await store.append({ ...makeEvent(1, { accepted: true }), type: 'task.accepted' });
+  assert.equal(first.version, 1);
+  assert.equal(second.version, 2);
+  assert.equal(await store.streamVersion('task:one'), 2);
+  assert.deepEqual((await store.read({ streamId: 'task:one' })).map(item => item.type), ['task.created', 'task.accepted']);
+});
+
+test('rejects stale writes instead of silently overwriting state', async t => {
+  const { store } = await fixture(t);
+  await store.append(makeEvent(0));
+  await assert.rejects(store.append(makeEvent(0)), /event_stream_version_conflict/);
+});
+
+test('rejects malformed journal history', async t => {
+  const { store, directory } = await fixture(t);
+  await store.append(makeEvent(0));
+  const journal = await readFile(join(directory, 'events.jsonl'), 'utf8');
+  await writeFile(join(directory, 'events.jsonl'), journal + '{broken json\n');
+  await assert.rejects(store.read(), /event_journal_corrupt_at_line_2/);
+});
+
+test('rejects invalid event envelopes', async t => {
+  const { store } = await fixture(t);
+  await assert.rejects(store.append({ ...makeEvent(-1), expectedVersion: -1 }), /invalid_expected_version/);
+  await assert.rejects(store.append({ ...makeEvent(0), actor: null }), /invalid_event_actor/);
+});
