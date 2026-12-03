@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Task discovery, provider offers and immutable contract snapshots. Financial funding and settlement are separate ledger operations.
+ */
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
