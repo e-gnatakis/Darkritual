@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Static DARK RITUAL workbench preview populated with illustrative sample records. It is not connected to the backend and must not imply real accounts, tasks, balances or agent activity.
+ */
 const sample = {
   services: [
     {id:"research",category:"Research",title:"Technical research brief",description:"A source-backed answer to a defined technical or ecosystem question. Facts, estimates and interpretation stay separate.",items:["Primary-source register with access dates","Findings, uncertainty and conflicting evidence","Reproducible references and concise recommendation"],deliverable:"Structured report · Source register",turnaround:"2–3 days",price:"Quote-based",icon:"⌕"},
