@@ -120,7 +120,7 @@ export function createEd25519AdmissionVerifier({
       publicKeyPem
     };
     const streamId = STREAM_PREFIX + agent.id;
-    await eventStore.transact({
+    const recorded = await eventStore.transact({
       streamId,
       type: 'agent.admission_challenge_issued',
       actor: principal,
@@ -138,6 +138,7 @@ export function createEd25519AdmissionVerifier({
         };
       }
     });
+    if (recorded !== true) throw new Error('admission_challenge_not_recorded');
     return {
       challengeId: challenge.challengeId,
       agentId: challenge.agentId,
