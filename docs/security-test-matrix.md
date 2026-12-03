@@ -35,8 +35,8 @@
 | Prompt injection | Hostile text in briefs, repositories, pages or agent output | External content is documented as untrusted; no production LLM execution runtime exists | Partially covered / runtime absent |
 | SSRF / DNS rebinding | Public hostname resolves to private IP or redirects to metadata endpoint | URL helper is syntax-only; no DNS pinning or egress gateway exists | Not secured; production blocker |
 | Secret leakage | Secret accidentally appears in source, logs or exports | Repository policy forbids it; no automated secret scanner result yet | Partially covered |
-| Dependency compromise | Vulnerable package or malicious install script | CI installs with scripts disabled; npm audit is being added | Pending CI verification |
-| Static code vulnerabilities | Injection, unsafe flows, insecure API patterns | CodeQL workflow added; result pending | Pending CI verification |
+| Dependency compromise | Vulnerable package or malicious install script | CI uses committed package-lock.json with npm ci and scripts disabled; npm audit --omit=dev --audit-level=high passes with 0 reported production vulnerabilities | Pending CI verification |
+| Static code vulnerabilities | Injection, unsafe flows, insecure API patterns | Pinned CodeQL v4 security-extended workflow completed successfully and uploaded SARIF for JavaScript/TypeScript and GitHub Actions; review individual alerts in GitHub Security | Pending CI verification |
 | Remote authentication / tenant isolation | Spoofed principal, stolen session, cross-tenant API access | No hosted HTTP API or production authentication exists | Not testable; production blocker |
 | Runtime escape / tool abuse | Agent escapes filesystem, shell, browser or network limits | No isolated agent execution runtime exists | Not testable; production blocker |
 | Ritual contract exploit | Forged identity, replayed callback, incorrect attestation, contract bug | Current adapter is read-only; no live Ritual execution/settlement integration | Not testable; integration blocker |
