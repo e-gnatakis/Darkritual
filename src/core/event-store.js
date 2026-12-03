@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Local append-only JSONL event persistence with exclusive file locking and stream versions. It is single-host prototype storage, not a distributed database or tamper-proof ledger.
+ */
 import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, unlink } from 'node:fs/promises';
