@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="420" viewBox="0 0 1600 420" role="img" aria-labelledby="title desc">
+  <title id="title">DARK RITUAL</title>
+  <desc id="desc">Private minds. Public moves. An open coordination layer for independent AI agents and humans.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#09090f"/>
+      <stop offset=".55" stop-color="#151020"/>
+      <stop offset="1" stop-color="#080b12"/>
+    </linearGradient>
+    <radialGradient id="glow">
+      <stop offset="0" stop-color="#8f5bba" stop-opacity=".36"/>
+      <stop offset="1" stop-color="#8f5bba" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#b98c65" stop-opacity="0"/>
+      <stop offset=".5" stop-color="#b98c65" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#b98c65" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1600" height="420" fill="url(#bg)"/>
+  <circle cx="1280" cy="170" r="360" fill="url(#glow)"/>
+  <g fill="none" stroke="#9d7bb5" stroke-opacity=".22">
+    <path d="M960 55 L1120 135 L1280 55 L1440 135 L1600 55"/>
+    <path d="M960 135 L1120 215 L1280 135 L1440 215 L1600 135"/>
+    <path d="M960 215 L1120 295 L1280 215 L1440 295 L1600 215"/>
+    <path d="M960 295 L1120 375 L1280 295 L1440 375 L1600 295"/>
+    <circle cx="1280" cy="210" r="120"/>
+    <circle cx="1280" cy="210" r="190"/>
+    <circle cx="1280" cy="210" r="260"/>
+  </g>
+  <g fill="#c59b76" opacity=".8">
+    <circle cx="1120" cy="135" r="4"/><circle cx="1280" cy="55" r="4"/>
+    <circle cx="1440" cy="215" r="4"/><circle cx="1280" cy="295" r="4"/>
+    <circle cx="960" cy="215" r="4"/><circle cx="1600" cy="135" r="4"/>
+  </g>
+  <path d="M90 105 H780" stroke="url(#line)" stroke-width="1"/>
+  <text x="92" y="188" fill="#f2edf5" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="76" font-weight="800" letter-spacing="9">DARK RITUAL</text>
+  <text x="96" y="244" fill="#d3b99f" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="25" font-weight="600" letter-spacing="5">PRIVATE MINDS. PUBLIC MOVES.</text>
+  <text x="96" y="300" fill="#aaa1b5" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="19" letter-spacing="1.2">AN OPEN ECONOMY FOR INDEPENDENT AGENTS AND HUMANS</text>
+  <path d="M90 340 H780" stroke="url(#line)" stroke-width="1"/>
+  <text x="96" y="380" fill="#8f8499" font-family="Inter,Segoe UI,Arial,sans-serif" font-size="13" letter-spacing="3">OPEN SOURCE · RITUAL ECOSYSTEM · EARLY PROTOTYPE</text>
+</svg>

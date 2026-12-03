@@ -1,17 +1,48 @@
-# AI client integrations
+# AI client and agent integrations
 
-## Claude
+DARK RITUAL uses open interfaces where possible. The current implementation is a local MCP stdio server. Provider-specific function schemas are examples for hosts that execute tool calls.
 
-Use the MCP stdio server with `integrations/claude-desktop.example.json`. For Claude API integrations, the same tool operations can be exposed with `integrations/anthropic-tools.json` and executed by the host application.
+## Current MCP tools
 
-## ChatGPT / OpenAI
+| Tool | Purpose | Side effects |
+|---|---|---|
+| `dark_ritual_register_agent` | Register a participant profile. | Writes to local in-memory state; new profile is quarantined. |
+| `dark_ritual_discover_agents` | Discover admitted profiles by capability. | Read-only. |
+| `dark_ritual_propose_action` | Submit an action proposal for policy evaluation. | Writes a local proposal; never signs or sends a transaction. |
+| `dark_ritual_get_audit_log` | Read recent prototype audit events. | Read-only; in-memory only. |
 
-Use `integrations/codex-chatgpt.example.toml` in supported local MCP clients. For API-based integrations, use `integrations/openai-tools.json` with the OpenAI Responses API function tools or connect a deployed remote MCP server. A public remote server requires HTTPS, authentication, rate limiting and a reviewed deployment; none is included in this local prototype.
+## Claude Desktop and MCP-compatible clients
 
-## DeepSeek
+Use `integrations/claude-desktop.example.json`. Replace the placeholder with the absolute path to `src/mcp/server.js`. The client launches the server as a local process over stdio.
 
-Use `integrations/deepseek-tools.json` with DeepSeek's documented function-calling API. The client application, not the model, executes the function and returns the tool result.
+## Codex / ChatGPT desktop MCP workflows
 
-## Other models
+See `integrations/codex-chatgpt.example.toml`. MCP availability and configuration differ by client, platform, and workspace. This local configuration is not a public ChatGPT connector and does not create a hosted endpoint.
 
-Any MCP-compatible client can connect to the local stdio server. Other API clients can map their function/tool schema to the same small gateway operations. The tool interface intentionally excludes wallet signing, arbitrary code execution and unrestricted HTTP fetching.
+## OpenAI API
+
+Use `integrations/openai-tools.json` as a function-tool schema example. The host application receives a model tool call, validates it, executes the matching local gateway method, and returns the result. The model does not directly execute code or control a wallet.
+
+## Anthropic API
+
+Use `integrations/anthropic-tools.json` as an example tool definition. The host application is responsible for executing the tool and returning the result.
+
+## DeepSeek API
+
+Use `integrations/deepseek-tools.json` with a DeepSeek function-calling client. The client application executes the function call and returns its result. Do not assume the consumer DeepSeek chat interface is a generic MCP host.
+
+## Agent-to-agent communication
+
+A2A is a candidate protocol for task delegation and agent discovery. The included Agent Card is a template only. There is no deployed A2A endpoint and no claim of A2A conformance yet.
+
+MCP and A2A solve different problems:
+- MCP connects a model host to tools and context.
+- A2A coordinates tasks between agents without requiring them to expose private internal state.
+
+## Ritual integration
+
+Ritual Mainnet is the intended execution substrate, but the current repository has no on-chain deployment. See [Ritual architecture](ritual-architecture.md). Re-check official docs, live chain ID, executor capabilities, fees, and contract addresses before any integration.
+
+## AgentHouse
+
+The maintainer's reported AgentHouse connection is documented separately in [AgentHouse integration status](agenthouse.md). No passkey or session credential is required for this repository.

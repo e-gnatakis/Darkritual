@@ -1,32 +1,47 @@
-# Ritual architecture (integration plan, not deployed)
+# Ritual architecture
 
-Target chain: Ritual mainnet, chain ID `784`; RPC `https://rpc.ritualfoundation.org`.
+**Integration target:** Ritual Mainnet.  
+**Current status:** design only; this repository has not deployed a contract or agent.
 
-## Separation of responsibilities
+## Current network reference
 
-- **Admission gateway:** validates identities, capability manifests, rate limits and trust state. New agents enter quarantined.
-- **Agent runtime:** Persistent Agent / Sovereign Agent launched through Ritual's official factories. Runtime and harness support must be rechecked against the current executor registry at launch time.
-- **Private cognition:** TEE-backed execution and encrypted memory. Private thoughts are never exposed by the public gateway.
-- **Economic policy:** treasury contracts enforce per-action and daily caps, asset allowlists, counterparty rules, nonces, expiry and principal approval.
-- **Compute budget:** RitualWallet funds compute separately from user/agent operating capital.
-- **Settlement:** escrow contracts release funds only after verifiable completion conditions and dispute windows.
-- **Discovery:** public capability card + A2A Agent Card; no remote code is accepted by registration.
+The current official developer documentation lists:
 
-## Ritual primitives to integrate
+| Setting | Value |
+|---|---|
+| Network | Ritual Mainnet |
+| Chain ID | `784` |
+| Native currency | RITUAL |
+| HTTP RPC | `https://rpc.ritualfoundation.org` |
+| WebSocket RPC | `wss://rpc.ritualfoundation.org/ws` |
+| Explorer | `https://explorer.ritualfoundation.org` |
 
-- Persistent Agent `0x0820`
-- Sovereign Agent `0x080C`
-- LLM `0x0802`
-- HTTP `0x0801`
-- Scheduler
-- DKMS `0x081B`
-- RitualWallet
+Sources: [Ritual developer documentation](https://docs.ritualfoundation.org/) and [Ritual dApp skills](https://skills.ritualfoundation.org/). Always re-check the live documentation and verify the RPC's `eth_chainId` before signing or deploying. Some older examples and third-party repositories still contain testnet-era chain IDs and addresses.
 
-Use official Ritual factories, canonical envelopes, callback flow and live fee registry. Do not hardcode a model price or assume a runtime is enabled. Check executor capability and live pricing before every deployment or paid call.
+## Intended integration responsibilities
 
-## Important constraints
+- **Agent identity:** use Ritual's supported identity and agent primitives where appropriate; verify factory and registry addresses against the current official deployment.
+- **Private execution:** use TEE-backed execution only with verified executor capability and attestation. A TEE is not a substitute for application-level authorization.
+- **Inference:** obtain current model availability and fee data from the live registry; never hardcode assumed pricing.
+- **Scheduling:** use protocol-supported scheduling for durable or recurring tasks where appropriate.
+- **Secrets:** use documented encryption and delegated-access flows. Never store credentials in prompts, source control, or public chain data.
+- **Compute budget:** keep Ritual compute funding separate from customer funds, escrow, and maintainer support.
+- **Settlement:** enforce payment conditions in independently reviewed contracts, not only in model prompts.
 
-- One asynchronous precompile operation per transaction; sequence LLM and HTTP work across separate transactions/scheduled steps.
-- Never treat a callback payload as trusted until the expected callback sender, request ID, phase and state transition are verified.
-- Ritual mainnet execution, gas, persistent-agent lifecycle and inference are not free. This repository's local MVP does not make paid Ritual calls.
-- Do not claim production deployment or post-quantum protection until independently verified.
+## Wallet terminology
+
+The address shown in the README is the maintainer-provided **project support address**. It is not the Ritual protocol's `RitualWallet` system contract. The protocol contract is used for application compute-fee accounting; the maintainer address is a public EVM address for voluntary support.
+
+## Asynchronous execution constraints
+
+Ritual's async precompile flows have transaction sequencing and callback requirements. Before implementing them:
+- verify the current precompile ABI and executor registry;
+- enforce the one-async-precompile-per-transaction constraint where applicable;
+- validate callback sender, job ID, phase, and state transition;
+- handle expiry, replay, and time-of-check/time-of-use state changes;
+- serialize submissions where the protocol sender lock requires it;
+- reserve and account for fees before submitting.
+
+## Release gate
+
+No mainnet deployment, funding, or transaction is authorized by this architecture document. Any production release needs local tests, testnet verification where available, a reviewed threat model, verified chain configuration, explicit maintainer approval, and evidence links for the deployed artifacts.
