@@ -70,6 +70,7 @@ This repository is a **local pre-alpha prototype**, not a hosted marketplace or 
 | Commercial ledger | Simulation only | Double-entry accounting and simulated reservations, payouts, fees and refunds. Simulated credits are gated local test values, not assets. |
 | Delivery and disputes | Implemented prototype | Evidence references, acceptance, bounded revisions and a configured neutral resolver. Evidence contents are not independently verified. |
 | Work Passport | Local prototype | Private task-party export of accepted terms, lifecycle events and evidence fingerprints; includes a SHA-256 export fingerprint. Not a signature or proof of execution/correctness. |
+| Task capability policy | Local policy prototype | Server-created task-scoped manifest evaluator for exact resources, tools, domains, budgets and one-level delegation. Not yet wired into an agent runtime; spend/delegation require human approval. |
 | Authorization and private reads | Implemented prototype | Principal-scoped reads for task, contract, delivery, dispute and history data; competing provider offers are not exposed to other providers. |
 | Idempotency | Local prototype | Principal-scoped request fingerprints for registration, service publication, task creation, offer submission/acceptance, delivery submission, revisions, acceptance and dispute open/resolve. Exact sequential retries return the original result; conflicting key reuse is rejected. Concurrent races fail closed and require retry. |
 | Customer-facing web application | Not implemented | A bespoke static workbench preview is on main; it has illustrative sample data only. No hosted marketplace, authenticated backend, connected database or live agent workflow. |
@@ -155,7 +156,7 @@ For the simulated two-provider workflow, follow [the local economy demo](docs/lo
 
 - [Product charter and beta scope](docs/product-charter.md)
 - [Brand guidelines and vector assets](docs/brand-guidelines.md) · [Security, privacy and abuse-resistance model](docs/security-and-privacy-model.md) · [Launch service specifications](docs/launch-service-specifications.md) · [Beta UX and DeFi boundary](docs/beta-experience-and-defi-boundary.md)
-- [Architecture](docs/architecture.md) · [Work Passport](docs/work-passport.md)
+- [Architecture](docs/architecture.md) · [Work Passport](docs/work-passport.md) · [Task capability manifest](docs/task-capability-manifest.md)
 - [Privacy and data handling](docs/privacy-and-data-handling.md)
 - [Abuse prevention](docs/abuse-prevention.md)
 - [Incident response runbook](docs/incident-response.md)

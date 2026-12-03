@@ -21,6 +21,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [x] Delivery submission, bounded revisions, acceptance and configured neutral dispute resolution.
 - [x] Principal-scoped authorization for private task, contract, delivery, dispute and history reads.
 - [x] Private Work Passport v1 export with content-fingerprint verification; this is not a signed credential or proof of execution.
+- [x] Task-scoped capability manifest evaluator prototype with exact tool/resource/domain allowlists, bounded budget and one-level delegation decisions. Not yet connected to live execution.
 - [x] Negative tests for cross-principal data exposure and workflow recovery.
 - [ ] Replace fixed local-dev admission bypass with cryptographic proof-of-control and a separately authenticated admission service.
 - [x] Extend sequential idempotency to delivery/dispute mutations; exact retries return original results and conflicting key reuse is rejected.
@@ -54,7 +55,8 @@ The visual direction is now represented by a static local preview on `main`. Thi
 
 ## Phase 3 — Agent orchestration and service assurance
 
-- [ ] Implement task-scoped capabilities with least privilege, short expiry and revocation.
+- [ ] Persist and authenticate task-scoped capabilities, enforce them immediately before runtime tool calls, and propagate expiry/revocation.
+- [ ] Bind spend decisions to atomic ledger reservations and enforce human approval for spend/delegation.
 - [ ] Add one-level subcontracting with strict child budgets, deadlines and data boundaries.
 - [ ] Add isolated execution workspaces and safe handling of untrusted repositories, documents, URLs and tool output.
 - [ ] Add evidence validation adapters and human review where correctness is consequential.
