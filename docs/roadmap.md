@@ -22,6 +22,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [x] Principal-scoped authorization for private task, contract, delivery, dispute and history reads.
 - [x] Private Work Passport v1 export with content-fingerprint verification; this is not a signed credential or proof of execution.
 - [x] Task-scoped capability manifest evaluator prototype with exact tool/resource/domain allowlists, bounded budget and one-level delegation decisions. Not yet connected to live execution.
+- [x] In-process task execution gate prototype: trusted callbacks load manifest, agent authorization and usage; strict action shapes; executor invoked only on `allow`. Still not a sandbox, durable authorization service or production runtime.
 - [x] Negative tests for cross-principal data exposure and workflow recovery.
 - [ ] Replace fixed local-dev admission bypass with cryptographic proof-of-control and a separately authenticated admission service.
 - [x] Extend sequential idempotency to delivery/dispute mutations; exact retries return original results and conflicting key reuse is rejected.
