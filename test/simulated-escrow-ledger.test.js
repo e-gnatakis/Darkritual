@@ -99,13 +99,14 @@ test('settles accepted delivery exactly once and applies the fee disclosed in th
   const delivery = new TaskDelivery({ eventStore: f.eventStore });
   assert.equal((await delivery.getTask(f.contract.taskId)).status, 'funded');
   await delivery.submitDelivery(f.owner, f.contract.taskId, {
+    idempotencyKey: 'ledger-delivery-0001',
     summary: 'Completed report', evidenceRefs: ['sha256:delivery-proof']
   });
   await assert.rejects(
     f.ledger.settleAcceptedContract(f.customer, f.contract.id),
     /delivery_or_dispute_resolution_required/
   );
-  await delivery.acceptDelivery(f.customer, f.contract.taskId);
+  await delivery.acceptDelivery(f.customer, f.contract.taskId, 'ledger-accept-0001');
   await assert.rejects(
     f.ledger.settleAcceptedContract(f.owner, f.contract.id),
     /customer_authorization_required/
@@ -134,12 +135,13 @@ test('settles a neutral split decision with proportional fee and customer refund
     eventStore: f.eventStore, disputeResolverPrincipalId: 'neutral-resolver'
   });
   await delivery.submitDelivery(f.owner, f.contract.taskId, {
+    idempotencyKey: 'ledger-delivery-0002',
     summary: 'Partial research delivery', evidenceRefs: ['sha256:partial-work']
   });
-  await delivery.openDispute(f.customer, f.contract.taskId, 'Only part of the work was delivered.');
+  await delivery.openDispute(f.customer, f.contract.taskId, 'Only part of the work was delivered.', [], 'ledger-dispute-0001');
   await delivery.resolveDispute(
     { type: 'principal', id: 'neutral-resolver' },
-    f.contract.taskId, 'split', 2000, 'Half of the contracted value is supported by evidence.'
+    f.contract.taskId, 'split', 2000, 'Half of the contracted value is supported by evidence.', 'ledger-resolve-0001'
   );
   const transaction = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
   assert.equal(transaction.providerAwardMinor, 2000);
@@ -161,12 +163,13 @@ test('a full customer-favoring dispute resolution refunds escrow without provide
     eventStore: f.eventStore, disputeResolverPrincipalId: 'neutral-resolver'
   });
   await delivery.submitDelivery(f.owner, f.contract.taskId, {
+    idempotencyKey: 'ledger-delivery-0003',
     summary: 'Insufficient delivery', evidenceRefs: ['sha256:incomplete']
   });
-  await delivery.openDispute(f.owner, f.contract.taskId, 'The work could not be completed.');
+  await delivery.openDispute(f.owner, f.contract.taskId, 'The work could not be completed.', [], 'ledger-dispute-0002');
   await delivery.resolveDispute(
     { type: 'principal', id: 'neutral-resolver' },
-    f.contract.taskId, 'customer', 0, 'No contractual deliverable was accepted.'
+    f.contract.taskId, 'customer', 0, 'No contractual deliverable was accepted.', 'ledger-resolve-0002'
   );
   const transaction = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
   assert.equal(transaction.providerAmountMinor, 0);
