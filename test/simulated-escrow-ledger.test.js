@@ -125,3 +125,54 @@ test('settles accepted delivery exactly once and applies the fee disclosed in th
   assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 3325);
   assert.equal((await f.negotiation.getTask(f.contract.taskId)).status, 'settled');
 });
+
+
+test('settles a neutral split decision with proportional fee and customer refund', async t => {
+  const f = await fixture(t, 5000, 500);
+  await f.ledger.fundContract(f.customer, f.contract.id);
+  const delivery = new TaskDelivery({
+    eventStore: f.eventStore, disputeResolverPrincipalId: 'neutral-resolver'
+  });
+  await delivery.submitDelivery(f.owner, f.contract.taskId, {
+    summary: 'Partial research delivery', evidenceRefs: ['sha256:partial-work']
+  });
+  await delivery.openDispute(f.customer, f.contract.taskId, 'Only part of the work was delivered.');
+  await delivery.resolveDispute(
+    { type: 'principal', id: 'neutral-resolver' },
+    f.contract.taskId, 'split', 2000, 'Half of the contracted value is supported by evidence.'
+  );
+  const transaction = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
+  assert.equal(transaction.providerAwardMinor, 2000);
+  assert.equal(transaction.providerAmountMinor, 1900);
+  assert.equal(transaction.customerRefundMinor, 1500);
+  assert.equal(transaction.platformFeeMinor, 100);
+  assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 1900);
+  assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 3000);
+  assert.equal(await f.ledger.getPlatformRevenue('USD'), 100);
+  assert.equal(await f.ledger.getEscrowBalance(f.contract.id, 'USD'), 0);
+  const retry = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
+  assert.equal(retry.id, transaction.id);
+});
+
+test('a full customer-favoring dispute resolution refunds escrow without provider payout or fee', async t => {
+  const f = await fixture(t, 5000, 500);
+  await f.ledger.fundContract(f.customer, f.contract.id);
+  const delivery = new TaskDelivery({
+    eventStore: f.eventStore, disputeResolverPrincipalId: 'neutral-resolver'
+  });
+  await delivery.submitDelivery(f.owner, f.contract.taskId, {
+    summary: 'Insufficient delivery', evidenceRefs: ['sha256:incomplete']
+  });
+  await delivery.openDispute(f.owner, f.contract.taskId, 'The work could not be completed.');
+  await delivery.resolveDispute(
+    { type: 'principal', id: 'neutral-resolver' },
+    f.contract.taskId, 'customer', 0, 'No contractual deliverable was accepted.'
+  );
+  const transaction = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
+  assert.equal(transaction.providerAmountMinor, 0);
+  assert.equal(transaction.customerRefundMinor, 3500);
+  assert.equal(transaction.platformFeeMinor, 0);
+  assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 0);
+  assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 5000);
+  assert.equal(await f.ledger.getPlatformRevenue('USD'), 0);
+});
