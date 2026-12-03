@@ -31,7 +31,7 @@ System contract addresses are deployment-specific. The documentation instructs b
 - `eth_getCode`
 
 The client:
-- pins HTTPS requests to the official Ritual RPC hostname;
+- pins HTTPS requests to the official Ritual RPC hostname and keeps the approved endpoint/transport configuration in private class fields;
 - rejects custom hosts, URL credentials, paths, query strings and insecure HTTP;
 - rejects unexpected chain IDs before returning a network status or inspecting contract code;
 - validates JSON-RPC response IDs and hexadecimal quantities/bytecode;
