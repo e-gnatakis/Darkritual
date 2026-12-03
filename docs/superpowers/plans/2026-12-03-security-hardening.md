@@ -31,54 +31,59 @@
 
 ### Task 1: Establish baseline and adversarial test matrix
 **Files:** Modify docs/status.md; create docs/security-test-matrix.md.
-- [ ] Record current repository state, test commands and CI evidence.
-- [ ] Map assets, trust boundaries, attack scenarios, current tests and uncovered cases.
-- [ ] Classify local-only tests vs external assessment requirements.
+- [x] Record current repository state, test commands and CI evidence.
+- [x] Map assets, trust boundaries, attack scenarios, current tests and uncovered cases.
+- [x] Classify local-only tests vs external assessment requirements.
 
 ### Task 2: Harden canonical serialization and idempotency
 **Files:** Modify src/core/idempotency.js; modify test/idempotency.test.js.
 **Interfaces:** Preserve createIdempotencyMetadata(principalId, key, command, request) and findIdempotentEvent(events, metadata).
-- [ ] Add failing tests for unsupported values, accessors, symbols, cycles, sparse arrays, non-finite numbers and prototype-bearing objects.
-- [ ] Implement deterministic canonical JSON serialization that rejects non-JSON or ambiguous input without invoking getters.
-- [ ] Verify equivalent object-key order hashes identically and distinct values conflict.
-- [ ] Run focused and full suites.
+- [x] Add failing tests for unsupported values, accessors, symbols, cycles, sparse arrays, non-finite numbers and prototype-bearing objects.
+- [x] Implement deterministic canonical JSON serialization that rejects non-JSON or ambiguous input without invoking getters.
+- [x] Verify equivalent object-key order hashes identically and distinct values conflict.
+- [x] Run focused and full suites.
 
 ### Task 3: Expand trust-boundary and concurrency tests
 **Files:** Modify test/task-execution-gate.test.js, test/event-store.test.js, test/web-server.test.js, test/ritual-read-only-client.test.js; create test/authorized-history.test.js if missing.
-- [ ] Add adversarial proxy/getter/prototype/symbol cases to the execution gate.
-- [ ] Add lock contention, stale-lock, malformed envelope and concurrent transaction tests.
-- [ ] Add symlink, encoded traversal, malformed URL, HEAD/POST and oversized path tests.
-- [ ] Add redirect, request-ID mismatch, oversized/invalid response and chain-mismatch RPC tests.
-- [ ] Add cross-principal event visibility tests, including private offers and evidence.
-- [ ] Run all tests; document residuals.
+- [x] Add adversarial proxy/getter/prototype/symbol cases to the execution gate.
+- [x] Add lock contention, stale-lock, malformed envelope and concurrent transaction tests.
+- [x] Add symlink, encoded traversal, malformed URL, HEAD/POST and oversized path tests.
+- [x] Add redirect, request-ID mismatch, oversized/invalid response and chain-mismatch RPC tests.
+- [x] Add cross-principal event visibility tests, including private offers and evidence.
+- [x] Run all tests; document residuals.
 
 ### Task 4: Add CI security and supply-chain checks
 **Files:** Modify .github/workflows/ci.yml and package.json; create .github/workflows/codeql.yml if compatible with public repository and reviewed action pinning.
-- [ ] Add npm audit with a high-severity failure threshold.
-- [ ] Use deterministic dependency installation; generate and commit a lockfile before switching to npm ci.
-- [ ] Add static analysis for JavaScript/Actions.
-- [ ] Set least-privilege workflow permissions and pin new third-party actions to reviewed immutable SHAs.
-- [ ] Confirm CI runs all checks on pull requests.
+- [x] Add npm audit with a high-severity failure threshold.
+- [x] Use deterministic dependency installation; generate and commit a lockfile before switching to npm ci.
+- [x] Add static analysis for JavaScript/Actions.
+- [x] Set least-privilege workflow permissions and pin new third-party actions to reviewed immutable SHAs.
+- [x] Confirm CI runs all checks on pull requests.
 
 ### Task 5: Code organization and explanatory comments
 **Files:** active JS files under src/, scripts/, web/, test/.
-- [ ] Add concise module headers describing responsibility, inputs/outputs and trust boundaries.
-- [ ] Add JSDoc for exported classes/functions and explanatory comments around security invariants, concurrency, error handling and irreversible transitions.
-- [ ] Split a file only where a clear responsibility boundary and testable interface exists.
-- [ ] Remove only demonstrably dead code; keep demo data and compatibility surfaces explicitly labelled.
-- [ ] Keep behavior unchanged and run syntax/full tests.
+- [x] Add concise module headers describing responsibility, inputs/outputs and trust boundaries.
+- [x] Add JSDoc for exported classes/functions and explanatory comments around security invariants, concurrency, error handling and irreversible transitions.
+- [x] Split a file only where a clear responsibility boundary and testable interface exists.
+- [x] Remove only demonstrably dead code; keep demo data and compatibility surfaces explicitly labelled.
+- [x] Keep behavior unchanged and run syntax/full tests.
 
 ### Task 6: Final security documentation and review
 **Files:** THREAT_MODEL.md, SECURITY.md, docs/security-and-privacy-model.md, docs/status.md, docs/roadmap.md, CHANGELOG.md, README.md.
-- [ ] Record findings by severity, remediation and residual risk.
-- [ ] Distinguish tests run, CI checks, manual review and unperformed external penetration tests.
-- [ ] Record unsupported production controls and launch blockers.
+- [x] Record findings by severity, remediation and residual risk.
+- [x] Distinguish tests run, CI checks, manual review and unperformed external penetration tests.
+- [x] Record unsupported production controls and launch blockers.
 - [ ] Run final full test, syntax, dependency audit and static scan.
 - [ ] Review complete branch diff for regressions and accidental deletion.
 
 ## Verification
+- npm ci --ignore-scripts --no-audit --no-fund
 - npm test
 - npm run check
-- npm audit --omit=dev --audit-level=high (or explain a concrete tooling limitation)
+- npm audit --omit=dev --audit-level=high
+- CodeQL v4 security-extended analysis
 - CodeQL / static scan result from GitHub Actions
 - Review all changed paths and check no secrets, generated artifacts or unrelated changes entered the diff.
+
+
+**Progress note:** Targeted source hardening, adversarial regression tests, module documentation, removal of the unused in-memory gateway, a committed npm lockfile, npm ci, dependency audit and pinned CodeQL v4 workflow are implemented. Final verification must be rerun after the last documentation/metadata edits, and the final branch diff must be reviewed before merge. An external penetration test remains outside this repository-only campaign.
