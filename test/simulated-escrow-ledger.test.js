@@ -91,6 +91,7 @@ test('simulated credit reference is idempotent and rejects conflicting reuse', a
 test('settles accepted delivery exactly once and applies the fee disclosed in the contract', async t => {
   const f = await fixture(t, 5000, 500);
   assert.equal(f.contract.terms.platformFeeBps, 500);
+  await f.ledger.fundContract(f.customer, f.contract.id);
   const journal = await f.eventStore.read({ streamId: 'economy:global' });
   const fundingEvent = journal.find(event => event.type === 'escrow.funded');
   assert.ok(fundingEvent, 'funding event must be in shared journal');
