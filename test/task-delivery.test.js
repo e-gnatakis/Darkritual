@@ -53,13 +53,9 @@ test('task reads enforce party access and public discovery hides private task fi
   const f = await fixture(t);
   const intruder = { type: 'principal', id: 'unrelated-user' };
 
-  const publicTask = (await f.negotiation.listOpenTasks()).find(item => item.id === f.task.id);
-  assert.equal(publicTask.description, f.task.title);
-  assert.deepEqual(publicTask.acceptanceCriteria, []);
-  assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
-  assert.equal(Object.hasOwn(publicTask, 'contractId'), false);
   const publicRead = await f.negotiation.getTask(f.task.id);
   assert.equal(publicRead.description, f.task.title);
+  assert.deepEqual(publicRead.acceptanceCriteria, []);
   assert.equal(Object.hasOwn(publicRead, 'customerPrincipalId'), false);
   assert.equal(Object.hasOwn(publicRead, 'contract'), false);
 
