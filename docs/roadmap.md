@@ -128,3 +128,24 @@ Roadmap priorities may change when customer evidence, security review or operati
 - [ ] Review legal-process handling and jurisdictional obligations with qualified counsel.
 
 **Exit criteria:** no identity/viewpoint-based exclusion; every consequential restriction is evidence-backed, narrowly scoped, attributable, reviewable and appealable; runtime enforcement and negative tests demonstrate that revoked capabilities cannot be reused.
+
+## Phase 0.6 — Security hardening and code quality
+
+**Current work:** PR #35, branch security/hardening-and-code-quality. Not yet merged.
+
+- [x] Add adversarial canonicalization tests for accessors, proxies, prototype-sensitive keys, cycles, sparse arrays, unsupported values and payload limits.
+- [x] Harden idempotency hashing to canonical JSON and reject ambiguous JavaScript values.
+- [x] Test and harden static preview path traversal, symlink escapes, dotfile access, malformed paths, missing roots and oversized assets.
+- [x] Bound Ritual RPC response size and validate the response envelope, endpoint and chain identity.
+- [x] Reject event-journal symlink redirection and verify stale locks fail closed.
+- [x] Add regression coverage for public task reads not disclosing provider proposals or competing offers.
+- [x] Remove the superseded in-memory gateway and duplicate authorization policy.
+- [x] Add module-level purpose/trust-boundary comments and exported API documentation across active JavaScript source and tests.
+- [x] Add npm audit to CI; the reviewed commit reported zero production dependency vulnerabilities.
+- [ ] Complete CodeQL security-extended analysis on the final branch commit.
+- [ ] Complete full test/syntax/audit/CodeQL verification after the last code and documentation changes.
+- [ ] Review the final diff and merge only after all required checks are green.
+
+**Exit criteria:** all branch checks pass; no unresolved critical/high finding is introduced; all tested controls and residual risks are documented. This phase is source-level prototype hardening, not a professional external penetration test.
+
+**Required before public beta:** independent penetration testing of the actual authenticated API and agent runtime, review of DNS-pinned outbound networking and tenant isolation, and independent smart-contract/TEE review before any real funds or sensitive production workloads.
