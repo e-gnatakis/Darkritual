@@ -207,3 +207,10 @@ The current SHA-256 digest detects modification of a retained export. It does no
 The local policy module defines a server-created, task-scoped manifest with exact operation, tool, resource and hostname allowlists; an expiry; integer-minor-unit budget; and one-level delegation bounds. The evaluator returns `allow`, `deny` or `approval_required`; it does not execute the action. Spend and delegation always require human approval.
 
 This is not yet a runtime firewall. Manifests are unsigned policy objects and must be loaded from trusted server-side storage; a caller-supplied manifest is never authoritative. Budget usage and delegation depth must come from trusted ledger/orchestration state. Exact hostname matching does not replace DNS/redirect validation or network egress controls. Do not claim task-level execution enforcement until the evaluator is integrated immediately before tool invocation, revocation is propagated, and adversarial runtime tests pass.
+
+
+## 15. Task execution gate prototype
+
+The local `TaskExecutionGate` prototype loads manifests, agent authorization and budget/delegation usage through trusted server callbacks. It rejects unexpected action fields and calls an injected executor only for an `allow` decision. `approval_required` and `deny` never invoke the executor. The caller cannot supply the manifest or usage context.
+
+This is not a production security boundary: callbacks are only as trustworthy as their host application, the process is not sandboxed, there is no atomic budget reservation, durable replay protection, signed manifest, approval-token workflow, revocation propagation or enforced network egress. Do not connect real tools, private customer data or funds until these controls are implemented and independently reviewed. See [Task Execution Gate Prototype](task-execution-gate.md).
