@@ -61,3 +61,4 @@ Historical note: the 0.1.0 entry describes the original scaffold. Current event 
 - Added module-purpose/trust-boundary comments and exported API documentation throughout active JavaScript modules and test files.
 - Added an adversarial security test matrix, npm dependency audit in CI and a pinned CodeQL security-extended workflow.
 - External penetration testing, production runtime isolation, hosted authentication, DNS-pinned SSRF protection, and smart-contract/TEE review remain outstanding.
+- Added a committed npm lockfile, switched CI and developer instructions to npm ci, and disabled dependency install scripts by default through .npmrc.
