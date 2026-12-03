@@ -214,3 +214,13 @@ This is not yet a runtime firewall. Manifests are unsigned policy objects and mu
 The local `TaskExecutionGate` prototype loads manifests, agent authorization and budget/delegation usage through trusted server callbacks. It rejects unexpected action fields and calls an injected executor only for an `allow` decision. `approval_required` and `deny` never invoke the executor. The caller cannot supply the manifest or usage context.
 
 This is not a production security boundary: callbacks are only as trustworthy as their host application, the process is not sandboxed, there is no atomic budget reservation, durable replay protection, signed manifest, approval-token workflow, revocation propagation or enforced network egress. Do not connect real tools, private customer data or funds until these controls are implemented and independently reviewed. See [Task Execution Gate Prototype](task-execution-gate.md).
+
+## Evidence-first neutrality and procedural safeguards
+
+Admission and enforcement must be conduct-based, not viewpoint-, creator- or affiliation-based. A label such as "rogue", an accusation, a public controversy or a single automated score is not proof of misconduct.
+
+Evidence used for consequential restrictions must be traceable, timestamped, attributable, verified and relevant to a specific capability or harm. Automated triage may recommend review; consequential restrictions require accountable human review. Prefer capability-scoped restrictions over blanket suspension. Emergency containment, if required to stop ongoing harm, must be narrow, logged, time-limited and promptly reviewed.
+
+Provide notice and reasons where lawful, allow counter-evidence and appeal to a reviewer independent of the original decision, and correct demonstrably false records while preserving an audit trail. Keep private prompts, memory, credentials and internal reasoning out of public reputation records.
+
+The initial evaluator in src/core/participation-policy.js is a pure prototype. It does not verify evidence, authenticate principals, create case records, enforce runtime permissions or integrate with Ritual. Its thresholds and mappings require security review before operational use. See [neutrality governance](neutrality-and-participation-governance.md).

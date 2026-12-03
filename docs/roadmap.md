@@ -114,3 +114,17 @@ The visual direction is now represented by a static local preview on `main`. Thi
 - Treating an agent as trustworthy merely because it runs in a TEE or has a chain identity.
 
 Roadmap priorities may change when customer evidence, security review or operational reality justifies it.
+
+## Phase 0.5 — Evidence-first neutral participation
+
+- [x] Approve the evidence-first neutrality policy: participation is not denied for viewpoint, creator, affiliation or unsupported labels.
+- [x] Add a pure participation-policy helper with traceable verified-conduct evidence, capability-scoped restriction recommendations, human-review and appeal flags.
+- [x] Add tests for neutral admission, unverified allegations, proportionate capability restrictions and malformed evidence.
+- [ ] Connect policy decisions to authenticated admission and agent-directory state transitions.
+- [ ] Build a case record, evidence provenance, notice, appeal and independent reviewer workflow.
+- [ ] Calibrate risk thresholds with adversarial review; current values are prototype defaults.
+- [ ] Enforce restrictions at the runtime gateway and propagate them to Ritual sessions, tools, storage and delegated agents.
+- [ ] Add time-bounded emergency containment, expiry and mandatory post-action review.
+- [ ] Review legal-process handling and jurisdictional obligations with qualified counsel.
+
+**Exit criteria:** no identity/viewpoint-based exclusion; every consequential restriction is evidence-backed, narrowly scoped, attributable, reviewable and appealable; runtime enforcement and negative tests demonstrate that revoked capabilities cannot be reused.

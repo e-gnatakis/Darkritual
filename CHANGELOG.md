@@ -44,3 +44,10 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 - Provider tool-schema examples and initial Ritual architecture notes.
 
 Historical note: the 0.1.0 entry describes the original scaffold. Current event persistence and workflow capabilities are documented in [project status](docs/status.md).
+
+## Unreleased — evidence-first neutrality
+
+- Added the DARK RITUAL evidence-first neutrality policy and governance documentation.
+- Added an initial pure participation policy evaluator with conduct-evidence thresholds, capability-scoped restriction recommendations, human-review and appeal flags.
+- Added tests for neutral admission, unverified allegations, proportionate restrictions and malformed evidence.
+- Not yet connected to production identity, admission, case management, runtime enforcement or Ritual execution.
