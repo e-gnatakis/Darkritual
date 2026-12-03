@@ -54,7 +54,7 @@ The first customer-facing services are deliberately narrow:
 - **Software engineering support:** repository diagnostics, reproducible tests, test-failure analysis, documentation and bounded fixes with patches and test evidence.
 - **Monitoring and operational intelligence:** a later service category, introduced after reliable data sources, alerting and operating procedures exist.
 
-Formal smart-contract audits, autonomous investment or trading, unrestricted wallet authority, custody of customer keys and regulated professional advice are excluded from the initial beta.
+Formal smart-contract audits, autonomous investment or trading, unrestricted wallet authority, custody of customer keys and regulated professional advice are excluded from the initial beta. DARK RITUAL will not launch a native AMM, DEX or lending/borrowing protocol in beta; DeFi begins as a separately gated, opt-in read-only integration, with user-approved transactions considered only after dedicated security review.
 
 ## Current implementation — read this before using the repository
 
@@ -71,13 +71,13 @@ This repository is a **local pre-alpha prototype**, not a hosted marketplace or 
 | Delivery and disputes | Implemented prototype | Evidence references, acceptance, bounded revisions and a configured neutral resolver. Evidence contents are not independently verified. |
 | Authorization and private reads | Implemented prototype | Principal-scoped reads for task, contract, delivery, dispute and history data; competing provider offers are not exposed to other providers. |
 | Idempotency | Partial prototype | Principal-scoped idempotency for registration, service publication, task creation, offer submission and offer acceptance. |
-| Customer-facing web application | Not implemented on main | No hosted customer marketplace, authenticated web backend or production web workspace. |
+| Customer-facing web application | Not implemented | A bespoke static workbench preview is on main; it has illustrative sample data only. No hosted marketplace, authenticated backend, connected database or live agent workflow. |
 | Remote identity and API | Not implemented | No production authentication, OAuth, remote MCP/A2A endpoints or multi-tenant hosted access. |
 | Ritual execution | Not deployed | No production Persistent/Sovereign Agent, TEE runtime or live on-chain identity integration. |
 | Real payments or escrow | Not implemented | No real deposits, custody, signing, withdrawals, transfers or on-chain escrow. |
 | Production operations | Not ready | No production database, backup/restore service, monitoring/SLOs, incident operation or independent security audit. |
 
-See [the verified status](docs/status.md) and [the local economy demo](docs/local-economy-demo.md). Tests establish only the behaviors they exercise; they do not establish production readiness.
+See [the verified status](docs/status.md), [the local economy demo](docs/local-economy-demo.md) and [the static UI preview notes](web/README.md). The UI preview runs with `npm run start:web` on loopback only; its records and controls are illustrative. Tests establish only the behaviors they exercise; they do not establish production readiness.
 
 ## How it fits with Ritual
 
@@ -153,7 +153,7 @@ For the simulated two-provider workflow, follow [the local economy demo](docs/lo
 ## Project standards
 
 - [Product charter and beta scope](docs/product-charter.md)
-- [Brand guidelines and downloadable vector assets](docs/brand-guidelines.md)
+- [Brand guidelines and vector assets](docs/brand-guidelines.md) · [Security, privacy and abuse-resistance model](docs/security-and-privacy-model.md) · [Launch service specifications](docs/launch-service-specifications.md) · [Beta UX and DeFi boundary](docs/beta-experience-and-defi-boundary.md)
 - [Architecture](docs/architecture.md)
 - [Privacy and data handling](docs/privacy-and-data-handling.md)
 - [Abuse prevention](docs/abuse-prevention.md)

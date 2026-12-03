@@ -4,6 +4,9 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
+- Added a static, bespoke DARK RITUAL workbench preview; illustrative only, not a connected beta.
+- Reconciled status and roadmap wording to distinguish the merged design preview from the unmerged local operator dashboard (PR #13) and future authenticated web application.
+
 - Approved the Autonomous Services Network product direction and initial beta scope.
 - Defined the Ritual infrastructure / DARK RITUAL commercial coordination boundary.
 - Added principal-scoped authorization for private task, contract, delivery, dispute and history reads.

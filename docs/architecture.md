@@ -20,7 +20,7 @@ DARK RITUAL is the commercial coordination and assurance layer for agent-deliver
 
 ## Current implementation
 
-The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations and principal-scoped read authorization.
+The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations and principal-scoped read authorization. It also contains a static, loopback-served UI/workbench preview with illustrative records; that preview has no backend connection, authentication, wallet, RPC or live data.
 
 It does not contain a production web application, remote authentication service, production database, real payment system, on-chain escrow or deployed Ritual agent integration. See [status](status.md).
 

@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03  
+**Last reviewed:** 2026-12-03 (after PRs #15–#18)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -27,9 +27,17 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-- A read-only local operator dashboard has been proposed in [PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not merged and must not be described as a default-branch feature.
-- A separate visual workbench exploration exists on a development branch. It is design exploration only, not a connected product, authenticated UI or beta release.
-- The customer-facing web application and production backend remain future work.
+- A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
+- A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
+- The connected customer-facing web application, authenticated backend and production database remain future work.
+- The brand kit and repository standards are present on `main` (merged in PR #18): brand guidelines, CSS tokens, SVG logo lockup/mark/favicon/social card, architecture, privacy baseline, release checklist and contribution/community templates.
+
+## Brand and design assets on main
+
+- Brand guidelines: [docs/brand-guidelines.md](brand-guidelines.md).
+- Design tokens: [assets/brand/tokens.css](../assets/brand/tokens.css).
+- Vector assets: [logo lockup](../assets/brand/logo-lockup.svg), [standalone mark](../assets/brand/logo-mark.svg), [favicon](../assets/brand/favicon.svg), [social card](../assets/brand/social-card.svg).
+- Static workbench preview: [web/README.md](../web/README.md). Run locally with `npm run start:web`; it binds to `127.0.0.1` and uses sample data only.
 
 ## Explicitly not implemented
 
