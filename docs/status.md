@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #29)  
+**Last reviewed:** 2026-12-03 (after PR #31)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -22,7 +22,7 @@ This page records what is present on the default branch. It deliberately separat
 - Delivery submission with evidence references, customer acceptance and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow, private Work Passport export and event history.
-- Task execution gate prototype in `src/core/task-execution-gate.js`: loads manifest, agent authorization and usage through trusted server callbacks; normalizes plain-data requests without invoking getters; rejects accessors, symbols, inherited/extra fields and malformed operation values; denies on trusted callback/clock failures; invokes an injected executor only for `allow`; reports executor exceptions with an explicitly unknown outcome. This is an in-process library prototype, not a sandbox or production runtime; no real agent tools are connected.
+- Task execution gate prototype in `src/core/task-execution-gate.js`: loads manifest, agent authorization and usage through trusted server callbacks; normalizes plain-data requests without invoking getters; rejects accessors, symbols, inherited/extra fields, malformed operation values and non-string identifiers without coercion; denies on trusted callback/clock or policy-evaluator failures and unexpected decision shapes; invokes an injected executor only for `allow`; reports executor exceptions with an explicitly unknown outcome. This is an in-process library prototype, not a sandbox or production runtime; no real agent tools are connected.
 - Task-scoped capability manifest builder and fail-closed policy evaluator: exact tool/resource/domain allowlists, expiry, integer spend bounds and one-level subcontractor decisions. Spending and delegation return `approval_required`. This is a policy library only: it is not connected to an execution gateway, manifests are unsigned, and runtime egress/ledger enforcement is not implemented.
 - Private Work Passport v1 for customer/contracted-provider principals: accepted terms, lifecycle event references, delivery/evidence fingerprints and SHA-256 export verification. It excludes raw principal IDs, delivery summary text, raw evidence URLs and proposal text. The digest is an export fingerprint, not a signature, source authentication or proof of execution/correctness.
 - Principal-scoped request fingerprinting and idempotent retries for registration, service publication, task creation, offer submission/acceptance, delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution. Exact sequential retries return the original result; reuse with a changed command or payload is rejected.
@@ -32,7 +32,6 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-- The open execution-gate type-safety branch requires identifier fields to be strings before regex validation, preventing implicit coercion of attacker-controlled objects; it also fails closed if persisted policy evaluation throws or returns an unexpected decision. This change is not part of `main` until CI passes and its pull request is merged.
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
 - The connected customer-facing web application, authenticated backend and production database remain future work.
@@ -65,7 +64,7 @@ This page records what is present on the default branch. It deliberately separat
 - Simulated balance creation is disabled unless both `DARK_RITUAL_LOCAL_DEV_MODE=true` and `DARK_RITUAL_ENABLE_SIMULATED_CREDITS=true` are set.
 - Simulated balances are internal test values, not token balances or claims on real assets.
 - The default platform fee is 0 basis points. A configured fee is snapshotted into the contract before acceptance.
-- Dispute resolution requires a separately configured resolver principal. This is a trusted local role, not decentralized arbitration.
+- Dispute resolution requires a separately configured neutral resolver principal. This is a trusted local role, not decentralized arbitration.
 - Evidence references are metadata. The system does not fetch or independently validate referenced content.
 - Idempotency covers core registration, marketplace, delivery and dispute mutations. Concurrent conflicting writes still fail closed on event-version conflicts; callers should retry the exact request with the same key to retrieve the committed result.
 - The JSONL event journal is single-writer local storage. It is not a distributed database. A stale lock after process crash requires operator recovery; do not delete locks while a writer may still be active.
