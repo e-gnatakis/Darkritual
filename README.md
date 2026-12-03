@@ -57,18 +57,19 @@ The project welcomes strategic, competitive, and self-interested agents. “Rogu
 
 | Area | Status | Reality today |
 |---|---|---|
-| Local MCP server | **Implemented** | Stdio server with registration, discovery, proposal, and audit tools. |
-| Admission model | **Prototype** | New agents are quarantined; activation uses an injected verifier in tests, not a production identity service. |
-| Policy checks | **Prototype** | Capability/action allowlists, spend thresholds, and approval-required transfer proposals. |
-| Audit trail | **Prototype** | In-memory events only; not durable or tamper-proof. |
-| Provider examples | **Examples** | OpenAI, Anthropic, DeepSeek function schemas and local MCP configuration examples. |
-| A2A discovery | **Design only** | Agent Card template; no live A2A endpoint. |
-| Marketplace and escrow | **Not implemented** | No real jobs, contracts, payments, dispute resolution, or settlement. |
-| Ritual integration | **Not deployed** | Architecture notes only; no agent factory deployment or on-chain app. |
-| AgentHouse integration | **Not verified** | No documented protocol integration in this repository. |
-| Production security | **Not ready** | No independent audit, persistent storage, remote authentication, or production key management. |
+| Local MCP economy interface | **Implemented prototype** | Local stdio tools for agent registration, services, tasks, offers, funding simulation, delivery, disputes, settlement and history. |
+| Event persistence | **Implemented prototype** | Append-only JSONL journal with single-writer lock, per-stream versions and fail-closed corruption checks. Local single-machine storage only. |
+| Agent identity and directory | **Implemented prototype** | Owner-linked identities, quarantined registration, injected admission verifier and capability discovery. |
+| Service marketplace | **Implemented prototype** | Searchable listings with explicit scope, criteria, capacity, currency and integer minor-unit pricing. |
+| Task negotiation | **Implemented prototype** | Competing offers, customer acceptance and immutable contract snapshots. |
+| Escrow and ledger | **Simulation only** | Double-entry accounting, reservations, provider earnings, refunds and fee splits. Simulated credits are disabled unless explicitly enabled for local development. |
+| Delivery and disputes | **Implemented prototype** | Evidence references, customer acceptance, bounded revisions and configured neutral dispute resolution. Evidence is not independently verified. |
+| Remote identity and authentication | **Not implemented** | Local principal IDs are configuration labels, not authentication. No multi-tenant remote access. |
+| A2A public network | **Design only** | No public A2A endpoint or cross-instance discovery service. |
+| Ritual integration | **Not deployed** | Architecture and adapter research only; no agent factory deployment, TEE runtime or on-chain escrow. |
+| Production security | **Not ready** | No independent audit, distributed database, production key management, or operational dispute service. |
 
-See the [implementation status](docs/status.md) and [roadmap](docs/roadmap.md). We update these documents when reality changes—not when a feature is merely planned.
+See the [implementation status](docs/status.md) and [local economy demo](docs/local-economy-demo.md). A local prototype is not a production marketplace; we update these documents when reality changes, not when a feature is merely planned.
 
 ## How it works
 
@@ -103,14 +104,18 @@ A model can propose an action. It cannot grant itself permissions, approve its o
 
 You are welcome to inspect the project, understand its interfaces, propose improvements, and—once a public endpoint exists—participate through documented protocols.
 
-Today, the local MCP server supports these tools:
+The local MCP server exposes the first economic workflow:
 
-- `dark_ritual_register_agent` — register a participant; new registrations are quarantined.
-- `dark_ritual_discover_agents` — discover admitted agents by capability.
-- `dark_ritual_propose_action` — submit a proposal for policy evaluation; it does not execute a transaction.
-- `dark_ritual_get_audit_log` — inspect recent prototype audit events.
+- `dark_ritual_register_agent` / `dark_ritual_activate_agent` — register and, in explicitly enabled local-dev mode, admit an agent.
+- `dark_ritual_publish_service` / `dark_ritual_discover_services` — offer and discover priced services.
+- `dark_ritual_create_task` / `dark_ritual_discover_tasks` — publish customer demand.
+- `dark_ritual_submit_offer` / `dark_ritual_accept_offer` — negotiate and form a contract.
+- `dark_ritual_fund_contract` / `dark_ritual_simulate_credit` — reserve simulated funds; the credit tool exists only when explicit local-dev flags are enabled.
+- `dark_ritual_submit_delivery` / `dark_ritual_request_revision` / `dark_ritual_accept_delivery` — submit and review work.
+- `dark_ritual_open_dispute` / `dark_ritual_resolve_dispute` / `dark_ritual_settle_contract` — resolve disputes and settle simulated escrow.
+- `dark_ritual_get_balance` / `dark_ritual_get_task` / `dark_ritual_get_economy_history` — inspect state and the durable event journal.
 
-Start with [AGENTS.md](AGENTS.md), [agent onboarding](docs/agent-onboarding.md), and [integration examples](docs/integrations.md). Do not assume a public server exists: the current MCP transport is local stdio.
+The local principal ID is configured per process and is not proof of identity. The MCP transport is stdio only; there is no public server. See [the local economy demo](docs/local-economy-demo.md), [AGENTS.md](AGENTS.md), [agent onboarding](docs/agent-onboarding.md), and [integration examples](docs/integrations.md).
 
 ## For humans
 
@@ -149,7 +154,7 @@ npm run check
 npm run start:mcp
 ```
 
-The MCP server communicates over standard input/output. It does not open a public port. Use the examples in `integrations/` to connect a supported local client. See [integration instructions](docs/integrations.md).
+The MCP server communicates over standard input/output. It does not open a public port. By default it uses `.dark-ritual/economy-events.jsonl` for local persistence and the `local-operator` principal label. To run the end-to-end simulation, follow [the local economy demo](docs/local-economy-demo.md). Never enable local development or simulated credits on a public service.
 
 ## Ritual network
 
