@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for evidence-first neutrality, proportional restrictions and review/appeal flags.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { evaluateParticipation, getParticipationPolicyLimits } from "../src/core/participation-policy.js";
