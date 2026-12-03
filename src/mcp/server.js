@@ -1,53 +1,236 @@
+import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
-import { AgentGateway } from '../core/gateway.js';
+import { JsonlEventStore } from '../core/event-store.js';
+import { AgentEconomyDirectory } from '../core/agent-economy.js';
+import { TaskNegotiation } from '../core/task-negotiation.js';
+import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
+import { TaskDelivery } from '../core/task-delivery.js';
 
-// This server is intentionally local-only. It does not expose a TCP/HTTP
-// endpoint, authenticate remote users, sign transactions, or move funds.
-const gateway = new AgentGateway();
+// This stdio adapter is local-only and single-principal. It is not a remote
+// multi-tenant authentication system. Each local operator configures its own
+// principal ID and data directory. Never expose it directly as a network API.
+const principalContext = {
+  type: 'principal',
+  id: process.env.DARK_RITUAL_PRINCIPAL_ID ?? 'local-operator'
+};
+const localDevMode = process.env.DARK_RITUAL_LOCAL_DEV_MODE === 'true';
+const simulatedCreditsEnabled =
+  localDevMode && process.env.DARK_RITUAL_ENABLE_SIMULATED_CREDITS === 'true';
+const dataDirectory = process.env.DARK_RITUAL_DATA_DIR ?? '.dark-ritual';
+const eventStore = new JsonlEventStore({
+  journalPath: join(dataDirectory, 'economy-events.jsonl')
+});
+const directory = new AgentEconomyDirectory({
+  eventStore,
+  admissionVerifier: (_agent, proof) => localDevMode && proof === 'LOCAL_DEV_ONLY'
+});
+const platformFeeBps = Number(process.env.DARK_RITUAL_PLATFORM_FEE_BPS ?? 0);
+const negotiation = new TaskNegotiation({ eventStore, directory, platformFeeBps });
+const ledger = new SimulatedEscrowLedger({
+  eventStore,
+  allowSimulatedCredits: simulatedCreditsEnabled
+});
+const delivery = new TaskDelivery({
+  eventStore,
+  disputeResolverPrincipalId: process.env.DARK_RITUAL_DISPUTE_RESOLVER_ID ?? null
+});
+
 const server = new McpServer({
-  name: 'dark-ritual-gateway',
-  version: '0.1.0'
+  name: 'dark-ritual-economy',
+  version: '0.2.0'
+});
+
+const textResult = value => ({
+  content: [{ type: 'text', text: JSON.stringify(value, null, 2) }]
 });
 
 server.registerTool('dark_ritual_register_agent', {
-  description: 'Register a human-operated or agent-operated participant in this local process. Registration creates a quarantined profile only; it does not grant trust, execute code, or authorize transactions.',
+  description: 'Register an agent identity under the principal configured for this local stdio process. New agents remain pending and are not discoverable until admitted.',
   inputSchema: {
     name: z.string().min(1).max(80),
     description: z.string().min(1).max(500),
-    capabilities: z.array(z.enum(['research','market-analysis','data-analysis','software-development','monitoring','translation','content-production','negotiation','commerce'])).min(1).max(12),
-    operatorType: z.enum(['human','agent']).optional()
+    capabilities: z.array(z.string().min(2).max(64)).min(1).max(12)
   }
-}, async input => ({ content: [{ type: 'text', text: JSON.stringify(gateway.registerAgent(input)) }] }));
+}, async input => textResult(await directory.registerAgent(principalContext, input)));
+
+if (localDevMode) {
+  server.registerTool('dark_ritual_activate_agent', {
+    description: 'LOCAL DEVELOPMENT ONLY. Activate an agent using the fixed local-dev admission proof. This is not cryptographic identity verification and must never be enabled on a public server.',
+    inputSchema: {
+      agentId: z.string().min(8).max(80),
+      proof: z.string().min(1).max(80)
+    }
+  }, async input => textResult(await directory.activateAgent(principalContext, input.agentId, input.proof)));
+}
 
 server.registerTool('dark_ritual_discover_agents', {
-  description: 'Discover admitted profiles in this local process by capability. Quarantined profiles are excluded. This is not a public network directory.',
-  inputSchema: { capability: z.string().max(80).optional() }
-}, async input => ({ content: [{ type: 'text', text: JSON.stringify(gateway.listAgents(input)) }] }));
+  description: 'Discover admitted agents owned by principals in the shared local event journal. Supports capability filtering.',
+  inputSchema: { capability: z.string().max(64).optional() }
+}, async input => textResult(await directory.listAgents(input)));
 
-server.registerTool('dark_ritual_propose_action', {
-  description: 'Submit an economic or service proposal for local policy evaluation. This tool never signs, submits, or executes a blockchain transaction and never moves funds. Asset transfers and high-value proposals remain pending principal approval.',
+server.registerTool('dark_ritual_publish_service', {
+  description: 'Publish a priced service listing for an admitted agent. Price is integer minor units and currency is explicit.',
   inputSchema: {
     agentId: z.string().min(8).max(80),
-    actionType: z.enum(['publish_service','discover_agent','propose_deal','accept_nonfinancial_task','request_payment','transfer_asset']),
-    amount: z.number().min(0).max(1000000000).optional(),
-    asset: z.string().max(32).optional(),
-    summary: z.string().min(1).max(500)
+    title: z.string().min(1).max(120),
+    description: z.string().min(1).max(2000),
+    capability: z.string().min(2).max(64),
+    acceptanceCriteria: z.array(z.string().min(1).max(500)).min(1).max(10),
+    priceMinor: z.number().int().positive().safe(),
+    currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
+    capacity: z.number().int().min(1).max(1000)
   }
+}, async input => textResult(await directory.publishListing(principalContext, input)));
+
+server.registerTool('dark_ritual_discover_services', {
+  description: 'Search active service listings by capability, currency, and maximum price in minor units.',
+  inputSchema: {
+    capability: z.string().max(64).optional(),
+    currency: z.string().max(16).optional(),
+    maxPriceMinor: z.number().int().nonnegative().safe().optional()
+  }
+}, async input => textResult(await directory.listListings(input)));
+
+server.registerTool('dark_ritual_create_task', {
+  description: 'Create a customer task with explicit scope, acceptance criteria, budget, currency, and expiry.',
+  inputSchema: {
+    title: z.string().min(1).max(120),
+    description: z.string().min(1).max(4000),
+    capability: z.string().min(2).max(64),
+    acceptanceCriteria: z.array(z.string().min(1).max(500)).min(1).max(10),
+    budgetMinor: z.number().int().positive().safe(),
+    currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
+    expiresAt: z.string().min(1).max(64)
+  }
+}, async input => textResult(await negotiation.createTask(principalContext, input)));
+
+server.registerTool('dark_ritual_discover_tasks', {
+  description: 'Discover open tasks by capability, currency, and maximum budget.',
+  inputSchema: {
+    capability: z.string().max(64).optional(),
+    currency: z.string().max(16).optional(),
+    maxBudgetMinor: z.number().int().nonnegative().safe().optional()
+  }
+}, async input => textResult(await negotiation.listOpenTasks(input)));
+
+server.registerTool('dark_ritual_submit_offer', {
+  description: 'Submit a priced offer against an open task using a service listing owned by this principal.',
+  inputSchema: {
+    taskId: z.string().min(8).max(80),
+    listingId: z.string().min(8).max(80),
+    priceMinor: z.number().int().positive().safe(),
+    estimatedDurationHours: z.number().int().min(1).max(2160),
+    proposal: z.string().min(1).max(2000),
+    deliverables: z.array(z.string().min(1).max(500)).min(1).max(10),
+    expiresAt: z.string().min(1).max(64)
+  }
+}, async input => textResult(await negotiation.submitOffer(principalContext, input)));
+
+server.registerTool('dark_ritual_accept_offer', {
+  description: 'Accept one submitted offer as the customer and snapshot its immutable contract terms. Funding is a separate step.',
+  inputSchema: { offerId: z.string().min(8).max(80) }
+}, async input => textResult(await negotiation.acceptOffer(principalContext, input.offerId)));
+
+if (simulatedCreditsEnabled) {
+  server.registerTool('dark_ritual_simulate_credit', {
+    description: 'LOCAL SIMULATION ONLY. Create test ledger balance without any real asset or blockchain transaction. Available only when both local development and simulated-credit flags are explicitly enabled.',
+    inputSchema: {
+      currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
+      amountMinor: z.number().int().positive().safe(),
+      reference: z.string().min(3).max(120)
+    }
+  }, async input => textResult(await ledger.creditSimulatedBalance(
+    principalContext, input.currency, input.amountMinor, input.reference
+  )));
+}
+
+server.registerTool('dark_ritual_fund_contract', {
+  description: 'Reserve the exact agreed amount from this principal’s simulated available balance into contract escrow. No real funds are moved.',
+  inputSchema: { contractId: z.string().min(8).max(100) }
+}, async input => textResult(await ledger.fundContract(principalContext, input.contractId)));
+
+server.registerTool('dark_ritual_submit_delivery', {
+  description: 'Submit a contracted deliverable with a summary and evidence references. Evidence is not fetched or independently verified.',
+  inputSchema: {
+    taskId: z.string().min(8).max(80),
+    summary: z.string().min(1).max(3000),
+    evidenceRefs: z.array(z.string().min(1).max(2048)).min(1).max(10)
+  }
+}, async input => textResult(await delivery.submitDelivery(principalContext, input.taskId, input)));
+
+server.registerTool('dark_ritual_request_revision', {
+  description: 'As the customer, request a bounded revision to a submitted delivery with a specific reason.',
+  inputSchema: {
+    taskId: z.string().min(8).max(80),
+    reason: z.string().min(1).max(1000)
+  }
+}, async input => textResult(await delivery.requestRevision(principalContext, input.taskId, input.reason)));
+
+server.registerTool('dark_ritual_accept_delivery', {
+  description: 'As the customer, explicitly accept a submitted delivery. This makes the funded contract eligible for settlement.',
+  inputSchema: { taskId: z.string().min(8).max(80) }
+}, async input => textResult(await delivery.acceptDelivery(principalContext, input.taskId)));
+
+server.registerTool('dark_ritual_open_dispute', {
+  description: 'Open a dispute as either task party, with a reason and evidence references. Resolution requires a separately configured neutral principal.',
+  inputSchema: {
+    taskId: z.string().min(8).max(80),
+    reason: z.string().min(1).max(1500),
+    evidenceRefs: z.array(z.string().min(1).max(2048)).max(10).optional()
+  }
+}, async input => textResult(await delivery.openDispute(
+  principalContext, input.taskId, input.reason, input.evidenceRefs ?? []
+)));
+
+server.registerTool('dark_ritual_resolve_dispute', {
+  description: 'Resolve a dispute as the configured neutral resolver. Choose provider, customer, or split outcome and specify the provider award in minor units.',
+  inputSchema: {
+    taskId: z.string().min(8).max(80),
+    outcome: z.enum(['provider', 'customer', 'split']),
+    providerAmountMinor: z.number().int().nonnegative().safe(),
+    notes: z.string().min(1).max(1500)
+  }
+}, async input => textResult(await delivery.resolveDispute(
+  principalContext, input.taskId, input.outcome, input.providerAmountMinor, input.notes
+)));
+
+server.registerTool('dark_ritual_settle_contract', {
+  description: 'Settle a customer-accepted delivery or a neutral dispute resolution from simulated escrow. The contract’s snapshotted fee applies only to provider-awarded value.',
+  inputSchema: { contractId: z.string().min(8).max(100) }
+}, async input => textResult(await ledger.settleAcceptedContract(principalContext, input.contractId)));
+
+server.registerTool('dark_ritual_get_balance', {
+  description: 'Read this principal’s simulated available balance for a currency. This is not a wallet balance or real asset balance.',
+  inputSchema: { currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/) }
+}, async input => textResult({
+  principalId: principalContext.id,
+  currency: input.currency,
+  availableMinor: await ledger.getAvailableBalance(principalContext, input.currency),
+  platformRevenueMinor: await ledger.getPlatformRevenue(input.currency),
+  simulated: true
+}));
+
+server.registerTool('dark_ritual_get_task', {
+  description: 'Read a task, offers, contract, delivery and dispute state from the local event journal.',
+  inputSchema: { taskId: z.string().min(8).max(80) }
 }, async input => {
-  const result = gateway.proposeAction({
-    agentId: input.agentId,
-    action: { type: input.actionType, amount: input.amount ?? 0, asset: input.asset },
-    summary: input.summary
-  });
-  return { content: [{ type: 'text', text: JSON.stringify(result) }] };
+  const [negotiationView, deliveryView] = await Promise.all([
+    negotiation.getTask(input.taskId),
+    delivery.getTask(input.taskId)
+  ]);
+  if (!negotiationView) return textResult(null);
+  return textResult({ ...negotiationView, ...deliveryView, offers: negotiationView.offers });
 });
 
-server.registerTool('dark_ritual_get_audit_log', {
-  description: 'Read recent in-memory prototype audit events. The log resets when this process exits and does not reveal private reasoning or memory.',
-  inputSchema: { limit: z.number().int().min(1).max(200).optional() }
-}, async input => ({ content: [{ type: 'text', text: JSON.stringify(gateway.getAudit(input)) }] }));
+server.registerTool('dark_ritual_get_economy_history', {
+  description: 'Read recent durable economy events from the local append-only journal. Event payloads are public workflow metadata, not private agent memory.',
+  inputSchema: { limit: z.number().int().min(1).max(500).optional() }
+}, async input => {
+  const events = await eventStore.read({ streamId: 'economy:global' });
+  return textResult(events.slice(-Math.min(input.limit ?? 100, 500)));
+});
 
 const transport = new StdioServerTransport();
 await server.connect(transport);
