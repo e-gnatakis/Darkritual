@@ -42,8 +42,11 @@ async function fixture(t) {
   const ledger = new SimulatedEscrowLedger({ eventStore, allowSimulatedCredits: true });
   await ledger.creditSimulatedBalance(customer, 'USD', 4000, 'delivery-test-funds');
   await ledger.fundContract(customer, contract.id);
-  const delivery = new TaskDelivery({ eventStore });
-  return { provider, customer, task, contract, delivery, negotiation };
+  const resolver = { type: 'principal', id: 'neutral-resolver' };
+  const delivery = new TaskDelivery({
+    eventStore, disputeResolverPrincipalId: resolver.id
+  });
+  return { provider, customer, resolver, task, contract, delivery, negotiation };
 }
 
 test('provider submits evidence references and customer accepts delivery', async t => {
@@ -82,4 +85,38 @@ test('rejects unauthorized provider delivery and unverified funding state', asyn
   await assert.rejects(f.delivery.submitDelivery(f.provider, 'missing-task', {
     summary: 'No task', evidenceRefs: ['sha256:nope']
   }), /task_contract_not_found/);
+});
+
+
+test('disputes require a neutral resolver and preserve the resolution record', async t => {
+  const f = await fixture(t);
+  await f.delivery.submitDelivery(f.provider, f.task.id, {
+    summary: 'Delivery under dispute', evidenceRefs: ['sha256:submitted-work']
+  });
+  const dispute = await f.delivery.openDispute(
+    f.customer, f.task.id, 'The submitted work does not meet the agreed criteria.', ['sha256:review-notes']
+  );
+  assert.equal(dispute.status, 'open');
+  await assert.rejects(
+    f.delivery.resolveDispute(f.provider, f.task.id, 'split', 1500, 'Provider is partly entitled.'),
+    /neutral_resolver_authorization_required/
+  );
+  const resolution = await f.delivery.resolveDispute(
+    f.resolver, f.task.id, 'split', 1500, 'Partial delivery met some criteria.'
+  );
+  assert.equal(resolution.providerAmountMinor, 1500);
+  assert.equal(resolution.customerRefundMinor, 2000);
+  assert.equal((await f.delivery.getTask(f.task.id)).status, 'dispute_resolved');
+});
+
+test('rejects a dispute resolver who is also a party and invalid outcome amounts', async t => {
+  const f = await fixture(t);
+  await f.delivery.submitDelivery(f.provider, f.task.id, {
+    summary: 'Disputed delivery', evidenceRefs: ['sha256:work']
+  });
+  await f.delivery.openDispute(f.provider, f.task.id, 'Customer alleges non-performance.');
+  await assert.rejects(
+    f.delivery.resolveDispute(f.resolver, f.task.id, 'split', 3500, 'Invalid full split.'),
+    /resolution_amount_mismatch/
+  );
 });
