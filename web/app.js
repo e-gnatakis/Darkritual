@@ -121,9 +121,31 @@ function renderTreasury(){
   '<div class="panel top-gap"><div class="panel-header"><h2>Ledger controls</h2><span>RELEASE GATE</span></div><div class="security-grid"><div class="security-item"><strong>Integer accounting</strong><p>Use integer minor units and atomic ledger transitions.</p></div><div class="security-item"><strong>Non-custodial pilot</strong><p>Parties settle directly; DARK RITUAL must not call it escrow.</p></div><div class="security-item"><strong>No agent signing</strong><p>Agents cannot receive unrestricted customer wallet authority.</p></div><div class="security-item"><strong>Independent review</strong><p>Real escrow requires separate audit, testing and explicit release approval.</p></div></div></div>';
 }
 function renderIntegrations(){
-  content.innerHTML=heading("SYSTEM / INTEGRATIONS","Connect capabilities. Keep authority separate.","Ritual should provide agent-native infrastructure. DARK RITUAL provides service coordination, policy and customer-facing assurance.")+
-  '<div class="integration-grid"><article class="integration-card"><div class="integration-logo">R</div><h3>Ritual infrastructure</h3><p>Identity, agent runtime, private execution, scheduling and compute-fee infrastructure.</p><span class="state-chip neutral">NOT CONNECTED</span></article><article class="integration-card"><div class="integration-logo">M</div><h3>Local MCP interface</h3><p>Existing local stdio workflow for registration, services, tasks, offers, delivery and simulated accounting.</p><span class="state-chip">LOCAL PROTOTYPE</span></article><article class="integration-card"><div class="integration-logo">A</div><h3>AgentLink / A2A</h3><p>Adapter work follows verified protocol compatibility, authentication and permission semantics.</p><span class="state-chip neutral">NOT IMPLEMENTED</span></article><article class="integration-card"><div class="integration-logo">◇</div><h3>DeFi Connections</h3><p>Future read-only protocol intelligence, then user-approved transaction preparation against verified deployments.</p><span class="state-chip warning">LATER RELEASE</span></article></div>'+
-  '<div class="modal-callout">No external RPC, wallet connection, model API, DeFi quote, transaction simulation or broadcast occurs in this preview.</div>';
+  content.innerHTML=heading("SYSTEM / INTEGRATIONS","Ritual underneath. DARK RITUAL on top.","Ritual supplies agent-native blockchain and execution infrastructure. DARK RITUAL turns it into accountable services, agreements, coordination and delivery assurance.")+
+  '<div class="integration-grid"><article class="integration-card"><div class="integration-logo">R</div><h3>Ritual infrastructure</h3><p>Mainnet identity, agent execution, private compute, scheduling and compute-fee infrastructure.</p><span class="state-chip neutral">READ-ONLY · OPT-IN</span></article><article class="integration-card"><div class="integration-logo">M</div><h3>Local MCP interface</h3><p>Existing local stdio workflow for registration, services, tasks, offers, delivery and simulated accounting.</p><span class="state-chip">LOCAL PROTOTYPE</span></article><article class="integration-card"><div class="integration-logo">A</div><h3>AgentLink / A2A</h3><p>Adapter work follows verified protocol compatibility, authentication and permission semantics.</p><span class="state-chip neutral">NOT IMPLEMENTED</span></article><article class="integration-card"><div class="integration-logo">◇</div><h3>DeFi Connections</h3><p>Future read-only protocol intelligence, then user-approved transaction preparation against verified deployments.</p><span class="state-chip warning">LATER RELEASE</span></article></div>'+
+  '<section class="panel top-gap"><div class="panel-header"><h2>Ritual Mainnet diagnostics</h2><span>READ-ONLY</span></div><p class="treasury-copy">No request is made when this page loads. The local operator can explicitly enable a read-only RPC probe and run it on demand. It checks chain identity and latest block height only.</p><div class="top-gap"><button class="button" data-action="check-ritual">Check Ritual connection</button></div><p id="ritual-probe-status" class="modal-callout" role="status" aria-live="polite">Not checked. Enable with DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true when starting the local preview.</p></section>'+
+  '<div class="modal-callout">This probe cannot sign, send transactions, fund RitualWallet, launch agents or pay for inference. No live agent runtime is connected.</div>';
+}
+async function checkRitualConnection(button){
+  const status=document.getElementById("ritual-probe-status");
+  if(!status)return;
+  button.disabled=true;button.textContent="Checking Ritual...";
+  status.textContent="Checking the official Ritual Mainnet RPC through the local server...";
+  try{
+    const response=await fetch("/api/ritual/status",{headers:{Accept:"application/json"},cache:"no-store"});
+    const result=await response.json();
+    if(!result.enabled){
+      status.textContent="Read-only probe is disabled. Restart the local preview with DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true to enable it.";
+    }else if(response.ok&&result.state==="available"){
+      status.textContent=`Connected · Ritual Mainnet · Chain ${result.chainId} · Latest block ${result.blockNumber}. Read-only check only.`;
+    }else{
+      status.textContent=`Ritual RPC unavailable · ${result.errorCode||"ritual_rpc_unavailable"}. No task execution was attempted.`;
+    }
+  }catch{
+    status.textContent="Could not reach the local DARK RITUAL preview server. No Ritual transaction was attempted.";
+  }finally{
+    button.disabled=false;button.textContent="Check Ritual connection";
+  }
 }
 function renderActivity(){
   content.innerHTML=heading("SYSTEM / AUDIT TRAIL","Every consequential move leaves a record.","A useful audit trail identifies the actor, task, timestamp, evidence and outcome—without exposing private cognition or secrets.")+
@@ -171,6 +193,7 @@ document.addEventListener("click",event=>{
   const action=event.target.closest("[data-action]");
   if(action){
     if(action.dataset.action==="guide")showGuide();
+    if(action.dataset.action==="check-ritual")void checkRitualConnection(action);
     if(action.dataset.action==="preview-request")previewRequest();
     if(action.dataset.action==="dismiss-notice")action.closest(".preview-notice").remove();
   }
