@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Local stdio MCP adapter for the prototype economy workflow. It uses one configured local principal and must not be exposed as a remote multi-tenant server.
+ */
 import { join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
