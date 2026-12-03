@@ -4,7 +4,7 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
-- Moved contract acceptance into the event-store atomic transition so competing offers for one task cannot both form contracts; added an adversarial concurrent-acceptance test. Pending CI/review; local JSONL only, not a distributed database.
+- Moved contract acceptance into the event-store atomic transition so competing offers for one task cannot both form contracts; added an adversarial concurrent-acceptance test. CI passed (PR #33); local JSONL only, not a distributed database.
 
 - Added an atomic event-store transition primitive and applied it to simulated credit issuance, contract funding and settlement. Each ledger decision now reads the latest journal state and appends its event under the same exclusive lock, preventing concurrent reservations from spending the same simulated balance. Local JSONL only; lock contention fails closed and this is not production escrow or a distributed database (PR #32; CI passed).
 
