@@ -7,7 +7,7 @@ This walkthrough exercises the local economic workflow with simulated balances. 
 Requirements: Node.js 20.11 or newer.
 
 ```bash
-npm install
+npm ci
 npm test
 npm run check
 ```
