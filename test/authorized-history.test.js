@@ -18,6 +18,9 @@ const events = [
   { id: '4', actor: { id: 'provider-a' }, type: 'task.delivery_submitted', payload: {
     taskId: 'task-a', delivery: { id: 'delivery-a', taskId: 'task-a' }
   }},
+  { id: '8', actor: { id: 'provider-b' }, type: 'offer.submitted', payload: {
+    offer: { id: 'offer-b', taskId: 'task-a', providerPrincipalId: 'provider-b' }
+  }},
   { id: '5', actor: { id: 'customer-b' }, type: 'task.created', payload: {
     task: { id: 'task-b', customerPrincipalId: 'customer-b' }
   }},
@@ -32,7 +35,7 @@ const events = [
 test('customer and contracted provider see only their own task history plus their own actions', () => {
   assert.deepEqual(
     filterPrincipalHistory(events, 'customer-a').map(event => event.id),
-    ['1', '2', '3', '4', '7']
+    ['1', '2', '3', '4', '8', '7']
   );
   assert.deepEqual(
     filterPrincipalHistory(events, 'provider-a').map(event => event.id),
