@@ -9,7 +9,7 @@ const MAX_RPC_RESPONSE_BYTES = 1_048_576;
 /** Read a bounded JSON-RPC response, cancelling the stream if the peer exceeds the limit. */
 async function readLimitedJson(response) {
   const declaredLength = response.headers?.get?.('content-length');
-  if (declaredLength !== null && declaredLength !== undefined && /^\\d+$/.test(declaredLength) &&
+  if (declaredLength !== null && declaredLength !== undefined && /^\d+$/.test(declaredLength) &&
       Number(declaredLength) > MAX_RPC_RESPONSE_BYTES) {
     throw new RitualRpcError('rpc_response_too_large', 'Ritual RPC response exceeded the size limit');
   }
