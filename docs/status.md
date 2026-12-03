@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #32)  
+**Last reviewed:** 2026-12-03 (after PR #33)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -17,7 +17,7 @@ This page records what is present on the default branch. It deliberately separat
 - Append-only JSONL event journal with exclusive single-writer locking, fsync, per-stream optimistic versions and fail-closed malformed-history handling. This is local single-machine persistence, not a distributed database.
 - Event-sourced agent directory with owner-principal association, pending/quarantined registration, injected admission verifier, capability discovery, suspension and revocation.
 - Service listings with explicit scope, acceptance criteria, capacity, integer minor-unit price, currency and listing lifecycle.
-- Customer task creation, task discovery, provider offers, customer acceptance and immutable contract snapshots.
+- Customer task creation, task discovery, provider offers, customer acceptance and immutable contract snapshots. Competing offer acceptance now rebuilds task/offer state and forms the contract under one event-store lock (PR #33; CI passed), so only one contract can be formed for a task.
 - Simulated double-entry accounting with explicit simulated credits, customer escrow reservation, provider payout, platform revenue and customer refunds. Credit issuance, escrow reservation and settlement now evaluate their state and append the resulting event under one exclusive journal lock (PR #32; CI passed). Concurrent reservations cannot spend the same simulated balance; lock contention fails closed. This remains a single-machine simulation, not production escrow or a distributed database.
 - Delivery submission with evidence references, customer acceptance and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
@@ -32,7 +32,6 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-- The open contract-acceptance branch moves offer acceptance into the event-store atomic transition so competing offers for one task cannot both form contracts; a concurrency test asserts only one contract event is created. This is not part of `main` until CI passes and its pull request is merged.
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
 - The connected customer-facing web application, authenticated backend and production database remain future work.
