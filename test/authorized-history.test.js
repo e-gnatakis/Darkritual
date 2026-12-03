@@ -7,7 +7,7 @@ const events = [
     task: { id: 'task-a', customerPrincipalId: 'customer-a' }
   }},
   { id: '2', actor: { id: 'provider-a' }, type: 'offer.submitted', payload: {
-    offer: { id: 'offer-a', taskId: 'task-a' }
+    offer: { id: 'offer-a', taskId: 'task-a', providerPrincipalId: 'provider-a' }
   }},
   { id: '3', actor: { id: 'customer-a' }, type: 'task.contract_formed', payload: {
     taskId: 'task-a', contract: {
@@ -39,7 +39,7 @@ test('customer and contracted provider see only their own task history plus thei
   );
   assert.deepEqual(
     filterPrincipalHistory(events, 'provider-a').map(event => event.id),
-    ['2', '3', '4', '6', '7']
+    ['1', '2', '3', '4', '6', '7']
   );
 });
 
