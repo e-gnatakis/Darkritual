@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Private task-work export with content fingerprints. A digest detects changes to an export but is not a digital signature or proof of execution.
+ */
 import { createHash } from 'node:crypto';
 
 const TASK_EVENT_TYPES = new Set([
