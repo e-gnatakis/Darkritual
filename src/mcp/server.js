@@ -8,6 +8,7 @@ import { TaskNegotiation } from '../core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../core/task-delivery.js';
 import { filterPrincipalHistory } from '../core/authorized-history.js';
+import { createWorkPassport } from '../core/work-passport.js';
 
 // This stdio adapter is local-only and single-principal. It is not a remote
 // multi-tenant authentication system. Each local operator configures its own
@@ -233,6 +234,25 @@ server.registerTool('dark_ritual_get_task', {
   ]);
   if (!negotiationView) return textResult(null);
   return textResult({ ...negotiationView, ...deliveryView, offers: negotiationView.offers });
+});
+
+server.registerTool('dark_ritual_export_work_passport', {
+  description: 'Export a private Work Passport for a task where this principal is the customer or contracted provider. The export fingerprints the record and evidence references but is not a digital signature, proof of execution, or proof of deliverable correctness.',
+  inputSchema: { taskId: z.string().min(8).max(80) }
+}, async input => {
+  const [taskView, deliveryView] = await Promise.all([
+    negotiation.getTaskForPrincipal(principalContext, input.taskId),
+    delivery.getTaskForPrincipal(principalContext, input.taskId)
+  ]);
+  if (!taskView) return textResult(null);
+  if (!taskView.contract) throw new Error('work_passport_requires_accepted_contract');
+  const events = await eventStore.read({ streamId: 'economy:global' });
+  const visible = filterPrincipalHistory(events, principalContext.id);
+  return textResult(createWorkPassport({
+    taskView,
+    deliveryView,
+    events: visible
+  }));
 });
 
 server.registerTool('dark_ritual_get_economy_history', {

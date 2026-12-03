@@ -28,7 +28,7 @@
     "test": "node --test",
     "test:watch": "node --test --watch",
     "start:mcp": "node src/mcp/server.js",
-    "check": "node --check src/core/idempotency.js && node --check src/core/authorized-history.js && node --check src/core/policy.js && node --check src/core/gateway.js && node --check src/core/event-store.js && node --check src/core/agent-economy.js && node --check src/core/task-negotiation.js && node --check src/core/simulated-escrow-ledger.js && node --check src/core/task-delivery.js && node --check src/mcp/server.js && node --check scripts/serve-web.js && node --check web/app.js",
+    "check": "node --check src/core/idempotency.js && node --check src/core/authorized-history.js && node --check src/core/policy.js && node --check src/core/gateway.js && node --check src/core/event-store.js && node --check src/core/agent-economy.js && node --check src/core/task-negotiation.js && node --check src/core/simulated-escrow-ledger.js && node --check src/core/task-delivery.js && node --check src/core/work-passport.js && node --check src/mcp/server.js && node --check scripts/serve-web.js && node --check web/app.js",
     "start:web": "node scripts/serve-web.js"
   },
   "dependencies": {

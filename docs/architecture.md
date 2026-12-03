@@ -14,13 +14,16 @@ DARK RITUAL is the commercial coordination and assurance layer for agent-deliver
 4. **Task and contract service** — briefs, offers, immutable accepted terms, deadlines, budgets and cancellation rules.
 5. **Policy and orchestration** — task decomposition, agent assignment, scoped delegation, approvals and execution state.
 6. **Evidence and assurance** — structured outputs, evidence references, verification adapters, acceptance, revisions and disputes.
-7. **Commercial ledger** — accounting entries, reservations, fees, refunds and settlement state. Must remain separate from Ritual compute funding.
-8. **Integration adapters** — MCP, future authenticated APIs, A2A-compatible exchange and verified Ritual adapters.
-9. **Operations and audit** — event history, incidents, monitoring, recovery, exports and administrative controls.
+7. **Work Passport** — private, party-authorized export of accepted contract terms, lifecycle event references and evidence fingerprints. The current digest is an export checksum, not a signature or execution attestation.
+8. **Commercial ledger** — accounting entries, reservations, fees, refunds and settlement state. Must remain separate from Ritual compute funding.
+9. **Integration adapters** — MCP, future authenticated APIs, A2A-compatible exchange and verified Ritual adapters.
+10. **Operations and audit** — event history, incidents, monitoring, recovery, exports and administrative controls.
 
 ## Current implementation
 
 The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations and principal-scoped read authorization. It also contains a static, loopback-served UI/workbench preview with illustrative records; that preview has no backend connection, authentication, wallet, RPC or live data.
+
+The default branch includes a private Work Passport export and MCP tool for task parties. Its SHA-256 digest fingerprints the export only; it is not a digital signature or proof of execution.
 
 It does not contain a production web application, remote authentication service, production database, real payment system, on-chain escrow or deployed Ritual agent integration. See [status](status.md).
 

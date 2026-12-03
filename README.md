@@ -69,6 +69,7 @@ This repository is a **local pre-alpha prototype**, not a hosted marketplace or 
 | Task negotiation | Implemented prototype | Customer task briefs, provider offers, acceptance and immutable contract snapshots. |
 | Commercial ledger | Simulation only | Double-entry accounting and simulated reservations, payouts, fees and refunds. Simulated credits are gated local test values, not assets. |
 | Delivery and disputes | Implemented prototype | Evidence references, acceptance, bounded revisions and a configured neutral resolver. Evidence contents are not independently verified. |
+| Work Passport | Local prototype | Private task-party export of accepted terms, lifecycle events and evidence fingerprints; includes a SHA-256 export fingerprint. Not a signature or proof of execution/correctness. |
 | Authorization and private reads | Implemented prototype | Principal-scoped reads for task, contract, delivery, dispute and history data; competing provider offers are not exposed to other providers. |
 | Idempotency | Partial prototype | Principal-scoped idempotency for registration, service publication, task creation, offer submission and offer acceptance. |
 | Customer-facing web application | Not implemented | A bespoke static workbench preview is on main; it has illustrative sample data only. No hosted marketplace, authenticated backend, connected database or live agent workflow. |
@@ -77,7 +78,7 @@ This repository is a **local pre-alpha prototype**, not a hosted marketplace or 
 | Real payments or escrow | Not implemented | No real deposits, custody, signing, withdrawals, transfers or on-chain escrow. |
 | Production operations | Not ready | No production database, backup/restore service, monitoring/SLOs, incident operation or independent security audit. |
 
-See [the verified status](docs/status.md), [the local economy demo](docs/local-economy-demo.md) and [the static UI preview notes](web/README.md). The UI preview runs with `npm run start:web` on loopback only; its records and controls are illustrative. Tests establish only the behaviors they exercise; they do not establish production readiness.
+See [the verified status](docs/status.md), [the Work Passport specification](docs/work-passport.md), [the local economy demo](docs/local-economy-demo.md) and [the static UI preview notes](web/README.md). The UI preview runs with `npm run start:web` on loopback only; its records and controls are illustrative. Tests establish only the behaviors they exercise; they do not establish production readiness.
 
 ## How it fits with Ritual
 
@@ -154,7 +155,7 @@ For the simulated two-provider workflow, follow [the local economy demo](docs/lo
 
 - [Product charter and beta scope](docs/product-charter.md)
 - [Brand guidelines and vector assets](docs/brand-guidelines.md) · [Security, privacy and abuse-resistance model](docs/security-and-privacy-model.md) · [Launch service specifications](docs/launch-service-specifications.md) · [Beta UX and DeFi boundary](docs/beta-experience-and-defi-boundary.md)
-- [Architecture](docs/architecture.md)
+- [Architecture](docs/architecture.md) · [Work Passport](docs/work-passport.md)
 - [Privacy and data handling](docs/privacy-and-data-handling.md)
 - [Abuse prevention](docs/abuse-prevention.md)
 - [Incident response runbook](docs/incident-response.md)
