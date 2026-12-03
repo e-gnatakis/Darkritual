@@ -34,7 +34,9 @@ function requireAgent(agent, principal) {
 }
 
 function publicKeyDetails(pem) {
-  if (typeof pem !== 'string' || pem.length > 4096) throw new Error('invalid_admission_public_key');
+  if (typeof pem !== 'string' || pem.length > 4096 || /-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem)) {
+    throw new Error('invalid_admission_public_key');
+  }
   let key;
   try {
     key = createPublicKey(pem);
@@ -105,7 +107,9 @@ export function createEd25519AdmissionVerifier({
   async function issueChallenge({ principalContext, agent, publicKeyPem } = {}) {
     const principal = requirePrincipal(principalContext);
     requireAgent(agent, principal);
-    const { fingerprint } = publicKeyDetails(publicKeyPem);
+    const { key, fingerprint } = publicKeyDetails(publicKeyPem);
+    // Persist only canonical SubjectPublicKeyInfo PEM, never caller-supplied key text.
+    const canonicalPublicKeyPem = key.export({ type: 'spki', format: 'pem' });
     const now = clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
       throw new Error('invalid_admission_clock');
@@ -117,7 +121,7 @@ export function createEd25519AdmissionVerifier({
       nonce: randomBytes(32).toString('base64url'),
       expiresAt: new Date(now.getTime() + ttlMs).toISOString(),
       publicKeyFingerprint: fingerprint,
-      publicKeyPem
+      publicKeyPem: canonicalPublicKeyPem
     };
     const streamId = STREAM_PREFIX + agent.id;
     const recorded = await eventStore.transact({
