@@ -1,5 +1,10 @@
 import { evaluateTaskCapability } from './task-capabilities.js';
 
+const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
+const TOOL_PATTERN = /^[a-z][a-z0-9_.-]{1,79}$/;
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
+
 const ACTION_FIELDS = Object.freeze({
   read_resource: new Set(['taskId', 'operation', 'resourceId']),
   write_resource: new Set(['taskId', 'operation', 'resourceId']),
@@ -9,16 +14,66 @@ const ACTION_FIELDS = Object.freeze({
   delegate: new Set(['taskId', 'operation', 'targetAgentId', 'childBudgetMinor'])
 });
 
-function validIdentifier(value) {
-  return typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/.test(value);
+/**
+ * Read a plain data object without invoking getters. Reject accessors, symbols,
+ * inherited properties and unexpected/non-enumerable fields at the trust edge.
+ */
+function readPlainDataObject(value, allowedFields) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return null;
+
+  const keys = Reflect.ownKeys(value);
+  if (keys.some(key => typeof key !== 'string' || !allowedFields.has(key))) return null;
+
+  const descriptors = Object.getOwnPropertyDescriptors(value);
+  const output = Object.create(null);
+  for (const key of keys) {
+    const descriptor = descriptors[key];
+    if (!descriptor || !descriptor.enumerable || !Object.hasOwn(descriptor, 'value')) return null;
+    output[key] = descriptor.value;
+  }
+  return output;
 }
 
-function validateActionShape(action) {
-  if (!action || typeof action !== 'object' || Array.isArray(action) ||
-      typeof action.operation !== 'string' || !ACTION_FIELDS[action.operation]) return false;
-  const allowed = ACTION_FIELDS[action.operation];
-  return Object.keys(action).every(key => allowed.has(key)) &&
-    [...allowed].filter(key => key !== 'taskId' && key !== 'operation').every(key => Object.hasOwn(action, key));
+function normalizeAction(action) {
+  try {
+    const basic = readPlainDataObject(action, new Set([
+      'taskId', 'operation', 'resourceId', 'tool', 'host',
+      'amountMinor', 'currency', 'targetAgentId', 'childBudgetMinor'
+    ]));
+    if (!basic || typeof basic.operation !== 'string' || !ACTION_FIELDS[basic.operation]) return null;
+
+    const expected = ACTION_FIELDS[basic.operation];
+    const keys = Object.keys(basic);
+    if (keys.length !== expected.size || keys.some(key => !expected.has(key)) ||
+        !IDENTIFIER_PATTERN.test(basic.taskId ?? '')) return null;
+
+    switch (basic.operation) {
+      case 'read_resource':
+      case 'write_resource':
+        if (typeof basic.resourceId !== 'string' || !IDENTIFIER_PATTERN.test(basic.resourceId)) return null;
+        break;
+      case 'invoke_tool':
+        if (typeof basic.tool !== 'string' || !TOOL_PATTERN.test(basic.tool)) return null;
+        break;
+      case 'network_request':
+        if (typeof basic.host !== 'string' || !DOMAIN_PATTERN.test(basic.host)) return null;
+        break;
+      case 'spend':
+        if (!Number.isSafeInteger(basic.amountMinor) || basic.amountMinor <= 0 ||
+            typeof basic.currency !== 'string' || !CURRENCY_PATTERN.test(basic.currency)) return null;
+        break;
+      case 'delegate':
+        if (typeof basic.targetAgentId !== 'string' || !IDENTIFIER_PATTERN.test(basic.targetAgentId) ||
+            !Number.isSafeInteger(basic.childBudgetMinor) || basic.childBudgetMinor <= 0) return null;
+        break;
+    }
+    return basic;
+  } catch {
+    // Proxies and hostile property descriptors must not escape the trust boundary.
+    return null;
+  }
 }
 
 /**
@@ -26,7 +81,7 @@ function validateActionShape(action) {
  *
  * The manifest, agent authorization and budget context are loaded through trusted
  * server callbacks. No caller-supplied manifest or budget is accepted. The
- * executor is invoked only for an allow decision; approval_required and deny
+ * executor is invoked only for an allow decision; deny and approval_required
  * decisions never call it.
  *
  * This is an in-process primitive, not a sandbox, durable authorization service,
@@ -48,43 +103,78 @@ export class TaskExecutionGate {
     this.clock = clock;
   }
 
-  async execute({ taskId, agentId, action } = {}) {
-    if (!validIdentifier(taskId) || !validIdentifier(agentId) ||
-        !validateActionShape(action) || action.taskId !== taskId) {
+  async execute(request = {}) {
+    let input;
+    try {
+      input = readPlainDataObject(request, new Set(['taskId', 'agentId', 'action']));
+    } catch {
+      input = null;
+    }
+    if (!input || Object.keys(input).length !== 3 ||
+        !IDENTIFIER_PATTERN.test(input.taskId ?? '') ||
+        !IDENTIFIER_PATTERN.test(input.agentId ?? '')) {
       return { status: 'denied', reason: 'invalid_or_mismatched_request' };
     }
 
-    const manifest = await this.loadManifest(taskId);
-    if (!manifest || manifest.taskId !== taskId) {
-      return { status: 'denied', reason: 'trusted_manifest_not_found' };
+    const action = normalizeAction(input.action);
+    if (!action || action.taskId !== input.taskId) {
+      return { status: 'denied', reason: 'invalid_or_mismatched_request' };
     }
 
-    const authorized = await this.authorizeAgent({ taskId, agentId, manifestId: manifest.id });
-    if (authorized !== true) {
-      return { status: 'denied', reason: 'agent_not_authorized_for_task' };
-    }
+    let manifest;
+    let authorized;
+    let usage;
+    let now;
+    try {
+      manifest = await this.loadManifest(input.taskId);
+      if (!manifest || manifest.taskId !== input.taskId) {
+        return { status: 'denied', reason: 'trusted_manifest_not_found' };
+      }
 
-    const usage = await this.loadUsage({ taskId, manifestId: manifest.id });
-    if (!usage || !Number.isSafeInteger(usage.spentMinor) || usage.spentMinor < 0 ||
-        !Number.isInteger(usage.delegationDepth) || usage.delegationDepth < 0) {
-      return { status: 'denied', reason: 'trusted_usage_context_unavailable' };
+      authorized = await this.authorizeAgent({
+        taskId: input.taskId,
+        agentId: input.agentId,
+        manifestId: manifest.id
+      });
+      if (authorized !== true) {
+        return { status: 'denied', reason: 'agent_not_authorized_for_task' };
+      }
+
+      usage = await this.loadUsage({ taskId: input.taskId, manifestId: manifest.id });
+      if (!usage || !Number.isSafeInteger(usage.spentMinor) || usage.spentMinor < 0 ||
+          !Number.isInteger(usage.delegationDepth) || usage.delegationDepth < 0) {
+        return { status: 'denied', reason: 'trusted_usage_context_unavailable' };
+      }
+      now = this.clock();
+    } catch {
+      // Infrastructure failure is a denial, never a permissive fallback.
+      return { status: 'denied', reason: 'trusted_context_unavailable' };
     }
 
     const decision = evaluateTaskCapability(manifest, action, {
-      now: this.clock(),
+      now,
       spentMinor: usage.spentMinor,
       delegationDepth: usage.delegationDepth
     });
     if (decision.decision !== 'allow') {
-      return { status: decision.decision === 'approval_required' ? 'pending_approval' : 'denied', reason: decision.reason };
+      return {
+        status: decision.decision === 'approval_required' ? 'pending_approval' : 'denied',
+        reason: decision.reason
+      };
     }
 
-    const result = await this.executor({
-      taskId,
-      agentId,
-      action: structuredClone(action),
-      manifestId: manifest.id
-    });
-    return { status: 'executed', result };
+    try {
+      const result = await this.executor({
+        taskId: input.taskId,
+        agentId: input.agentId,
+        action,
+        manifestId: manifest.id
+      });
+      return { status: 'executed', result };
+    } catch {
+      // The executor may have performed a side effect before failing. Never
+      // imply that retrying is safe or that the operation definitely did not run.
+      return { status: 'execution_failed', reason: 'executor_failed', outcome: 'unknown' };
+    }
   }
 }
