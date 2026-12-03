@@ -248,13 +248,34 @@ export class TaskDelivery {
     return structuredClone(resolution);
   }
 
+  // Unauthenticated/public reads return status only. Private deliverables and dispute
+  // records are available only to task parties or the configured neutral resolver.
   async getTask(taskId) {
-    const { tasks, contracts, deliveries, disputes } = await this.#state();
+    const { tasks, deliveries, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
     return {
+      id: task.id,
+      status: task.status,
+      revisionCount: task.revisionCount ?? 0,
+      deliveryStatus: task.deliveryId ? deliveries.get(task.deliveryId)?.status ?? null : null,
+      disputeStatus: task.disputeId ? disputes.get(task.disputeId)?.status ?? null : null
+    };
+  }
+
+  async getTaskForPrincipal(context, taskId) {
+    const actor = principal(context);
+    const { tasks, contracts, deliveries, disputes } = await this.#state();
+    const task = tasks.get(taskId);
+    if (!task) return null;
+    const contract = task.contractId ? contracts.get(task.contractId) : null;
+    const isCustomer = task.customerPrincipalId === actor.id;
+    const isContractedProvider = contract?.providerPrincipalId === actor.id;
+    const isResolver = this.#disputeResolverPrincipalId === actor.id && Boolean(task.disputeId);
+    if (!isCustomer && !isContractedProvider && !isResolver) throw new Error('task_access_denied');
+    return {
       ...structuredClone(task),
-      contract: task.contractId ? structuredClone(contracts.get(task.contractId)) : null,
+      contract: contract ? structuredClone(contract) : null,
       delivery: task.deliveryId ? structuredClone(deliveries.get(task.deliveryId)) : null,
       dispute: task.disputeId ? structuredClone(disputes.get(task.disputeId)) : null
     };

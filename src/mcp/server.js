@@ -7,6 +7,7 @@ import { AgentEconomyDirectory } from '../core/agent-economy.js';
 import { TaskNegotiation } from '../core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../core/task-delivery.js';
+import { filterPrincipalHistory } from '../core/authorized-history.js';
 
 // This stdio adapter is local-only and single-principal. It is not a remote
 // multi-tenant authentication system. Each local operator configures its own
@@ -100,6 +101,8 @@ server.registerTool('dark_ritual_create_task', {
   inputSchema: {
     title: z.string().min(1).max(120),
     description: z.string().min(1).max(4000),
+    publicSummary: z.string().min(1).max(1000).optional(),
+    publicAcceptanceCriteria: z.array(z.string().min(1).max(500)).max(10).optional(),
     capability: z.string().min(2).max(64),
     acceptanceCriteria: z.array(z.string().min(1).max(500)).min(1).max(10),
     budgetMinor: z.number().int().positive().safe(),
@@ -217,28 +220,28 @@ server.registerTool('dark_ritual_get_balance', {
   principalId: principalContext.id,
   currency: input.currency,
   availableMinor: await ledger.getAvailableBalance(principalContext, input.currency),
-  platformRevenueMinor: await ledger.getPlatformRevenue(input.currency),
   simulated: true
 }));
 
 server.registerTool('dark_ritual_get_task', {
-  description: 'Read a task, offers, contract, delivery and dispute state from the local event journal.',
+  description: 'Read the public discovery brief, or full task, contract, delivery and dispute details when this principal is a task party or configured resolver.',
   inputSchema: { taskId: z.string().min(8).max(80) }
 }, async input => {
   const [negotiationView, deliveryView] = await Promise.all([
-    negotiation.getTask(input.taskId),
-    delivery.getTask(input.taskId)
+    negotiation.getTaskForPrincipal(principalContext, input.taskId),
+    delivery.getTaskForPrincipal(principalContext, input.taskId)
   ]);
   if (!negotiationView) return textResult(null);
   return textResult({ ...negotiationView, ...deliveryView, offers: negotiationView.offers });
 });
 
 server.registerTool('dark_ritual_get_economy_history', {
-  description: 'Read recent durable economy events from the local append-only journal. Event payloads are public workflow metadata, not private agent memory.',
+  description: 'Read recent events created by this principal or belonging to tasks where this principal is a customer or contracted provider.',
   inputSchema: { limit: z.number().int().min(1).max(500).optional() }
 }, async input => {
   const events = await eventStore.read({ streamId: 'economy:global' });
-  return textResult(events.slice(-Math.min(input.limit ?? 100, 500)));
+  const visible = filterPrincipalHistory(events, principalContext.id);
+  return textResult(visible.slice(-Math.min(input.limit ?? 100, 500)));
 });
 
 const transport = new StdioServerTransport();
