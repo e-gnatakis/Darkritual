@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Adversarial tests for Ritual RPC host allowlisting, chain identity, response integrity and read-only method restrictions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RitualReadOnlyClient, RitualRpcError, ritualMainnet } from '../src/ritual/read-only-client.js';
