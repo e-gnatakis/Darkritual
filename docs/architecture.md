@@ -23,7 +23,7 @@ DARK RITUAL is the commercial coordination and assurance layer for agent-deliver
 
 The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations and principal-scoped read authorization. It also contains a static, loopback-served UI/workbench preview with illustrative records; that preview has no backend connection, authentication, wallet, RPC or live data.
 
-The `feature/work-passport-v1` branch adds a private Work Passport export and MCP tool, but this is not yet merged or CI-verified. Its SHA-256 digest fingerprints the export only; it is not a digital signature or proof of execution.
+The default branch includes a private Work Passport export and MCP tool for task parties. Its SHA-256 digest fingerprints the export only; it is not a digital signature or proof of execution.
 
 It does not contain a production web application, remote authentication service, production database, real payment system, on-chain escrow or deployed Ritual agent integration. See [status](status.md).
 
