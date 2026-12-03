@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #28)  
+**Last reviewed:** 2026-12-03 (after PR #29)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -10,6 +10,8 @@
 This page records what is present on the default branch. It deliberately separates implemented local behavior from production readiness and from work that remains in open branches or pull requests.
 
 ## Verified implementation on main
+
+- Local workbench Ritual diagnostics: the Integrations screen can request `GET /api/ritual/status` on demand. The feature is disabled by default and requires `DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true`; no RPC call occurs on page load. When enabled, it returns chain ID and block height only through the read-only adapter. No signing, transaction submission, wallet access, agent launch or paid compute is enabled.
 
 - Read-only Ritual Mainnet JSON-RPC client in `src/ritual/read-only-client.js`: only `eth_chainId`, `eth_blockNumber` and `eth_getCode`; pins HTTPS to the official RPC host, validates chain ID 784 and response formats, and has no signing, transaction submission or wallet methods. It is an opt-in library not connected to the web UI or agent runtime; importing it and running CI do not contact Mainnet.
 
@@ -32,7 +34,6 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-- The local workbench has an on-demand Ritual Mainnet status probe under review. It is disabled by default, uses a same-origin local API route, and performs no upstream request on page load. When explicitly enabled by the local operator, it checks only chain ID and block height; it does not launch agents or spend RITUAL.
 
 
 
