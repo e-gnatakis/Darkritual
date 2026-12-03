@@ -59,6 +59,7 @@ async function readLimitedJson(response) {
   throw new RitualRpcError('invalid_rpc_response', 'Ritual RPC returned no readable response body');
 }
 
+/** Typed, sanitized failure from the allowlisted read-only Ritual RPC client. */
 export class RitualRpcError extends Error {
   constructor(code, message, options = {}) {
     super(message, options);
@@ -215,6 +216,7 @@ export class RitualReadOnlyClient {
   }
 }
 
+/** Public, non-secret Ritual Mainnet network metadata used by the read-only adapter. */
 export const ritualMainnet = Object.freeze({
   chainId: RITUAL_MAINNET_CHAIN_ID,
   rpcUrl: DEFAULT_RPC_URL,
