@@ -4,6 +4,8 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
+- Hardened task execution gate identifier handling: reject non-string task and agent identifiers before regular-expression validation to prevent implicit attacker-controlled coercion; fail closed if persisted policy evaluation throws or returns an unknown decision. Pending CI/review; still an in-process prototype, not a sandbox or production runtime.
+
 - Added an opt-in, on-demand local workbench Ritual status probe. It is disabled by default, makes no request on page load, uses a same-origin API endpoint, and exposes only chain ID/block-height diagnostics; no signing or transaction methods.
 
 - Added a read-only Ritual Mainnet JSON-RPC adapter prototype restricted to the official HTTPS RPC hostname and `eth_chainId`, `eth_blockNumber` and `eth_getCode`; keeps endpoint/transport configuration private; no signing, transaction submission, wallet access or paid execution. Not connected to the UI/runtime and does not make live requests in CI.
