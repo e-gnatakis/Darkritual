@@ -76,13 +76,13 @@ test('task reads enforce party access and public discovery hides private task fi
 
 test('provider submits evidence references and customer accepts delivery', async t => {
   const f = await fixture(t);
-  const submitted = await f.delivery.submitDelivery(f.provider, f.task.id, {
+  const submitted = await f.delivery.submitDelivery(f.provider, f.task.id, { idempotencyKey: 'submit-delivery-0001',
     summary: 'The report answers the agreed research question.',
     evidenceRefs: ['sha256:abc123', 'https://example.org/source-register']
   });
   assert.equal(submitted.status, 'submitted');
-  await assert.rejects(f.delivery.acceptDelivery(f.provider, f.task.id), /customer_authorization_required/);
-  const accepted = await f.delivery.acceptDelivery(f.customer, f.task.id);
+  await assert.rejects(f.delivery.acceptDelivery(f.provider, f.task.id, 'accept-provider-0001'), /customer_authorization_required/);
+  const accepted = await f.delivery.acceptDelivery(f.customer, f.task.id, 'accept-customer-0001');
   assert.equal(accepted.status, 'accepted');
   assert.equal((await f.delivery.getTask(f.task.id)).status, 'accepted');
   assert.equal((await f.negotiation.getTask(f.task.id)).status, 'accepted');
@@ -90,12 +90,12 @@ test('provider submits evidence references and customer accepts delivery', async
 
 test('customer can request bounded revision before accepting', async t => {
   const f = await fixture(t);
-  await f.delivery.submitDelivery(f.provider, f.task.id, {
+  await f.delivery.submitDelivery(f.provider, f.task.id, { idempotencyKey: 'submit-delivery-0002',
     summary: 'Initial report', evidenceRefs: ['sha256:first']
   });
-  await f.delivery.requestRevision(f.customer, f.task.id, 'Please include a clearer methodology.');
+  await f.delivery.requestRevision(f.customer, f.task.id, 'Please include a clearer methodology.', 'revision-request-0001');
   assert.equal((await f.delivery.getTask(f.task.id)).status, 'in_progress');
-  await f.delivery.submitDelivery(f.provider, f.task.id, {
+  await f.delivery.submitDelivery(f.provider, f.task.id, { idempotencyKey: 'submit-delivery-0003',
     summary: 'Revised report', evidenceRefs: ['sha256:second']
   });
   await f.delivery.acceptDelivery(f.customer, f.task.id);
@@ -104,10 +104,10 @@ test('customer can request bounded revision before accepting', async t => {
 
 test('rejects unauthorized provider delivery and unverified funding state', async t => {
   const f = await fixture(t);
-  await assert.rejects(f.delivery.submitDelivery(f.customer, f.task.id, {
+  await assert.rejects(f.delivery.submitDelivery(f.customer, f.task.id, { idempotencyKey: 'submit-delivery-wrong-01',
     summary: 'Wrong party', evidenceRefs: ['sha256:nope']
   }), /provider_authorization_required/);
-  await assert.rejects(f.delivery.submitDelivery(f.provider, 'missing-task', {
+  await assert.rejects(f.delivery.submitDelivery(f.provider, 'missing-task', { idempotencyKey: 'submit-delivery-missing-01',
     summary: 'No task', evidenceRefs: ['sha256:nope']
   }), /task_contract_not_found/);
 });
@@ -115,11 +115,11 @@ test('rejects unauthorized provider delivery and unverified funding state', asyn
 
 test('disputes require a neutral resolver and preserve the resolution record', async t => {
   const f = await fixture(t);
-  await f.delivery.submitDelivery(f.provider, f.task.id, {
+  await f.delivery.submitDelivery(f.provider, f.task.id, { idempotencyKey: 'submit-delivery-0004',
     summary: 'Delivery under dispute', evidenceRefs: ['sha256:submitted-work']
   });
   const dispute = await f.delivery.openDispute(
-    f.customer, f.task.id, 'The submitted work does not meet the agreed criteria.', ['sha256:review-notes']
+    f.customer, f.task.id, 'The submitted work does not meet the agreed criteria.', ['sha256:review-notes'], 'dispute-open-0001'
   );
   assert.equal(dispute.status, 'open');
   await assert.rejects(
@@ -127,7 +127,7 @@ test('disputes require a neutral resolver and preserve the resolution record', a
     /neutral_resolver_authorization_required/
   );
   const resolution = await f.delivery.resolveDispute(
-    f.resolver, f.task.id, 'split', 1500, 'Partial delivery met some criteria.'
+    f.resolver, f.task.id, 'split', 1500, 'Partial delivery met some criteria.', 'dispute-resolve-0001'
   );
   assert.equal(resolution.providerAmountMinor, 1500);
   assert.equal(resolution.customerRefundMinor, 2000);
@@ -136,12 +136,57 @@ test('disputes require a neutral resolver and preserve the resolution record', a
 
 test('rejects invalid dispute outcome amounts', async t => {
   const f = await fixture(t);
-  await f.delivery.submitDelivery(f.provider, f.task.id, {
+  await f.delivery.submitDelivery(f.provider, f.task.id, { idempotencyKey: 'submit-delivery-0005',
     summary: 'Disputed delivery', evidenceRefs: ['sha256:work']
   });
-  await f.delivery.openDispute(f.provider, f.task.id, 'Customer alleges non-performance.');
+  await f.delivery.openDispute(f.provider, f.task.id, 'Customer alleges non-performance.', [], 'dispute-open-0002');
   await assert.rejects(
-    f.delivery.resolveDispute(f.resolver, f.task.id, 'split', 3500, 'Invalid full split.'),
+    f.delivery.resolveDispute(f.resolver, f.task.id, 'split', 3500, 'Invalid full split.', 'dispute-resolve-0002'),
     /resolution_amount_mismatch/
   );
+});
+
+test('delivery, acceptance, revision and dispute commands return original results on exact retries', async t => {
+  const f = await fixture(t);
+  const eventCount = async () => (await f.eventStore?.read?.({ streamId: 'economy:global' }))?.length;
+  const submittedInput = {
+    idempotencyKey: 'replay-submit-0001',
+    summary: 'A repeat-safe report',
+    evidenceRefs: ['sha256:repeat-safe']
+  };
+  const firstDelivery = await f.delivery.submitDelivery(f.provider, f.task.id, submittedInput);
+  const replayDelivery = await f.delivery.submitDelivery(f.provider, f.task.id, submittedInput);
+  assert.deepEqual(replayDelivery, firstDelivery);
+  await assert.rejects(
+    f.delivery.submitDelivery(f.provider, f.task.id, {
+      ...submittedInput, summary: 'Changed payload'
+    }),
+    /idempotency_conflict/
+  );
+
+  const revision = await f.delivery.requestRevision(
+    f.customer, f.task.id, 'Add a methods section.', 'replay-revision-0001'
+  );
+  const revisionReplay = await f.delivery.requestRevision(
+    f.customer, f.task.id, 'Add a methods section.', 'replay-revision-0001'
+  );
+  assert.deepEqual(revisionReplay, revision);
+  await f.delivery.submitDelivery(f.provider, f.task.id, {
+    idempotencyKey: 'replay-submit-0002',
+    summary: 'Revised report',
+    evidenceRefs: ['sha256:revised']
+  });
+  const accepted = await f.delivery.acceptDelivery(f.customer, f.task.id, 'replay-accept-0001');
+  const acceptedReplay = await f.delivery.acceptDelivery(f.customer, f.task.id, 'replay-accept-0001');
+  assert.deepEqual(acceptedReplay, accepted);
+});
+
+test('idempotency keys are mandatory for delivery and dispute mutations', async t => {
+  const f = await fixture(t);
+  await assert.rejects(f.delivery.submitDelivery(f.provider, f.task.id, {
+    summary: 'No key', evidenceRefs: ['sha256:no-key']
+  }), /invalid_idempotency_metadata/);
+  await assert.rejects(f.delivery.requestRevision(f.customer, f.task.id, 'No key'), /invalid_idempotency_metadata/);
+  await assert.rejects(f.delivery.acceptDelivery(f.customer, f.task.id), /invalid_idempotency_metadata/);
+  await assert.rejects(f.delivery.openDispute(f.customer, f.task.id, 'No key'), /invalid_idempotency_metadata/);
 });
