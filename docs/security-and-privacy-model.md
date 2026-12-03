@@ -110,7 +110,9 @@ For every economic operation:
 
 - Use integer minor units and explicit currency; never use floating-point arithmetic for balances.
 - Enforce ledger invariants in one atomic database transaction.
-- Use idempotency keys bound to authenticated principal, operation and request fingerprint.
+- Require idempotency keys for every delivery/dispute mutation; bind each key to authenticated principal, operation and canonical request fingerprint.
+- Return the original event result for exact sequential retries; reject reuse with a changed command or payload.
+- Treat concurrent event-version conflicts as fail-closed; a caller may safely retry the exact same request/key to recover the committed result. This local pattern is not a substitute for atomic database transactions in a hosted multi-tenant deployment.
 - Reject replay, stale versions, duplicate settlement and conflicting state transitions.
 - Record immutable contract terms, fee schedule, currency, payer, payee, deadline and cancellation conditions before acceptance.
 - Separate customer funds, provider earnings, platform revenue and Ritual compute-fee balances.
