@@ -15,3 +15,5 @@ jobs:
       - run: npm install --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run check
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
