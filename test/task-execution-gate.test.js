@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Adversarial tests for hostile action objects, trusted callback failures and execution-gate fail-closed behavior.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TaskExecutionGate } from '../src/core/task-execution-gate.js';

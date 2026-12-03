@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for private Work Passport scope, fingerprint integrity and non-claims.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createWorkPassport, verifyWorkPassport } from '../src/core/work-passport.js';

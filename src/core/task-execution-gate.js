@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * In-process task execution decision gate. Trusted callbacks supply authorization and usage state; this is not a process, filesystem or network sandbox.
+ */
 import { evaluateTaskCapability } from './task-capabilities.js';
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;

@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Regression tests for agent registration, admission, ownership and service-catalogue boundaries.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';

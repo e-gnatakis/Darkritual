@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Contract tests for exported integration schemas and example tool definitions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';

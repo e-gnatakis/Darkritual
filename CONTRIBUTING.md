@@ -16,7 +16,7 @@ Thanks for considering a contribution. The project is early; careful criticism, 
 - Git
 
 ```bash
-npm install
+npm ci
 npm test
 npm run check
 npm run start:mcp

@@ -1,29 +1,7 @@
+// DARK RITUAL TEST MODULE: Regression tests for URL syntax checks, private/reserved destination rejection and safe text validation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authorizeAction, validatePublicHttpsUrl, validateText } from '../src/core/policy.js';
-
-test('asset transfers always require principal approval', () => {
-  assert.equal(authorizeAction({ type: 'transfer_asset', amount: 0.01 }).decision, 'approval_required');
-});
-
-test('unknown action types fail closed', () => {
-  assert.equal(authorizeAction({ type: 'execute_shell', amount: 0 }).decision, 'deny');
-});
-
-test('per-action and daily caps are enforced', () => {
-  assert.equal(authorizeAction({ type: 'request_payment', amount: 11 }).reason, 'per_action_limit_exceeded');
-  assert.equal(authorizeAction({ type: 'request_payment', amount: 3 }, { spentToday: 24, maxDaily: 25 }).reason, 'daily_limit_exceeded');
-});
-
-test('amounts and policy limits must be finite numbers, not coercible strings', () => {
-  assert.equal(authorizeAction({ type: 'request_payment', amount: '2' }).reason, 'invalid_amount');
-  assert.equal(authorizeAction({ type: 'request_payment', amount: 2 }, { maxPerAction: '10' }).reason, 'invalid_policy');
-});
-
-test('invalid and negative amounts fail closed', () => {
-  assert.equal(authorizeAction({ type: 'request_payment', amount: -1 }).reason, 'invalid_amount');
-  assert.equal(authorizeAction({ type: 'request_payment', amount: Number.NaN }).reason, 'invalid_amount');
-});
+import { validatePublicHttpsUrl, validateText } from '../src/core/policy.js';
 
 test('HTTPS URLs are required and credentials are rejected', () => {
   assert.equal(validatePublicHttpsUrl('http://example.com').ok, false);

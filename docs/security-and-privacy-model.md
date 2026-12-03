@@ -224,3 +224,9 @@ Evidence used for consequential restrictions must be traceable, timestamped, att
 Provide notice and reasons where lawful, allow counter-evidence and appeal to a reviewer independent of the original decision, and correct demonstrably false records while preserving an audit trail. Keep private prompts, memory, credentials and internal reasoning out of public reputation records.
 
 The initial evaluator in src/core/participation-policy.js is a pure prototype. It does not verify evidence, authenticate principals, create case records, enforce runtime permissions or integrate with Ritual. Its thresholds and mappings require security review before operational use. See [neutrality governance](neutrality-and-participation-governance.md).
+
+## Security test evidence and residual risks
+
+The repository-level adversarial test campaign and its exact scope are maintained in [the security test matrix](security-test-matrix.md). The current local tests cover malformed object shapes, replay conflicts, principal-scoped history, event-store integrity, path/symlink boundaries, RPC endpoint/response validation and simulated ledger invariants.
+
+These tests do not establish production security. In particular, no hosted authentication or tenant boundary, production egress gateway, isolated agent runtime, remote MCP/A2A service, TEE workload, live Ritual callback or real-fund contract is deployed. SSRF protection remains incomplete without DNS resolution and pinning, redirect revalidation and network egress enforcement. Independent penetration testing and contract review remain release gates.

@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for task/offer ownership, immutable acceptance, expiry, cancellation and concurrent acceptance behavior.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -52,7 +53,11 @@ test('creates a task, receives an offer and forms an immutable contract', async 
   assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
   const offer = await f.negotiation.submitOffer(f.owner,
     offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
-  assert.equal((await f.negotiation.getTask(task.id)).status, 'negotiating');
+  const publicTaskWithOffer = await f.negotiation.getTask(task.id);
+  assert.equal(publicTaskWithOffer.status, 'negotiating');
+  assert.equal(Object.hasOwn(publicTaskWithOffer, 'offers'), false);
+  assert.equal(Object.hasOwn(publicTaskWithOffer, 'customerPrincipalId'), false);
+  assert.equal(JSON.stringify(publicTaskWithOffer).includes(offer.proposal), false);
   const contract = await f.negotiation.acceptOffer(f.customer, offer.id);
   assert.equal(contract.status, 'accepted_pending_funding');
   assert.equal(contract.terms.priceMinor, 3500);
@@ -81,7 +86,8 @@ test('enforces customer/provider permissions and one offer per provider agent', 
     offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z')), /provider_already_has_active_offer/);
   await assert.rejects(f.negotiation.rejectOffer(f.owner, offer.id), /customer_authorization_required/);
   await f.negotiation.withdrawOffer(f.owner, offer.id);
-  assert.equal((await f.negotiation.getTask(task.id)).offers[0].status, 'withdrawn');
+  const privateTask = await f.negotiation.getTaskForPrincipal(f.customer, task.id);
+  assert.equal(privateTask.offers[0].status, 'withdrawn');
 });
 
 test('rejects expired and incompatible offers and supports task cancellation', async t => {

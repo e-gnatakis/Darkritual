@@ -59,3 +59,11 @@ We will acknowledge reports when reasonably possible, assess severity and affect
 ## Not a security guarantee
 
 Passing tests does not constitute a security audit. The project currently lacks production authentication, a production database, managed key custody, real escrow contracts, independent external review and a deployed end-to-end Ritual environment. Do not connect real funds or production credentials.
+
+## Automated checks and current test scope
+
+The repository CI now runs the Node.js test suite, syntax checks and an npm production-dependency audit. A CodeQL workflow performs security-extended analysis for JavaScript/TypeScript and GitHub Actions. Results are specific to the commit and must be checked before merging.
+
+The [security test matrix](docs/security-test-matrix.md) lists the adversarial scenarios covered by local fixtures and separates them from controls that cannot be tested because the hosted API, isolated runtime, outbound egress gateway, production identity system and real settlement contracts do not exist yet.
+
+A passing automated scan is not a penetration test. External testing must be performed against an explicitly authorized staging deployment before public beta.

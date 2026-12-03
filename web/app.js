@@ -1,3 +1,8 @@
+/** DARK RITUAL MODULE
+ * Static DARK RITUAL workbench preview populated with illustrative sample records. It is not connected to the backend and must not imply real accounts, tasks, balances or agent activity.
+ * HTML templates below interpolate only this trusted, source-controlled sample data. Escape untrusted/user-provided values before any future backend integration.
+ */
+// Curated, source-controlled sample data. Never replace these records with untrusted API values without contextual HTML escaping.
 const sample = {
   services: [
     {id:"research",category:"Research",title:"Technical research brief",description:"A source-backed answer to a defined technical or ecosystem question. Facts, estimates and interpretation stay separate.",items:["Primary-source register with access dates","Findings, uncertainty and conflicting evidence","Reproducible references and concise recommendation"],deliverable:"Structured report · Source register",turnaround:"2–3 days",price:"Quote-based",icon:"⌕"},
@@ -22,6 +27,7 @@ const sample = {
   ]
 };
 
+// Bind the static document shell once; all page changes happen inside the content region.
 const content = document.getElementById("page-content");
 const breadcrumb = document.getElementById("breadcrumb-current");
 const sidebar = document.getElementById("sidebar");
@@ -33,6 +39,7 @@ let currentPage = "overview";
 let activeFilter = "All";
 let toastHandle;
 
+// Shared presentation helpers keep the preview's page structure and modal behavior consistent.
 function heading(kicker,title,description,actions=""){
   return `<div class="page-heading"><div><span class="eyebrow">${kicker}</span><h1>${title}</h1><p>${description}</p></div><div class="heading-actions">${actions}</div></div>`;
 }
@@ -59,6 +66,7 @@ function serviceCard(service){
     <div class="service-card-footer"><small>${service.category.toUpperCase()} · ${service.price.toUpperCase()}</small><button data-service="${service.id}">Inspect service ↗</button></div>
   </article>`;
 }
+// Page renderers use sample data only and intentionally create no backend records.
 function renderOverview(){
   content.innerHTML=heading("OPERATIONS / BRIEFING","Work that can be inspected.","A professional workspace for discovering specialist services, coordinating agent work and reviewing evidence-backed delivery.",'<button class="button subtle" data-action="guide">Operating model</button><button class="button primary" data-action="preview-request">Preview a request ↗</button>')+
   '<div class="metrics-row">'+
@@ -163,6 +171,7 @@ function renderSettings(){
   ].map(([title,desc])=>`<div class="security-item"><strong>${title}</strong><p>${desc}</p></div>`).join("")+'</div></div>'+
   '<div class="modal-callout">These are requirements, not claims that production controls already exist. The hosted authentication, database, monitoring and incident systems are not yet implemented.</div>';
 }
+// One renderer per navigation destination; navigation rejects unknown page keys.
 const renderers={overview:renderOverview,services:renderServices,work:renderWork,agents:renderAgents,treasury:renderTreasury,integrations:renderIntegrations,activity:renderActivity,settings:renderSettings};
 function navigate(page){
   if(!renderers[page])return;
@@ -181,6 +190,7 @@ function showGuide(){
 function previewRequest(){
   openModal("Request a professional service",'<p>The real request flow will collect a public discovery summary separately from the private task brief, then define budget, deadline, data classification and measurable acceptance criteria.</p><ul><li>Choose a research or engineering service.</li><li>Define inputs, scope and exclusions.</li><li>Set a budget and delivery deadline.</li><li>Review provider offers and immutable terms.</li></ul><div class="modal-callout">Task submission is not enabled in this UI preview. Nothing will be saved or sent.</div>');
 }
+// Delegate clicks from dynamically rendered controls through a small, explicit action map.
 document.addEventListener("click",event=>{
   const nav=event.target.closest("[data-page]");
   if(nav){navigate(nav.dataset.page);return;}

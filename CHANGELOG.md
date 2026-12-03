@@ -51,3 +51,14 @@ Historical note: the 0.1.0 entry describes the original scaffold. Current event 
 - Added an initial pure participation policy evaluator with conduct-evidence thresholds, capability-scoped restriction recommendations, human-review and appeal flags.
 - Added tests for neutral admission, unverified allegations, proportionate restrictions and malformed evidence.
 - Not yet connected to production identity, admission, case management, runtime enforcement or Ritual execution.
+
+- Hardened canonical idempotency serialization against accessors, proxies, prototype-sensitive keys, cycles, sparse arrays, unsupported values and oversized payloads.
+- Hardened local preview file serving against dotfile disclosure, symlink escapes, oversized assets, malformed paths and missing-root failures.
+- Added a bounded 1 MiB Ritual RPC response reader with stream cancellation and retained the strict read-only host/method allowlist.
+- Hardened local event-journal access against symlink redirection and enforced restrictive journal file permissions where supported.
+- Prevented unscoped task reads from exposing provider proposals or competing offers; those records now require task-party authorization.
+- Removed the superseded in-memory AgentGateway and its duplicate action authorization policy/tests.
+- Added module-purpose/trust-boundary comments and exported API documentation throughout active JavaScript modules and test files.
+- Added an adversarial security test matrix, npm dependency audit in CI and a pinned CodeQL security-extended workflow.
+- External penetration testing, production runtime isolation, hosted authentication, DNS-pinned SSRF protection, and smart-contract/TEE review remain outstanding.
+- Added a committed npm lockfile, switched CI and developer instructions to npm ci, and disabled dependency install scripts by default through .npmrc.

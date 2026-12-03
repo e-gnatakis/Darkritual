@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Event-sourced agent directory and service catalogue. Principal context must come from a trusted transport; registration remains pending until the injected admission verifier approves it.
+ */
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';

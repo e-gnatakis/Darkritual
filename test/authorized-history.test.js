@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Authorization regression tests for customer, provider and unrelated-principal event visibility.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { filterPrincipalHistory } from '../src/core/authorized-history.js';

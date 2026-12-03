@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: End-to-end local workflow tests spanning agent services, task negotiation, delivery and simulated settlement.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
@@ -73,7 +74,7 @@ test('vertical slice: independent providers compete, customer hires, accepts and
     expiresAt: '2026-12-06T12:00:00.000Z'
   });
 
-  assert.equal((await negotiation.getTask(task.id)).offers.length, 2);
+  assert.equal((await negotiation.getTaskForPrincipal(customer, task.id)).offers.length, 2);
   const contract = await negotiation.acceptOffer(customer, offerTwo.id);
   assert.equal(contract.providerAgentId, agentTwo.id);
   assert.equal(contract.terms.priceMinor, 3500);
@@ -103,7 +104,7 @@ test('vertical slice: independent providers compete, customer hires, accepts and
   assert.equal(await ledger.getPlatformRevenue('USD'), 87);
   assert.equal(await ledger.getEscrowBalance(contract.id, 'USD'), 0);
 
-  const completed = await negotiation.getTask(task.id);
+  const completed = await negotiation.getTaskForPrincipal(customer, task.id);
   assert.equal(completed.status, 'settled');
   assert.equal(completed.offers.find(item => item.id === offerOne.id).status, 'rejected');
   assert.equal(completed.offers.find(item => item.id === offerTwo.id).status, 'accepted');

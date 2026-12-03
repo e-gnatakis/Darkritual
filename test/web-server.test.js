@@ -1,6 +1,7 @@
+// DARK RITUAL TEST MODULE: HTTP regression tests for the local preview server, path traversal, symlinks, headers, methods and Ritual probe isolation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWebServer } from '../scripts/serve-web.js';
@@ -143,3 +144,49 @@ test('does not execute the Ritual status probe for HEAD requests', async t => {
   assert.equal(response.headers.get('allow'), 'GET');
   assert.equal(checks, 0);
 });
+
+test('blocks symlink escapes, dotfiles and oversized static assets', async t => {
+  const parent = await mkdtemp(join(tmpdir(), 'dark-ritual-web-hostile-files-'));
+  t.after(() => rm(parent, { recursive: true, force: true }));
+  const root = join(parent, 'web');
+  await mkdir(root);
+  await writeFile(join(root, 'index.html'), 'safe');
+  await writeFile(join(parent, 'secret.txt'), 'private');
+  await writeFile(join(root, '.env'), 'not-for-browser');
+  await writeFile(join(root, 'large.bin'), Buffer.alloc(5 * 1024 * 1024 + 1));
+  await symlink(join(parent, 'secret.txt'), join(root, 'outside-link.txt'));
+
+  const server = createWebServer({ rootDir: root });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  assert.equal((await fetch(base + '/outside-link.txt')).status, 403);
+  assert.equal((await fetch(base + '/.env')).status, 404);
+  assert.equal((await fetch(base + '/large.bin')).status, 413);
+});
+
+test('returns a controlled unavailable response when the configured static root is missing', async t => {
+  const missingRoot = join(tmpdir(), 'dark-ritual-missing-root-' + Date.now());
+  const server = createWebServer({ rootDir: missingRoot });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/`);
+  assert.equal(response.status, 503);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
+test('rejects malformed percent-encoding without exposing filesystem details', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-malformed-path-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'safe');
+  const server = createWebServer({ rootDir: root });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/%E0%A4%A`);
+  assert.equal(response.status, 400);
+  assert.equal((await response.text()).length, 0);
+});
+

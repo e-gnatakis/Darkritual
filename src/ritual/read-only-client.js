@@ -1,10 +1,65 @@
+/** DARK RITUAL MODULE
+ * Allowlisted read-only Ritual Mainnet JSON-RPC adapter. It checks chain metadata and contract code; it cannot sign, submit transactions or pay compute fees.
+ */
 const RITUAL_MAINNET_CHAIN_ID = 784;
 const DEFAULT_RPC_URL = 'https://rpc.ritualfoundation.org';
 const READ_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getCode']);
 const ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
 const QUANTITY_PATTERN = /^0x(?:0|[1-9a-f][0-9a-f]*)$/i;
 const BYTECODE_PATTERN = /^0x(?:[a-fA-F0-9]{2})*$/;
+const MAX_RPC_RESPONSE_BYTES = 1_048_576;
 
+/** Read a bounded JSON-RPC response, cancelling the stream if the peer exceeds the limit. */
+async function readLimitedJson(response) {
+  const declaredLength = response.headers?.get?.('content-length');
+  if (declaredLength !== null && declaredLength !== undefined && /^\d+$/.test(declaredLength) &&
+      Number(declaredLength) > MAX_RPC_RESPONSE_BYTES) {
+    throw new RitualRpcError('rpc_response_too_large', 'Ritual RPC response exceeded the size limit');
+  }
+
+  if (response.body && typeof response.body.getReader === 'function') {
+    const reader = response.body.getReader();
+    const chunks = [];
+    let totalBytes = 0;
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!(value instanceof Uint8Array)) {
+          throw new RitualRpcError('invalid_rpc_response', 'Ritual RPC returned an invalid response stream');
+        }
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_RPC_RESPONSE_BYTES) {
+          await reader.cancel().catch(() => {});
+          throw new RitualRpcError('rpc_response_too_large', 'Ritual RPC response exceeded the size limit');
+        }
+        chunks.push(value);
+      }
+    } finally {
+      reader.releaseLock?.();
+    }
+    const bytes = new Uint8Array(totalBytes);
+    let offset = 0;
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+
+  // Small injected test doubles may expose only text/json; production fetch has a body stream.
+  if (typeof response.text === 'function') {
+    const body = await response.text();
+    if (Buffer.byteLength(body, 'utf8') > MAX_RPC_RESPONSE_BYTES) {
+      throw new RitualRpcError('rpc_response_too_large', 'Ritual RPC response exceeded the size limit');
+    }
+    return JSON.parse(body);
+  }
+  if (typeof response.json === 'function') return response.json();
+  throw new RitualRpcError('invalid_rpc_response', 'Ritual RPC returned no readable response body');
+}
+
+/** Typed, sanitized failure from the allowlisted read-only Ritual RPC client. */
 export class RitualRpcError extends Error {
   constructor(code, message, options = {}) {
     super(message, options);
@@ -93,8 +148,9 @@ export class RitualReadOnlyClient {
 
     let payload;
     try {
-      payload = await response.json();
-    } catch {
+      payload = await readLimitedJson(response);
+    } catch (error) {
+      if (error instanceof RitualRpcError) throw error;
       throw new RitualRpcError('invalid_rpc_response', 'Ritual RPC returned invalid JSON');
     }
 
@@ -160,6 +216,7 @@ export class RitualReadOnlyClient {
   }
 }
 
+/** Public, non-secret Ritual Mainnet network metadata used by the read-only adapter. */
 export const ritualMainnet = Object.freeze({
   chainId: RITUAL_MAINNET_CHAIN_ID,
   rpcUrl: DEFAULT_RPC_URL,
