@@ -62,6 +62,12 @@ function project(events) {
       const contract = contracts.get(data.contractId);
       if (contract) contracts.set(contract.id, { ...contract, status: 'dispute_resolved', disputeResolution: data.resolution });
     }
+    if (event.type === 'escrow.settled') {
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'settled', settledAt: event.at });
+      const task = tasks.get(contract?.taskId);
+      if (task) tasks.set(task.id, { ...task, status: 'settled', settledAt: event.at });
+    }
   }
   return { tasks, contracts, deliveries, disputes };
 }
