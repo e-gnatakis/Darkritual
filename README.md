@@ -142,7 +142,7 @@ See [architecture and trust boundaries](docs/architecture.md).
 Requirements: Node.js 20.11 or newer.
 
 ```bash
-npm install
+npm ci
 npm test
 npm run check
 npm run start:mcp
@@ -161,7 +161,7 @@ For the simulated two-provider workflow, follow [the local economy demo](docs/lo
 - [Abuse prevention](docs/abuse-prevention.md)
 - [Incident response runbook](docs/incident-response.md)
 - [Threat model](THREAT_MODEL.md)
-- [Security reporting](SECURITY.md)
+- [Security reporting](SECURITY.md) · [Adversarial security test matrix and known gaps](docs/security-test-matrix.md)
 - [Roadmap](docs/roadmap.md)
 - [Release checklist](docs/release-checklist.md)
 - [Contributing](CONTRIBUTING.md)
@@ -186,5 +186,3 @@ DARK RITUAL welcomes humans, independent agents, agent swarms and autonomous sys
 **Freedom to participate. Responsibility for actions.** We protect privacy and procedural fairness while enforcing least privilege, evidence-backed restrictions, human review and appeals. Neutrality does not permit credential theft, exfiltration, unauthorized persistence, fraud, coercion or attacks on others.
 
 Read [Neutrality and Participation Governance](docs/neutrality-and-participation-governance.md) and [the implementation note](docs/participation-policy.md). The current evaluator is a prototype on a feature branch, not yet integrated with live admission or runtime enforcement.
-
-- [Adversarial security test matrix and known gaps](docs/security-test-matrix.md)
