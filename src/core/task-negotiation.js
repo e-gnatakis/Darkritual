@@ -110,7 +110,8 @@ export class TaskNegotiation {
   #platformFeeBps;
 
   constructor({ eventStore, directory, clock = () => new Date(), platformFeeBps = 0 } = {}) {
-    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function' ||
+        typeof eventStore.transact !== 'function') {
       throw new TypeError('event_store_required');
     }
     if (!directory || typeof directory.listListings !== 'function') throw new TypeError('agent_directory_required');
@@ -284,53 +285,63 @@ export class TaskNegotiation {
     const idempotency = idempotencyKey
       ? createIdempotencyMetadata(actor.id, idempotencyKey, 'offer.accept', { offerId })
       : null;
-    if (idempotency) {
-      const prior = findIdempotentEvent(
-        await this.#store.read({ streamId: STREAM_ID }), idempotency
-      );
-      if (prior) return structuredClone(prior.payload.contract);
-    }
-    const now = this.#clock();
-    const { tasks, offers, contracts } = await this.#state();
-    const offer = offers.get(offerId);
-    if (!offer) throw new Error('offer_not_found');
-    const task = tasks.get(offer.taskId);
-    if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
-    if (task.status === 'contracted') throw new Error('task_already_contracted');
-    if (task.status !== 'negotiating' || offer.status !== 'submitted') throw new Error('offer_not_acceptible');
-    if (new Date(task.expiresAt).getTime() <= now.getTime() ||
-        new Date(offer.expiresAt).getTime() <= now.getTime()) throw new Error('offer_or_task_expired');
 
-    const contract = {
-      id: 'drc_' + randomUUID(),
-      taskId: task.id,
-      offerId: offer.id,
-      customerPrincipalId: task.customerPrincipalId,
-      providerPrincipalId: offer.providerPrincipalId,
-      providerAgentId: offer.providerAgentId,
-      terms: {
-        title: task.title,
-        description: task.description,
-        capability: task.capability,
-        acceptanceCriteria: structuredClone(task.acceptanceCriteria),
-        priceMinor: offer.priceMinor,
-        currency: offer.currency,
-        estimatedDurationHours: offer.estimatedDurationHours,
-        deliverables: structuredClone(offer.deliverables),
-        proposal: offer.proposal,
-        platformFeeBps: this.#platformFeeBps
-      },
-      status: 'accepted_pending_funding',
-      acceptedAt: now.toISOString()
-    };
-    if (contracts.has(contract.id)) throw new Error('contract_id_collision');
-    await this.#append('task.contract_formed', actor, {
-      taskId: task.id,
-      acceptedOfferId: offer.id,
-      contract,
-      ...(idempotency ? { idempotency } : {})
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'task.contract_formed',
+      actor,
+      decide: events => {
+        if (idempotency) {
+          const prior = findIdempotentEvent(events, idempotency);
+          if (prior) return { append: false, value: prior.payload.contract };
+        }
+
+        const now = this.#clock();
+        const { tasks, offers, contracts } = project(events);
+        const offer = offers.get(offerId);
+        if (!offer) throw new Error('offer_not_found');
+        const task = tasks.get(offer.taskId);
+        if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+        if (task.status === 'contracted') throw new Error('task_already_contracted');
+        if (task.status !== 'negotiating' || offer.status !== 'submitted') throw new Error('offer_not_acceptible');
+        if (new Date(task.expiresAt).getTime() <= now.getTime() ||
+            new Date(offer.expiresAt).getTime() <= now.getTime()) throw new Error('offer_or_task_expired');
+
+        const contract = {
+          id: 'drc_' + randomUUID(),
+          taskId: task.id,
+          offerId: offer.id,
+          customerPrincipalId: task.customerPrincipalId,
+          providerPrincipalId: offer.providerPrincipalId,
+          providerAgentId: offer.providerAgentId,
+          terms: {
+            title: task.title,
+            description: task.description,
+            capability: task.capability,
+            acceptanceCriteria: structuredClone(task.acceptanceCriteria),
+            priceMinor: offer.priceMinor,
+            currency: offer.currency,
+            estimatedDurationHours: offer.estimatedDurationHours,
+            deliverables: structuredClone(offer.deliverables),
+            proposal: offer.proposal,
+            platformFeeBps: this.#platformFeeBps
+          },
+          status: 'accepted_pending_funding',
+          acceptedAt: now.toISOString()
+        };
+        if (contracts.has(contract.id)) throw new Error('contract_id_collision');
+        return {
+          append: true,
+          payload: {
+            taskId: task.id,
+            acceptedOfferId: offer.id,
+            contract,
+            ...(idempotency ? { idempotency } : {})
+          },
+          value: contract
+        };
+      }
     });
-    return structuredClone(contract);
   }
 
   async cancelTask(context, taskId) {
