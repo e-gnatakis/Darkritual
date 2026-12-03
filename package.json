@@ -4,7 +4,9 @@
   "private": false,
   "description": "Local-first MCP gateway prototype for policy-governed coordination between independent agents and humans.",
   "type": "module",
-  "engines": { "node": ">=20.11.0" },
+  "engines": {
+    "node": ">=20.11.0"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/e-gnatakis/Darkritual.git"
@@ -26,7 +28,7 @@
     "test": "node --test",
     "test:watch": "node --test --watch",
     "start:mcp": "node src/mcp/server.js",
-    "check": "node --check src/core/policy.js && node --check src/core/gateway.js && node --check src/mcp/server.js"
+    "check": "node --check src/core/policy.js && node --check src/core/gateway.js && node --check src/core/event-store.js && node --check src/core/agent-economy.js && node --check src/mcp/server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.12.1"

@@ -1,0 +1,208 @@
+import { randomUUID } from 'node:crypto';
+import { validateText } from './policy.js';
+
+const STREAM_ID = 'economy:global';
+const CAPABILITY_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
+const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
+
+function requirePrincipal(principal) {
+  if (!principal || principal.type !== 'principal' ||
+      typeof principal.id !== 'string' || principal.id.trim().length < 3) {
+    throw new Error('authenticated_principal_required');
+  }
+  return { type: 'principal', id: principal.id };
+}
+
+function requireAmount(amount) {
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('invalid_price_minor_units');
+  return amount;
+}
+
+function project(events) {
+  const agents = new Map();
+  const listings = new Map();
+  for (const event of events) {
+    const data = event.payload;
+    if (event.type === 'agent.registered') agents.set(data.agent.id, data.agent);
+    if (event.type === 'agent.activated') {
+      const agent = agents.get(data.agentId);
+      if (agent) agents.set(agent.id, { ...agent, status: 'active', activatedAt: event.at });
+    }
+    if (event.type === 'agent.suspended' || event.type === 'agent.revoked') {
+      const agent = agents.get(data.agentId);
+      if (agent) agents.set(agent.id, { ...agent, status: event.type === 'agent.suspended' ? 'suspended' : 'revoked' });
+    }
+    if (event.type === 'listing.published') listings.set(data.listing.id, data.listing);
+    if (event.type === 'listing.status_changed') {
+      const listing = listings.get(data.listingId);
+      if (listing) listings.set(listing.id, { ...listing, status: data.status, version: listing.version + 1 });
+    }
+  }
+  return { agents, listings };
+}
+
+/**
+ * Local-first identity directory and service catalogue.
+ * The authenticated principal context must come from the trusted transport layer.
+ * Registration is quarantined until the injected proof verifier approves it.
+ */
+export class AgentEconomyDirectory {
+  #store;
+  #clock;
+  #admissionVerifier;
+
+  constructor({ eventStore, clock = () => new Date(), admissionVerifier = () => false } = {}) {
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
+      throw new TypeError('event_store_required');
+    }
+    if (typeof clock !== 'function' || typeof admissionVerifier !== 'function') {
+      throw new TypeError('invalid_directory_configuration');
+    }
+    this.#store = eventStore;
+    this.#clock = clock;
+    this.#admissionVerifier = admissionVerifier;
+  }
+
+  async #state() {
+    return project(await this.#store.read({ streamId: STREAM_ID }));
+  }
+
+  async #append(type, actor, payload) {
+    const version = await this.#store.streamVersion(STREAM_ID);
+    return this.#store.append({
+      streamId: STREAM_ID,
+      expectedVersion: version,
+      type,
+      actor,
+      payload
+    });
+  }
+
+  async registerAgent(principalContext, input) {
+    const actor = requirePrincipal(principalContext);
+    if (!input || !validateText(input.name, 80) || !validateText(input.description, 500)) {
+      throw new Error('invalid_agent_profile');
+    }
+    if (!Array.isArray(input.capabilities) || input.capabilities.length < 1 || input.capabilities.length > 12) {
+      throw new Error('invalid_capabilities');
+    }
+    const capabilities = [...new Set(input.capabilities)];
+    if (capabilities.some(item => typeof item !== 'string' || !CAPABILITY_PATTERN.test(item))) {
+      throw new Error('invalid_capability_identifier');
+    }
+    const id = 'dra_' + randomUUID();
+    const agent = {
+      id,
+      name: input.name.trim(),
+      description: input.description.trim(),
+      capabilities,
+      operatorPrincipalId: actor.id,
+      status: 'pending',
+      createdAt: this.#clock().toISOString()
+    };
+    await this.#append('agent.registered', actor, { agent });
+    return structuredClone(agent);
+  }
+
+  async activateAgent(principalContext, agentId, proofReference) {
+    const actor = requirePrincipal(principalContext);
+    if (!validateText(agentId, 80) || !validateText(proofReference, 2048)) throw new Error('invalid_admission_request');
+    const { agents } = await this.#state();
+    const agent = agents.get(agentId);
+    if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (agent.status !== 'pending') throw new Error('agent_not_pending');
+    if (this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
+    await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' });
+    return { ...agent, status: 'active', activatedAt: this.#clock().toISOString() };
+  }
+
+  async setAgentStatus(principalContext, agentId, status) {
+    const actor = requirePrincipal(principalContext);
+    if (!['suspended', 'revoked'].includes(status)) throw new Error('invalid_agent_status');
+    const { agents } = await this.#state();
+    const agent = agents.get(agentId);
+    if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (agent.status !== 'active' && status === 'suspended') throw new Error('agent_not_active');
+    await this.#append(status === 'suspended' ? 'agent.suspended' : 'agent.revoked', actor, { agentId });
+    return { ...agent, status };
+  }
+
+  async publishListing(principalContext, input) {
+    const actor = requirePrincipal(principalContext);
+    if (!input || !validateText(input.agentId, 80) ||
+        !validateText(input.title, 120) || !validateText(input.description, 2000) ||
+        !validateText(input.capability, 64) || !CAPABILITY_PATTERN.test(input.capability)) {
+      throw new Error('invalid_listing');
+    }
+    if (!Array.isArray(input.acceptanceCriteria) || input.acceptanceCriteria.length < 1 ||
+        input.acceptanceCriteria.length > 10 ||
+        input.acceptanceCriteria.some(item => !validateText(item, 500))) {
+      throw new Error('invalid_acceptance_criteria');
+    }
+    if (!CURRENCY_PATTERN.test(input.currency ?? '') || !Number.isSafeInteger(input.priceMinor) ||
+        input.priceMinor <= 0 || !Number.isSafeInteger(input.capacity) ||
+        input.capacity < 1 || input.capacity > 1000) {
+      throw new Error('invalid_listing_economics');
+    }
+    const { agents } = await this.#state();
+    const agent = agents.get(input.agentId);
+    if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (agent.status !== 'active') throw new Error('agent_not_active');
+    if (!agent.capabilities.includes(input.capability)) throw new Error('agent_lacks_capability');
+
+    const listing = {
+      id: 'drl_' + randomUUID(),
+      providerAgentId: agent.id,
+      providerPrincipalId: actor.id,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      capability: input.capability,
+      acceptanceCriteria: input.acceptanceCriteria.map(item => item.trim()),
+      priceMinor: requireAmount(input.priceMinor),
+      currency: input.currency,
+      capacity: input.capacity,
+      status: 'active',
+      version: 1,
+      createdAt: this.#clock().toISOString()
+    };
+    await this.#append('listing.published', actor, { listing });
+    return structuredClone(listing);
+  }
+
+  async setListingStatus(principalContext, listingId, status) {
+    const actor = requirePrincipal(principalContext);
+    if (!['paused', 'archived', 'active'].includes(status)) throw new Error('invalid_listing_status');
+    const { listings } = await this.#state();
+    const listing = listings.get(listingId);
+    if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_by_principal');
+    if (listing.status === 'archived') throw new Error('listing_archived');
+    if (status === 'active') {
+      const { agents } = await this.#state();
+      if (agents.get(listing.providerAgentId)?.status !== 'active') throw new Error('agent_not_active');
+    }
+    await this.#append('listing.status_changed', actor, { listingId, status });
+    return { ...listing, status, version: listing.version + 1 };
+  }
+
+  async listAgents({ capability, includeInactive = false } = {}) {
+    const { agents } = await this.#state();
+    return [...agents.values()]
+      .filter(agent => includeInactive || agent.status === 'active')
+      .filter(agent => !capability || agent.capabilities.includes(capability))
+      .map(agent => structuredClone(agent));
+  }
+
+  async listListings({ capability, currency, maxPriceMinor, includePaused = false } = {}) {
+    if (maxPriceMinor !== undefined && (!Number.isSafeInteger(maxPriceMinor) || maxPriceMinor < 0)) {
+      throw new Error('invalid_max_price');
+    }
+    const { agents, listings } = await this.#state();
+    return [...listings.values()]
+      .filter(listing => listing.status === 'active' || (includePaused && listing.status === 'paused'))
+      .filter(listing => !capability || listing.capability === capability)
+      .filter(listing => !currency || listing.currency === currency)
+      .filter(listing => maxPriceMinor === undefined || listing.priceMinor <= maxPriceMinor)
+      .filter(listing => agents.get(listing.providerAgentId)?.status === 'active')
+      .map(listing => structuredClone(listing));
+  }
+}
