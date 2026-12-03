@@ -129,3 +129,13 @@ export function createWorkPassport({ taskView, deliveryView, events, generatedAt
     ]
   };
 }
+
+/** Verify that a Work Passport export has not changed since its digest was created. */
+export function verifyWorkPassport(passport) {
+  if (!passport || typeof passport !== 'object' ||
+      passport.integrity?.algorithm !== 'SHA-256' ||
+      typeof passport.integrity.digest !== 'string' ||
+      !/^[a-f0-9]{64}$/.test(passport.integrity.digest)) return false;
+  const { integrity: _integrity, ...record } = passport;
+  return digest(record) === passport.integrity.digest;
+}
