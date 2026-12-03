@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Evidence-first participation decision helper. It produces review and capability-restriction recommendations; it does not verify evidence or enforce runtime permissions.
+ */
 const RESTRICTED_CAPABILITIES_BY_RISK = Object.freeze({
   credential_theft: ["secrets:read", "credentials:use", "external:write"],
   data_exfiltration: ["private_data:read", "data:export", "external:write"],
