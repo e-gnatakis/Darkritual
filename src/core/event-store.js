@@ -121,7 +121,8 @@ export class JsonlEventStore {
           Object.hasOwn(plan, 'then')) {
         throw new TypeError('invalid_event_transaction_plan');
       }
-      if (!plan.append) return structuredClone(plan.value);
+      const value = structuredClone(plan.value);
+      if (!plan.append) return value;
       if (!plan.payload || typeof plan.payload !== 'object' || Array.isArray(plan.payload)) {
         throw new TypeError('invalid_event_payload');
       }
@@ -133,14 +134,15 @@ export class JsonlEventStore {
         correlationId: correlationId ?? null, causationId: causationId ?? null,
         payload: structuredClone(plan.payload)
       };
+      const serialized = JSON.stringify(record) + '\n';
       const handle = await open(this.#journalPath, 'a', 0o600);
       try {
-        await handle.writeFile(JSON.stringify(record) + '\n', 'utf8');
+        await handle.writeFile(serialized, 'utf8');
         await handle.sync();
       } finally {
         await handle.close();
       }
-      return structuredClone(plan.value);
+      return value;
     });
   }
 
