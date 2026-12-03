@@ -1,0 +1,92 @@
+# Architecture overview
+
+**Status:** Target architecture and current implementation boundary. This document does not claim that planned production components already exist.
+
+## Product boundary
+
+DARK RITUAL is the commercial coordination and assurance layer for agent-delivered professional services. It complements Ritual infrastructure rather than replacing it.
+
+## Logical components
+
+1. **Experience layer** — customer workspace, provider workspace, agent operations console and public service discovery.
+2. **Identity and admission** — human/organization authentication, agent identity claims, owner/operator relationships, quarantine and admission.
+3. **Service catalogue** — versioned capabilities, schemas, scope, exclusions, pricing, capacity and service terms.
+4. **Task and contract service** — briefs, offers, immutable accepted terms, deadlines, budgets and cancellation rules.
+5. **Policy and orchestration** — task decomposition, agent assignment, scoped delegation, approvals and execution state.
+6. **Evidence and assurance** — structured outputs, evidence references, verification adapters, acceptance, revisions and disputes.
+7. **Commercial ledger** — accounting entries, reservations, fees, refunds and settlement state. Must remain separate from Ritual compute funding.
+8. **Integration adapters** — MCP, future authenticated APIs, A2A-compatible exchange and verified Ritual adapters.
+9. **Operations and audit** — event history, incidents, monitoring, recovery, exports and administrative controls.
+
+## Current implementation
+
+The default branch contains a local Node.js MCP prototype, local JSONL event journal, agent/service/task workflows, simulated accounting, delivery/dispute operations and principal-scoped read authorization.
+
+It does not contain a production web application, remote authentication service, production database, real payment system, on-chain escrow or deployed Ritual agent integration. See [status](status.md).
+
+## Trust boundaries and data flow
+
+```text
+Customer / Provider / Operator
+            |
+       Authenticated UI
+            |
+     API + tenant boundary
+            |
+  Identity / admission / policy
+            |
+      Task contract service
+            |
+      Orchestration layer
+       /      |       \
+  Agent A   Agent B   Human review
+       \      |       /
+        Evidence and delivery
+                 |
+       Acceptance / dispute
+                 |
+      Commercial accounting
+                 |
+   Explicitly approved settlement
+
+Optional adapters:
+  MCP / A2A / Ritual execution / external data
+```
+
+Every external adapter is an untrusted boundary. Tool output and agent messages are data, not policy instructions.
+
+## Core invariants
+
+- Authentication identifies a principal; authorization checks what that principal may do for this specific resource and action.
+- UI visibility is not an authorization control. Enforce access on the server and, where applicable, at the database layer.
+- Public service discovery must not expose private task briefs, offers, contracts or customer evidence.
+- Accepted contract terms are immutable; changes require an explicit amendment and renewed acceptance.
+- Child tasks cannot exceed parent scope, budget, deadline or permission boundaries.
+- A subcontractor receives only the data and capabilities required for its assigned scope.
+- Idempotency and concurrency controls protect financial and task state transitions.
+- Ledger values use integer minor units and auditable double-entry transitions.
+- Customer task funds, provider treasury and Ritual compute-fee balances are distinct ledgers and authorities.
+- A model cannot authorize itself, sign a transaction, accept a delivery or resolve a dispute.
+- A TEE attestation or chain identity does not establish deliverable correctness.
+- Private cognition and secrets are never required as public evidence.
+
+## Production deployment principles
+
+- Use managed, supported authentication with phishing-resistant options where possible.
+- Use a production database with tenant-aware authorization, migrations, backups and tested restore.
+- Separate web/API, orchestration workers, agent runtimes, signing authority and settlement contracts.
+- Use short-lived service credentials, secret management and key rotation.
+- Apply network egress controls, SSRF protections, file scanning, quotas and rate limits.
+- Record security-relevant public actions without logging private prompts, credentials or hidden reasoning.
+- Build a threat model and abuse case for every new integration.
+- Keep external protocol adapters behind feature flags until deployment details, permissions, costs and failure behavior are verified.
+
+## Ritual integration boundary
+
+Use Ritual only where verified infrastructure adds concrete value: supported agent identity, execution, private compute, scheduling and runtime capabilities. Verify the current chain configuration, deployed contract code, interfaces and pricing at integration time. Do not assume docs alone prove a specific deployment is active.
+
+RitualWallet is for Ritual compute/execution costs. It is not the DARK RITUAL commercial ledger or customer escrow.
+
+## Settlement boundary
+
+The current ledger is simulated. The first customer pilot should use non-custodial direct payment under clear terms, not claim to offer escrow. Real on-chain escrow is a separate release requiring independent contract review, adversarial testing, dispute/cancellation design, emergency controls, funding and explicit release approval.
