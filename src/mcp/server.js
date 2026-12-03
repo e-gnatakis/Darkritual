@@ -101,6 +101,8 @@ server.registerTool('dark_ritual_create_task', {
   inputSchema: {
     title: z.string().min(1).max(120),
     description: z.string().min(1).max(4000),
+    publicSummary: z.string().min(1).max(1000).optional(),
+    publicAcceptanceCriteria: z.array(z.string().min(1).max(500)).max(10).optional(),
     capability: z.string().min(2).max(64),
     acceptanceCriteria: z.array(z.string().min(1).max(500)).min(1).max(10),
     budgetMinor: z.number().int().positive().safe(),
