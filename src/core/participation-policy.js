@@ -73,6 +73,7 @@ export function evaluateParticipation({
   };
 }
 
+/** Return the evaluator's prototype thresholds and procedural safeguards. */
 export function getParticipationPolicyLimits() {
   return {
     minimumReviewConfidence: MIN_REVIEW_CONFIDENCE,
