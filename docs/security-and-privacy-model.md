@@ -201,3 +201,9 @@ No production wallet signing, custody, lending, swaps or escrow is part of this 
 The Work Passport prototype is private to the customer and contracted provider. It must not be published by default. It excludes raw principal IDs, delivery summary text, raw evidence URLs, proposal text, dispute notes, prompts, memory and credentials; it includes accepted contract description/criteria and opaque fingerprints of delivery/evidence references. Treat the export as confidential because contract scope can itself be sensitive.
 
 The current SHA-256 digest detects modification of a retained export. It does not authenticate the issuer, prove that the local event journal was not rewritten, prove agent execution, or validate evidence/deliverable correctness. Do not market it as a verifiable credential until signatures, key custody/rotation, independent transparency anchoring, revocation and an external verification process have been implemented and reviewed.
+
+## 14. Task capability manifest evaluator prototype
+
+The local policy module defines a server-created, task-scoped manifest with exact operation, tool, resource and hostname allowlists; an expiry; integer-minor-unit budget; and one-level delegation bounds. The evaluator returns `allow`, `deny` or `approval_required`; it does not execute the action. Spend and delegation always require human approval.
+
+This is not yet a runtime firewall. Manifests are unsigned policy objects and must be loaded from trusted server-side storage; a caller-supplied manifest is never authoritative. Budget usage and delegation depth must come from trusted ledger/orchestration state. Exact hostname matching does not replace DNS/redirect validation or network egress controls. Do not claim task-level execution enforcement until the evaluator is integrated immediately before tool invocation, revocation is propagated, and adversarial runtime tests pass.
