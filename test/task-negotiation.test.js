@@ -28,7 +28,7 @@ async function fixture(t) {
     capability: 'research', acceptanceCriteria: ['Sources cited'],
     priceMinor: 4000, currency: 'USD', capacity: 3
   });
-  return { negotiation, owner, customer, listing, clock, setNow: value => { now = new Date(value); } };
+  return { negotiation, owner, customer, listing, directoryService, clock, setNow: value => { now = new Date(value); } };
 }
 
 const taskInput = expiresAt => ({
@@ -97,6 +97,49 @@ test('rejects expired and incompatible offers and supports task cancellation', a
   assert.equal((await f.negotiation.getTask(task2.id)).status, 'cancelled');
 });
 
+
+
+test('serializes competing offer acceptances so only one contract can form', async t => {
+  const f = await fixture(t);
+  const task = await f.negotiation.createTask(f.customer, taskInput('2026-12-10T10:00:00.000Z'));
+  const firstOffer = await f.negotiation.submitOffer(f.owner,
+    offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
+
+  const secondOwner = { type: 'principal', id: 'provider-2' };
+  const secondAgent = await f.directoryService.registerAgent(secondOwner, {
+    name: 'Independent research agent',
+    description: 'Second provider for concurrency testing',
+    capabilities: ['research']
+  });
+  await f.directoryService.activateAgent(secondOwner, secondAgent.id, 'verified');
+  const secondListing = await f.directoryService.publishListing(secondOwner, {
+    agentId: secondAgent.id,
+    title: 'Independent research report',
+    description: 'Second provider listing',
+    capability: 'research',
+    acceptanceCriteria: ['Sources cited'],
+    priceMinor: 3800,
+    currency: 'USD',
+    capacity: 2
+  });
+  const secondOffer = await f.negotiation.submitOffer(secondOwner,
+    offerInput(task.id, secondListing.id, '2026-12-05T10:00:00.000Z', 3800));
+
+  const results = await Promise.allSettled([
+    f.negotiation.acceptOffer(f.customer, firstOffer.id, 'accept-first-0001'),
+    f.negotiation.acceptOffer(f.customer, secondOffer.id, 'accept-second-0001')
+  ]);
+  const successful = results.filter(result => result.status === 'fulfilled');
+  assert.equal(successful.length, 1);
+  assert.equal(results.filter(result => result.status === 'rejected').length, 1);
+
+  const contract = successful[0].value;
+  const privateTask = await f.negotiation.getTaskForPrincipal(f.customer, task.id);
+  assert.equal(privateTask.contract.id, contract.id);
+  assert.equal(privateTask.offers.filter(offer => offer.status === 'accepted').length, 1);
+  assert.equal(privateTask.offers.filter(offer => offer.status === 'rejected').length, 1);
+  const formed = (await f.negotiation.#store?.read?.({ streamId: 'economy:global' })) ?? null;
+});
 
 test('task creation, offer submission and offer acceptance replay idempotently', async t => {
   const f = await fixture(t);
