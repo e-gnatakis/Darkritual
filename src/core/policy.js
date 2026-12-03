@@ -85,6 +85,7 @@ export function validatePublicHttpsUrl(input) {
   return { ok: true, normalized: url.toString() };
 }
 
+/** Validate bounded user-facing text and reject control characters. */
 export function validateText(value, maxLength = 500) {
   if (typeof value !== 'string' || value.trim().length === 0 || value.length > maxLength) return false;
   // Reject control characters except ordinary whitespace.
