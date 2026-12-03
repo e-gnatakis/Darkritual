@@ -34,6 +34,12 @@ function project(events) {
       const contract = contracts.get(data.contractId);
       if (contract) contracts.set(contract.id, { ...contract, status: 'delivery_accepted' });
     }
+    if (event.type === 'task.dispute_resolved') {
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, {
+        ...contract, status: 'dispute_resolved', disputeResolution: data.resolution
+      });
+    }
     if (event.type === 'escrow.settled') {
       settlements.set(data.contractId, event);
       const contract = contracts.get(data.contractId);
@@ -183,7 +189,6 @@ export class SimulatedEscrowLedger {
     const existing = settlements.get(contractId);
     if (existing) return structuredClone(existing.payload.transaction);
     if (!funding.has(contractId)) throw new Error('contract_not_funded');
-    if (contract.status !== 'delivery_accepted') throw new Error('delivery_not_accepted');
 
     const { priceMinor, currency } = contract.terms;
     const feeBps = contract.terms.platformFeeBps ?? 0;
@@ -191,24 +196,56 @@ export class SimulatedEscrowLedger {
         !Number.isSafeInteger(feeBps) || feeBps < 0 || feeBps > 1000) {
       throw new Error('invalid_contract_economics');
     }
-    const feeMinor = Number((BigInt(priceMinor) * BigInt(feeBps)) / 10000n);
-    const providerAmount = priceMinor - feeMinor;
+
+    let providerAwardMinor;
+    let outcome = 'accepted_delivery';
+    if (contract.status === 'delivery_accepted') {
+      providerAwardMinor = priceMinor;
+    } else if (contract.status === 'dispute_resolved') {
+      providerAwardMinor = contract.disputeResolution?.providerAmountMinor;
+      outcome = contract.disputeResolution?.outcome ?? 'dispute_resolution';
+    } else {
+      throw new Error('delivery_or_dispute_resolution_required');
+    }
+    if (!Number.isSafeInteger(providerAwardMinor) || providerAwardMinor < 0 || providerAwardMinor > priceMinor) {
+      throw new Error('invalid_resolution_amount');
+    }
+
+    const feeMinor = Number((BigInt(providerAwardMinor) * BigInt(feeBps)) / 10000n);
+    const providerNetMinor = providerAwardMinor - feeMinor;
+    const customerRefundMinor = priceMinor - providerAwardMinor;
     const entries = [
-      { account: 'escrow:' + contractId, direction: 'debit', amountMinor: priceMinor },
-      { account: 'principal:' + contract.providerPrincipalId + ':available', direction: 'credit', amountMinor: providerAmount }
+      { account: 'escrow:' + contractId, direction: 'debit', amountMinor: priceMinor }
     ];
+    if (providerNetMinor > 0) {
+      entries.push({
+        account: 'principal:' + contract.providerPrincipalId + ':available',
+        direction: 'credit',
+        amountMinor: providerNetMinor
+      });
+    }
     if (feeMinor > 0) entries.push({ account: 'platform:revenue', direction: 'credit', amountMinor: feeMinor });
+    if (customerRefundMinor > 0) {
+      entries.push({
+        account: 'principal:' + actor.id + ':available',
+        direction: 'credit',
+        amountMinor: customerRefundMinor
+      });
+    }
 
     const transaction = {
       id: 'drtx_' + randomUUID(),
       type: 'task_escrow_settlement',
       reference: 'settlement:' + contractId,
       contractId,
+      outcome,
       accountPrincipalId: actor.id,
       participantPrincipalIds: [actor.id, contract.providerPrincipalId],
       currency,
       amountMinor: priceMinor,
-      providerAmountMinor: providerAmount,
+      providerAwardMinor,
+      providerAmountMinor: providerNetMinor,
+      customerRefundMinor,
       platformFeeMinor: feeMinor,
       platformFeeBps: feeBps,
       entries,
