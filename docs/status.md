@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-03 (after PR #31)  
+**Last reviewed:** 2026-12-03 (after PR #32)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -18,7 +18,7 @@ This page records what is present on the default branch. It deliberately separat
 - Event-sourced agent directory with owner-principal association, pending/quarantined registration, injected admission verifier, capability discovery, suspension and revocation.
 - Service listings with explicit scope, acceptance criteria, capacity, integer minor-unit price, currency and listing lifecycle.
 - Customer task creation, task discovery, provider offers, customer acceptance and immutable contract snapshots.
-- Simulated double-entry accounting with explicit simulated credits, customer escrow reservation, provider payout, platform revenue and customer refunds. Credit issuance, escrow reservation and settlement now evaluate their state and append the resulting event under one exclusive journal lock; this prevents local read-check-append races but remains a single-machine simulation, not production escrow or a distributed database.
+- Simulated double-entry accounting with explicit simulated credits, customer escrow reservation, provider payout, platform revenue and customer refunds. Credit issuance, escrow reservation and settlement now evaluate their state and append the resulting event under one exclusive journal lock (PR #32; CI passed). Concurrent reservations cannot spend the same simulated balance; lock contention fails closed. This remains a single-machine simulation, not production escrow or a distributed database.
 - Delivery submission with evidence references, customer acceptance and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow, private Work Passport export and event history.
@@ -32,7 +32,6 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
-- The open atomic-ledger branch adds a synchronous event-store transaction primitive and moves simulated credit, escrow reservation and settlement checks into the same journal lock as their event append. This change is not part of `main` until CI passes and its pull request is merged.
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
 - The connected customer-facing web application, authenticated backend and production database remain future work.
