@@ -17,7 +17,7 @@ test('serves static preview assets with restrictive browser security headers', a
   assert.equal(response.status, 200);
   assert.match(response.headers.get('content-type'), /text\/html/);
   assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
-  assert.match(response.headers.get('content-security-policy'), /connect-src 'none'/);
+  assert.match(response.headers.get('content-security-policy'), /connect-src 'self'/);
   assert.match(response.headers.get('content-security-policy'), /frame-ancestors 'none'/);
   assert.match(await response.text(), /preview/);
 });
@@ -38,4 +38,108 @@ test('rejects traversal outside the static asset root and non-read methods', asy
   const post = await fetch(base + '/', { method: 'POST' });
   assert.equal(post.status, 405);
   assert.equal(post.headers.get('allow'), 'GET, HEAD');
+});
+
+
+test('keeps the Ritual probe disabled by default and makes no upstream request', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-disabled-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const server = createWebServer({ rootDir: root });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const page = await fetch(base + '/');
+  assert.equal(page.status, 200);
+  const response = await fetch(base + '/api/ritual/status');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    enabled: false, state: 'disabled', readOnly: true
+  });
+});
+
+test('runs an injected read-only Ritual status check only when the endpoint is requested', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-enabled-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  let checks = 0;
+  const server = createWebServer({
+    rootDir: root,
+    ritualReadOnlyClient: {
+      async getNetworkStatus() {
+        checks++;
+        return {
+          network: 'Ritual Mainnet',
+          chainId: 784,
+          blockNumber: '12345',
+          rpcHost: 'rpc.ritualfoundation.org',
+          readOnly: true
+        };
+      }
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const page = await fetch(base + '/');
+  assert.equal(page.status, 200);
+  assert.equal(checks, 0);
+
+  const response = await fetch(base + '/api/ritual/status');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    enabled: true,
+    state: 'available',
+    network: 'Ritual Mainnet',
+    chainId: 784,
+    blockNumber: '12345',
+    rpcHost: 'rpc.ritualfoundation.org',
+    readOnly: true
+  });
+  assert.equal(checks, 1);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+});
+
+test('returns a sanitized unavailable state and does not expose RPC error messages', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-error-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const server = createWebServer({
+    rootDir: root,
+    ritualReadOnlyClient: {
+      async getNetworkStatus() {
+        const error = new Error('sensitive upstream response');
+        error.code = 'rpc_transport_error';
+        throw error;
+      }
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/ritual/status`);
+  assert.equal(response.status, 503);
+  const body = await response.json();
+  assert.deepEqual(body, {
+    enabled: true, state: 'unavailable', readOnly: true, errorCode: 'rpc_transport_error'
+  });
+  assert.equal(JSON.stringify(body).includes('sensitive'), false);
+});
+
+test('does not execute the Ritual status probe for HEAD requests', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-head-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  let checks = 0;
+  const server = createWebServer({
+    rootDir: root,
+    ritualReadOnlyClient: { async getNetworkStatus() { checks++; return {}; } }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/ritual/status`, { method: 'HEAD' });
+  assert.equal(response.status, 405);
+  assert.equal(response.headers.get('allow'), 'GET');
+  assert.equal(checks, 0);
 });

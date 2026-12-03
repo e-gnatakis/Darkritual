@@ -38,7 +38,7 @@ The client:
 - uses bounded request timeouts and rejects redirects;
 - has no signing, transaction submission, contract-write, wallet or compute-fee spending methods.
 
-The adapter is an opt-in library. Importing it does not make a network request. Tests use an injected mock fetch implementation; CI does not contact Ritual Mainnet. This is not a general-purpose SSRF-safe HTTP proxy, proof of RPC honesty, or independent verification of a contract's identity or security.
+The adapter is an opt-in library. Importing it does not make a network request. The local workbench status probe is also opt-in through `DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true`, and the browser contacts only the same-origin local API when the operator clicks the check button. Tests use injected mock implementations; CI does not contact Ritual Mainnet. This is not a general-purpose SSRF-safe HTTP proxy, proof of RPC honesty, or independent verification of a contract's identity or security.
 
 ## Runtime integration principles
 

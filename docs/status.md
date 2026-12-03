@@ -32,6 +32,8 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
+- The local workbench has an on-demand Ritual Mainnet status probe under review. It is disabled by default, uses a same-origin local API route, and performs no upstream request on page load. When explicitly enabled by the local operator, it checks only chain ID and block height; it does not launch agents or spend RITUAL.
+
 
 
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
