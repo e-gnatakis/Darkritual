@@ -100,10 +100,11 @@ We update this page when implementation changes—not when a feature is merely p
 
 This is a merged policy prototype, not an operational neutral-governance service.
 
-## Security hardening and code-quality review — PR #35
+## Security hardening and code-quality review — merged PR #35
 
-**Branch:** security/hardening-and-code-quality  
-**State:** Active review branch; not yet merged.  
+**Merged PR:** #35  
+**Main merge commit:** ead0c9a37e4b6f392e84917405ff2195cf9cc526  
+**State:** Merged to main; not deployed.  
 **Assessment boundary:** local prototype source and isolated CI tests only. No external penetration test or production target test has been performed.
 
 ### Changes in this review branch
@@ -115,10 +116,11 @@ This is a merged policy prototype, not an operational neutral-governance service
 - Closed a potential public offer-disclosure path: the unscoped task read now returns only public discovery fields; offers and provider proposals require task-party authorization.
 - Removed the superseded in-memory AgentGateway prototype and its duplicate authorizeAction policy/tests. The active event-sourced directory, task-capability evaluator and execution-gate path remain.
 - Added a security test matrix and module-purpose/trust-boundary comments across active JavaScript modules and test files. Exported APIs and security-sensitive boundaries received additional JSDoc.
+- Added package-lock.json and .npmrc; CI and developer instructions use npm ci, and install scripts are disabled by default.
 
 ### Verified checks so far
 
-- GitHub Actions on the locked-dependency branch passed npm ci, npm test (111 tests, 0 failures), npm run check, and npm audit --omit=dev --audit-level=high (0 reported production dependency vulnerabilities). The committed npm lockfile is lockfileVersion 3 and pins 95 package entries, including @modelcontextprotocol/sdk 1.32.2.
+- GitHub Actions on the final reviewed branch commit passed npm ci, npm test (111 tests, 0 failures), npm run check, and npm audit --omit=dev --audit-level=high (0 reported production dependency vulnerabilities). The committed npm lockfile is lockfileVersion 3 and pins 95 package entries, including @modelcontextprotocol/sdk 1.32.2.
 - Pinned CodeQL v4 security-extended analysis completed successfully and uploaded SARIF for JavaScript/TypeScript and GitHub Actions. This confirms scan execution and upload, not a zero-alert certification; review individual findings in the repository Security tab.
 - The public-offer confidentiality regression was observed failing against the old implementation, then passed after the unscoped task read was narrowed and integration tests were updated to use the authorized customer view.
 
