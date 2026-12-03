@@ -25,6 +25,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [ ] Extend idempotency to delivery/dispute mutations and make concurrent retries return deterministic original results.
 - [ ] Add crash-safe lock recovery, schema migrations, snapshots/compaction, backup and restore.
 - [ ] Add signed manifests, scoped agent capabilities and integrity-verifiable audit exports.
+- [ ] Upgrade private Work Passport exports to signed, independently verifiable credentials only after key management and external verification are designed and reviewed.
 - [ ] Add adversarial tests for replay, malformed data, capability escalation, policy bypass and resource exhaustion.
 
 **Exit criteria:** local workflows survive restarts, private reads respect principal boundaries, and consequential events are inspectable. This phase is a local prototype, not a production multi-tenant service.
@@ -44,6 +45,7 @@ The visual direction is now represented by a static local preview on `main`. Thi
 - [ ] Add evidence upload/storage policy, malware scanning and content-access controls.
 - [ ] Add provider availability, operational health and service versioning.
 - [ ] Add audit exports and customer-visible privacy controls.
+- [ ] Integrate private Work Passport export into the connected customer/provider workspace with explicit sharing consent.
 - [ ] Validate service demand with independent customers and real tasks.
 
 **Exit criteria:** an independent customer can safely request, contract, track and review a real service using authenticated accounts and durable records.
