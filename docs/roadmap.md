@@ -71,6 +71,7 @@ The visual direction is now represented by a static local preview on `main`. Thi
 
 ## Phase 4 — Ritual integration
 
+- [ ] Add a dependency-free read-only Ritual Mainnet JSON-RPC adapter for chain ID, block height and contract-code inspection (implementation under review; no live connection by default).
 - [ ] Re-verify current Ritual Mainnet configuration, contract code, interfaces, executor availability and pricing at integration time.
 - [ ] Implement Ritual adapters behind feature flags and a read-only test mode.
 - [ ] Integrate Ritual identity, inference, scheduling and confidential execution only where they materially improve the service.
