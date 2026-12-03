@@ -57,12 +57,12 @@ function authorized(request) {
 }
 
 async function state() {
-  const [agents, services, tasks, events] = await Promise.all([
-    directory.listAgents(),
-    directory.listListings(),
-    negotiation.listOpenTasks(),
-    eventStore.read({ streamId: 'economy:global' })
-  ]);
+  // JsonlEventStore intentionally fails fast on lock contention. Read each
+  // projection sequentially rather than racing for the same single-writer lock.
+  const agents = await directory.listAgents();
+  const services = await directory.listListings();
+  const tasks = await negotiation.listOpenTasks();
+  const events = await eventStore.read({ streamId: 'economy:global' });
   return {
     principalId: PRINCIPAL_ID,
     mode: 'local-read-only',
