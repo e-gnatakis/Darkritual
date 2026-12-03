@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Allowlisted read-only Ritual Mainnet JSON-RPC adapter. It checks chain metadata and contract code; it cannot sign, submit transactions or pay compute fees.
+ */
 const RITUAL_MAINNET_CHAIN_ID = 784;
 const DEFAULT_RPC_URL = 'https://rpc.ritualfoundation.org';
 const READ_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getCode']);
