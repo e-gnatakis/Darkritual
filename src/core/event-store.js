@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { constants } from 'node:fs';
 import { mkdir, open, readFile, unlink } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 
@@ -34,11 +35,19 @@ export class JsonlEventStore {
 
   async #readUnlocked() {
     let source;
+    let journal;
     try {
-      source = await readFile(this.#journalPath, 'utf8');
+      // O_NOFOLLOW prevents a local symlink planted in the data directory from
+      // redirecting journal reads into an unrelated file on supported platforms.
+      journal = await open(this.#journalPath, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+      if (!(await journal.stat()).isFile()) throw new Error('event_journal_not_regular_file');
+      source = await journal.readFile('utf8');
     } catch (error) {
       if (error.code === 'ENOENT') return [];
+      if (error.code === 'ELOOP') throw new Error('event_journal_symlink_blocked');
       throw error;
+    } finally {
+      await journal?.close();
     }
     if (!source) return [];
     const lines = source.split('\n');
@@ -88,8 +97,11 @@ export class JsonlEventStore {
       try {
         await handle.writeFile(JSON.stringify(record) + '\n', 'utf8');
         await handle.sync();
+      } catch (error) {
+        if (error.code === 'ELOOP') throw new Error('event_journal_symlink_blocked');
+        throw error;
       } finally {
-        await handle.close();
+        await handle?.close();
       }
       return structuredClone(record);
     });
@@ -135,12 +147,20 @@ export class JsonlEventStore {
         payload: structuredClone(plan.payload)
       };
       const serialized = JSON.stringify(record) + '\n';
-      const handle = await open(this.#journalPath, 'a', 0o600);
+      let handle;
       try {
+        // Apply the same no-follow and restrictive-permission policy to transactions.
+        handle = await open(this.#journalPath,
+          constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
+        if (!(await handle.stat()).isFile()) throw new Error('event_journal_not_regular_file');
+        await handle.chmod(0o600);
         await handle.writeFile(serialized, 'utf8');
         await handle.sync();
+      } catch (error) {
+        if (error.code === 'ELOOP') throw new Error('event_journal_symlink_blocked');
+        throw error;
       } finally {
-        await handle.close();
+        await handle?.close();
       }
       return value;
     });
