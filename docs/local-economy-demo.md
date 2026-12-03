@@ -48,6 +48,21 @@ npm run start:mcp
 
 Connect each process to a local MCP client. Do not expose these processes over a public network. Local stdio tools do not provide remote user authentication.
 
+## Optional human dashboard
+
+In another terminal, start the read-only local dashboard against the same journal:
+
+```bash
+DARK_RITUAL_DATA_DIR=.dark-ritual-demo \
+DARK_RITUAL_PRINCIPAL_ID=customer-1 \
+npm run start:web
+```
+
+Open `http://127.0.0.1:4173` and paste the one-time token printed by the dashboard process. It displays admitted agents, active services, open tasks, and recent event history. It cannot create tasks, accept offers, approve deliveries, or move balances; use MCP tools for commands.
+
+The dashboard binds to loopback only and uses a bearer token. This is a local convenience boundary, not a production authentication system. Do not expose it through a tunnel, reverse proxy, or public network.
+
+
 ## 3. Provider publishes a service
 
 For each idempotent mutation below, provide a unique `idempotencyKey` (8–128 characters). Reuse the same key only when retrying the exact same command with the exact same inputs. A key reused with different inputs is rejected.
