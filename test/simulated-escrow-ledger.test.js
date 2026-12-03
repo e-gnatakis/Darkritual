@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Accounting invariant tests for simulated credits, reservations, refunds, settlement and principal ownership.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
