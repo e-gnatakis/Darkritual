@@ -92,6 +92,7 @@ test('settles accepted delivery exactly once and applies the fee disclosed in th
   const f = await fixture(t, 5000, 500);
   assert.equal(f.contract.terms.platformFeeBps, 500);
   const delivery = new TaskDelivery({ eventStore: f.eventStore });
+  assert.equal((await delivery.getTask(f.contract.taskId)).status, 'funded');
   await delivery.submitDelivery(f.owner, f.contract.taskId, {
     summary: 'Completed report', evidenceRefs: ['sha256:delivery-proof']
   });
