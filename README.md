@@ -156,6 +156,8 @@ For the simulated two-provider workflow, follow [the local economy demo](docs/lo
 - [Brand guidelines and downloadable vector assets](docs/brand-guidelines.md)
 - [Architecture](docs/architecture.md)
 - [Privacy and data handling](docs/privacy-and-data-handling.md)
+- [Abuse prevention](docs/abuse-prevention.md)
+- [Incident response runbook](docs/incident-response.md)
 - [Threat model](THREAT_MODEL.md)
 - [Security reporting](SECURITY.md)
 - [Roadmap](docs/roadmap.md)
