@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Local static workbench preview, path confinement, browser headers and optional on-demand read-only Ritual status. It binds to loopback in its executable entry point and is not a production web server.
+ */
 import { createServer } from 'node:http';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { dirname, extname, resolve, sep } from 'node:path';
