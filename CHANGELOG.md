@@ -4,7 +4,7 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
-- Hardened task execution gate identifier handling: reject non-string task and agent identifiers before regular-expression validation to prevent implicit attacker-controlled coercion; fail closed if persisted policy evaluation throws or returns an unknown decision. Pending CI/review; still an in-process prototype, not a sandbox or production runtime.
+- Hardened task execution gate identifier handling: reject non-string task and agent identifiers before regular-expression validation to prevent implicit attacker-controlled coercion; fail closed if persisted policy evaluation throws or returns an unknown decision (PR #31; CI passed). Still an in-process prototype, not a sandbox or production runtime.
 
 - Added an opt-in, on-demand local workbench Ritual status probe. It is disabled by default, makes no request on page load, uses a same-origin API endpoint, and exposes only chain ID/block-height diagnostics; no signing or transaction methods.
 
@@ -16,7 +16,7 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 - Added a task-scoped capability manifest evaluator prototype with exact tool/resource/domain allowlists, expiry, budget bounds and one-level delegation decisions. It is not yet wired into an agent runtime; spend and delegation require human approval.
 
-- Added principal-scoped idempotency to delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution; exact retries return the original result and conflicting key reuse is rejected.
+- Added principal-scoped idempotency to delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution; exact retries return the original result and conflicting idempotency key reuse is rejected.
 
 - Added private Work Passport v1 exports through an authorized MCP tool, including evidence-reference fingerprints and SHA-256 export verification. This is not a signature or proof of execution/correctness.
 
