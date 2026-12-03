@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">DARK RITUAL monogram</title>
+  <desc id="desc">Geometric DR monogram in an open architectural frame.</desc>
+  <defs><linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#C9A6DA"/><stop offset=".58" stop-color="#9B78B7"/><stop offset="1" stop-color="#C29A77"/></linearGradient></defs>
+  <path d="M25 14H78C101 14 114 29 114 51V77C114 99 100 114 78 114H25" fill="none" stroke="#51445C" stroke-width="3" stroke-linecap="round"/>
+  <path d="M25 14V114" fill="none" stroke="url(#metal)" stroke-width="6" stroke-linecap="round"/>
+  <path d="M42 34H65C81 34 91 44 91 60S81 86 65 86H42Z" fill="none" stroke="url(#metal)" stroke-width="5" stroke-linejoin="round"/>
+  <path d="M67 86L91 111" fill="none" stroke="#C29A77" stroke-width="5" stroke-linecap="round"/>
+  <path d="M25 114H78" fill="none" stroke="#51445C" stroke-width="3" stroke-linecap="round"/>
+</svg>
