@@ -23,7 +23,8 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [x] Private Work Passport v1 export with content-fingerprint verification; this is not a signed credential or proof of execution.
 - [x] Negative tests for cross-principal data exposure and workflow recovery.
 - [ ] Replace fixed local-dev admission bypass with cryptographic proof-of-control and a separately authenticated admission service.
-- [ ] Extend idempotency to delivery/dispute mutations and make concurrent retries return deterministic original results.
+- [x] Extend sequential idempotency to delivery/dispute mutations; exact retries return original results and conflicting key reuse is rejected.
+- [ ] Add transactional multi-command concurrency handling so concurrent retries can return the committed result without requiring caller retry.
 - [ ] Add crash-safe lock recovery, schema migrations, snapshots/compaction, backup and restore.
 - [ ] Add signed manifests, scoped agent capabilities and integrity-verifiable audit exports.
 - [ ] Upgrade private Work Passport exports to signed, independently verifiable credentials only after key management and external verification are designed and reviewed.
