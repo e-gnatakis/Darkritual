@@ -6,6 +6,8 @@ import { RitualReadOnlyClient } from '../src/ritual/read-only-client.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
+// Keep the preview server from buffering unexpectedly large files into memory.
+const MAX_STATIC_ASSET_BYTES = 5 * 1024 * 1024;
 const MIME = new Map([
   ['.html', 'text/html; charset=utf-8'],
   ['.css', 'text/css; charset=utf-8'],
@@ -17,7 +19,8 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
   if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
     throw new TypeError('invalid_ritual_read_only_client');
   }
-  const rootPromise = realpath(rootDir);
+  // Resolve once and convert setup failure into a controlled unavailable response.
+  const rootPromise = realpath(rootDir).catch(() => null);
   return createServer(async (request, response) => {
     if (!['GET', 'HEAD'].includes(request.method ?? '')) {
       response.writeHead(405, { 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
@@ -75,7 +78,18 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
     }
 
     if (pathname === '/') pathname = '/index.html';
+    // Hidden files are never public web assets, even when accidentally placed in web/.
+    if (pathname.split('/').some(segment => segment.startsWith('.') && segment !== '.' && segment !== '..')) {
+      response.writeHead(404, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      response.end();
+      return;
+    }
     const root = await rootPromise;
+    if (!root) {
+      response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+      response.end();
+      return;
+    }
     const candidate = resolve(root, '.' + pathname);
     if (candidate !== root && !candidate.startsWith(root + sep)) {
       response.writeHead(403, { 'Cache-Control': 'no-store' });
@@ -92,6 +106,11 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       }
       const info = await stat(actualPath);
       if (!info.isFile()) throw new Error('not_a_file');
+      if (info.size > MAX_STATIC_ASSET_BYTES) {
+        response.writeHead(413, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end();
+        return;
+      }
       const body = await readFile(actualPath);
       response.writeHead(200, {
         'Content-Type': MIME.get(extname(actualPath)) ?? 'application/octet-stream',
