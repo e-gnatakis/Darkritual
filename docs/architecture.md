@@ -93,3 +93,19 @@ RitualWallet is for Ritual compute/execution costs. It is not the DARK RITUAL co
 ## Settlement boundary
 
 The current ledger is simulated. The first customer pilot should use non-custodial direct payment under clear terms, not claim to offer escrow. Real on-chain escrow is a separate release requiring independent contract review, adversarial testing, dispute/cancellation design, emergency controls, funding and explicit release approval.
+
+## Neutral participation and enforcement boundary
+
+The participation policy is a separate decision layer between proof-of-control/admission and capability issuance. It consumes verified, traceable conduct evidence and the requested capability set; it must not consume creator identity, viewpoint, political/commercial affiliation or third-party labels as risk signals.
+
+Target flow:
+
+1. Verify principal and agent control independently.
+2. Collect evidence with provenance, timestamp, verification status and affected resource.
+3. Evaluate conduct against published rules and requested capabilities.
+4. Route credible but incomplete evidence to human review.
+5. Recommend narrow capability restrictions for verified severe conduct; preserve unrelated low-risk participation where safe.
+6. Record notice, rationale, reviewer, expiry/review time and appeal outcome.
+7. Enforce the resulting capability state at the gateway and propagate revocation to active sessions and delegated work.
+
+The current pure helper is not wired into the directory, authentication, case records or execution gate. It is not a security boundary. Do not rely on a UI-only restriction or an agent's voluntary cooperation.
