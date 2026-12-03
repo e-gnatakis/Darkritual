@@ -42,7 +42,7 @@ async function fixture(t, customerFunds = 5000, platformFeeBps = 0) {
   const contract = await negotiation.acceptOffer(customer, offer.id);
   const ledger = new SimulatedEscrowLedger({ eventStore, allowSimulatedCredits: true });
   if (customerFunds > 0) await ledger.creditSimulatedBalance(customer, 'USD', customerFunds, 'test-funding-001');
-  return { eventStore, customer, owner, contract, ledger, negotiation };
+  return { eventStore, customer, owner, listing, contract, ledger, negotiation };
 }
 
 test('simulated credits are disabled by default and use balanced journal entries', async t => {
@@ -74,6 +74,53 @@ test('rejects unauthorized and underfunded contract reservations', async t => {
   await assert.rejects(poor.ledger.fundContract(poor.customer, poor.contract.id), /insufficient_available_balance/);
   assert.equal(await poor.ledger.getAvailableBalance(poor.customer, 'USD'), 1000);
   assert.equal(await poor.ledger.getEscrowBalance(poor.contract.id, 'USD'), 0);
+});
+
+
+test('concurrent contract reservations cannot spend the same available balance twice', async t => {
+  const f = await fixture(t, 5000);
+  const secondTask = await f.negotiation.createTask(f.customer, {
+    title: 'Second research task',
+    description: 'Another evidence-based research request',
+    capability: 'research',
+    acceptanceCriteria: ['Independent source register'],
+    budgetMinor: 5000,
+    currency: 'USD',
+    expiresAt: new Date(Date.now() + 86400000).toISOString()
+  });
+  const secondOffer = await f.negotiation.submitOffer(f.owner, {
+    taskId: secondTask.id,
+    listingId: f.listing.id,
+    priceMinor: 3500,
+    estimatedDurationHours: 8,
+    proposal: 'Complete the second research task',
+    deliverables: ['Report', 'Source register'],
+    expiresAt: new Date(Date.now() + 3600000).toISOString()
+  });
+  const secondContract = await f.negotiation.acceptOffer(f.customer, secondOffer.id);
+
+  const results = await Promise.allSettled([
+    f.ledger.fundContract(f.customer, f.contract.id),
+    f.ledger.fundContract(f.customer, secondContract.id)
+  ]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter(result => result.status === 'rejected').length, 1);
+
+  const firstEscrow = await f.ledger.getEscrowBalance(f.contract.id, 'USD');
+  const secondEscrow = await f.ledger.getEscrowBalance(secondContract.id, 'USD');
+  assert.equal(firstEscrow + secondEscrow, 3500);
+  assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 1500);
+
+  const unfundedContractId = firstEscrow === 0 ? f.contract.id : secondContract.id;
+  await assert.rejects(
+    f.ledger.fundContract(f.customer, unfundedContractId),
+    /insufficient_available_balance/
+  );
+  assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 1500);
+  assert.equal(
+    (await f.eventStore.read({ streamId: 'economy:global' })).filter(event => event.type === 'escrow.funded').length,
+    1
+  );
 });
 
 test('simulated credit reference is idempotent and rejects conflicting reuse', async t => {
