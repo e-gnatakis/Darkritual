@@ -269,9 +269,10 @@ export class TaskDelivery {
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
-    const isParty = contract && [contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id);
+    const isCustomer = task.customerPrincipalId === actor.id;
+    const isContractedProvider = contract?.providerPrincipalId === actor.id;
     const isResolver = this.#disputeResolverPrincipalId === actor.id && Boolean(task.disputeId);
-    if (!isParty && !isResolver) throw new Error('task_access_denied');
+    if (!isCustomer && !isContractedProvider && !isResolver) throw new Error('task_access_denied');
     return {
       ...structuredClone(task),
       contract: contract ? structuredClone(contract) : null,
