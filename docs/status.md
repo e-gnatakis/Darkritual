@@ -86,3 +86,17 @@ This page records what is present on the default branch. It deliberately separat
 - **Ritual-integrated:** requires verified chain configuration, deployed contract/agent identifiers and independently inspectable runtime or transaction evidence.
 
 We update this page when implementation changes—not when a feature is merely planned.
+
+## Evidence-first neutrality — new branch work
+
+**Branch:** feat/evidence-first-neutrality  
+**Status:** Implemented as an isolated policy helper and tests on this branch; not merged into main and not integrated with live admission/runtime.
+
+- Added docs/neutrality-and-participation-governance.md describing equal treatment, evidence standards, proportionate enforcement, appeals, privacy, independent-agent onboarding and safety boundaries.
+- Added docs/participation-policy.md documenting the policy helper API and limits.
+- Added src/core/participation-policy.js. It ignores creator, affiliation, viewpoint and public labels; requires verified evidence with a traceable reference and timestamp; routes credible evidence to review; and maps high-confidence severe conduct evidence to capability-scoped restriction recommendations.
+- Added test/participation-policy.test.js covering neutral admission, unverified allegations, capability-scoped restrictions, review, baseline verification and malformed inputs.
+- Restrictions are flagged for human review and appeal. The helper does not permanently ban participants.
+- The helper is not connected to AgentEconomyDirectory, authenticated identity, case management, runtime permissions, Ritual execution or independent evidence verification. Its thresholds are not calibrated and must not be used as production authorization.
+
+This is a policy prototype, not an operational neutral-governance service.
