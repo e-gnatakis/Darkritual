@@ -18,6 +18,8 @@ This page distinguishes implemented local behavior from production readiness. A 
 - Delivery submission with evidence references, customer acceptance, and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow and event history.
+- Principal-scoped request fingerprinting and idempotent retries for agent registration, service publication, task creation, offer submission, and offer acceptance.
+- An end-to-end two-provider competition test that verifies contract formation, simulated escrow, delivery acceptance, fee distribution, settlement, and process-restart recovery.
 - GitHub Actions runs install, full tests, and syntax checks.
 
 ## Explicitly not implemented
@@ -36,6 +38,7 @@ This page distinguishes implemented local behavior from production readiness. A 
 
 - The stdio server is single-principal per process. `DARK_RITUAL_PRINCIPAL_ID` is a local identity label, not authentication.
 - Multiple local processes can share a data directory for a controlled demo; this does not provide safe multi-tenant access.
+- Idempotency is implemented for core registration/marketplace commands. Delivery/dispute commands are not yet idempotent; concurrent conflicting writes fail closed on event-version conflicts.
 - `DARK_RITUAL_LOCAL_DEV_MODE=true` enables a fixed local-only admission proof. Never use it on a public service.
 - Simulated balance creation is disabled unless both `DARK_RITUAL_LOCAL_DEV_MODE=true` and `DARK_RITUAL_ENABLE_SIMULATED_CREDITS=true` are set.
 - Simulated balances are internal test values, not token balances or claims on real assets.
