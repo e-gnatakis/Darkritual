@@ -46,6 +46,10 @@ const offerInput = (taskId, listingId, expiresAt, priceMinor = 3500) => ({
 test('creates a task, receives an offer and forms an immutable contract', async t => {
   const f = await fixture(t);
   const task = await f.negotiation.createTask(f.customer, taskInput('2026-12-10T10:00:00.000Z'));
+  const publicTask = (await f.negotiation.listOpenTasks()).find(item => item.id === task.id);
+  assert.equal(publicTask.description, task.title);
+  assert.deepEqual(publicTask.acceptanceCriteria, []);
+  assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
   const offer = await f.negotiation.submitOffer(f.owner,
     offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
   assert.equal((await f.negotiation.getTask(task.id)).status, 'negotiating');
@@ -53,7 +57,7 @@ test('creates a task, receives an offer and forms an immutable contract', async 
   assert.equal(contract.status, 'accepted_pending_funding');
   assert.equal(contract.terms.priceMinor, 3500);
   assert.equal((await f.negotiation.getTask(task.id)).status, 'contracted');
-  assert.equal((await f.negotiation.getTask(task.id)).contract.terms.currency, 'USD');
+  assert.equal((await f.negotiation.getTaskForPrincipal(f.customer, task.id)).contract.terms.currency, 'USD');
   await assert.rejects(f.negotiation.acceptOffer(f.customer, offer.id), /task_already_contracted/);
 });
 
