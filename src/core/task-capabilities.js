@@ -16,7 +16,8 @@ const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)
 function uniqueStrings(value, pattern, field, max = 64) {
   if (!Array.isArray(value) || value.length > max) throw new Error('invalid_capability_manifest:' + field);
   const normalized = value.map(item => {
-    if (typeof item !== 'string' || !pattern.test(item)) {
+    const matches = typeof pattern === 'function' ? pattern(item) : pattern.test(item);
+    if (typeof item !== 'string' || !matches) {
       throw new Error('invalid_capability_manifest:' + field);
     }
     return item;
