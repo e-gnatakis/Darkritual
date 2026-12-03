@@ -95,10 +95,17 @@ test('concurrent valid proof replays consume a challenge exactly once', async t 
     publicKeyPem
   });
   const proof = signedProof(challenge, privateKey);
-  const outcomes = await Promise.all([
+  const outcomes = await Promise.allSettled([
     admission.verifyAndConsume(agent, proof),
     admission.verifyAndConsume(agent, proof)
   ]);
-  assert.equal(outcomes.filter(Boolean).length, 1);
+  // The local journal rejects lock contention rather than waiting. A competing
+  // request may therefore fail closed with event_store_locked; it must never
+  // produce a second successful consumption.
+  assert.equal(outcomes.filter(result =>
+    result.status === 'fulfilled' && result.value === true).length, 1);
+  for (const result of outcomes.filter(item => item.status === 'rejected')) {
+    assert.equal(result.reason.message, 'event_store_locked');
+  }
   assert.equal(await admission.verifyAndConsume(agent, proof), false);
 });
