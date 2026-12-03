@@ -156,3 +156,40 @@ test('does not expose signing, write or transaction-submission methods', () => {
   assert.equal(typeof client.signMessage, 'undefined');
   assert.equal(typeof client.deposit, 'undefined');
 });
+
+test('rejects oversized upstream RPC payloads before JSON parsing', async () => {
+  const client = new RitualReadOnlyClient({
+    fetchImpl: async (_url, options) => {
+      const request = JSON.parse(options.body);
+      const body = JSON.stringify({
+        jsonrpc: '2.0',
+        id: request.id,
+        result: 'x'.repeat(1_048_600)
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { 'content-type': 'application/json' }
+      });
+    }
+  });
+
+  await assert.rejects(client.getChainId(), error =>
+    error instanceof RitualRpcError && error.code === 'rpc_response_too_large'
+  );
+});
+
+test('rejects RPC responses with an oversized declared content length', async () => {
+  const client = new RitualReadOnlyClient({
+    fetchImpl: async () => ({
+      ok: true,
+      headers: { get: name => name.toLowerCase() === 'content-length' ? '2000000' : null },
+      body: null,
+      json: async () => ({ jsonrpc: '2.0', id: 1, result: '0x310' })
+    })
+  });
+
+  await assert.rejects(client.getChainId(), error =>
+    error instanceof RitualRpcError && error.code === 'rpc_response_too_large'
+  );
+});
+
