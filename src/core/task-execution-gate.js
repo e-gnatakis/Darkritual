@@ -2,7 +2,7 @@ import { evaluateTaskCapability } from './task-capabilities.js';
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
 const TOOL_PATTERN = /^[a-z][a-z0-9_.-]{1,79}$/;
-const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/;
 const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
 
 const ACTION_FIELDS = Object.freeze({
@@ -47,7 +47,7 @@ function normalizeAction(action) {
     const expected = ACTION_FIELDS[basic.operation];
     const keys = Object.keys(basic);
     if (keys.length !== expected.size || keys.some(key => !expected.has(key)) ||
-        !IDENTIFIER_PATTERN.test(basic.taskId ?? '')) return null;
+        typeof basic.taskId !== 'string' || !IDENTIFIER_PATTERN.test(basic.taskId)) return null;
 
     switch (basic.operation) {
       case 'read_resource':
@@ -111,8 +111,8 @@ export class TaskExecutionGate {
       input = null;
     }
     if (!input || Object.keys(input).length !== 3 ||
-        !IDENTIFIER_PATTERN.test(input.taskId ?? '') ||
-        !IDENTIFIER_PATTERN.test(input.agentId ?? '')) {
+        typeof input.taskId !== 'string' || !IDENTIFIER_PATTERN.test(input.taskId) ||
+        typeof input.agentId !== 'string' || !IDENTIFIER_PATTERN.test(input.agentId)) {
       return { status: 'denied', reason: 'invalid_or_mismatched_request' };
     }
 
@@ -151,11 +151,20 @@ export class TaskExecutionGate {
       return { status: 'denied', reason: 'trusted_context_unavailable' };
     }
 
-    const decision = evaluateTaskCapability(manifest, action, {
-      now,
-      spentMinor: usage.spentMinor,
-      delegationDepth: usage.delegationDepth
-    });
+    let decision;
+    try {
+      decision = evaluateTaskCapability(manifest, action, {
+        now,
+        spentMinor: usage.spentMinor,
+        delegationDepth: usage.delegationDepth
+      });
+    } catch {
+      // Malformed persisted policy data must never bypass the execution gate.
+      return { status: 'denied', reason: 'capability_evaluation_failed' };
+    }
+    if (!decision || !['allow', 'deny', 'approval_required'].includes(decision.decision)) {
+      return { status: 'denied', reason: 'capability_evaluation_failed' };
+    }
     if (decision.decision !== 'allow') {
       return {
         status: decision.decision === 'approval_required' ? 'pending_approval' : 'denied',
