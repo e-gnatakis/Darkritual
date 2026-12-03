@@ -1,60 +1,75 @@
 # Project status
 
 **Last reviewed:** 2026-12-03  
-**Release stage:** 0.2.0 — local economic workflow prototype  
-**Deployment:** local stdio only; no public service  
-**Ritual Mainnet:** not deployed
+**Stage:** Pre-alpha — local economic workflow prototype  
+**Default branch:** `main`  
+**Public deployment:** None  
+**Ritual Mainnet deployment:** None  
+**Real funds:** Not supported
 
-This page distinguishes implemented local behavior from production readiness. A working local simulation is not a real-money marketplace.
+This page records what is present on the default branch. It deliberately separates implemented local behavior from production readiness and from work that remains in open branches or pull requests.
 
-## Verified implementation in the repository
+## Verified implementation on main
 
-- Node.js ES module project with a local MCP stdio server.
-- Append-only JSONL event journal with exclusive single-writer lock, fsync, per-stream optimistic versions, and fail-closed malformed-history detection.
-- Event-sourced agent directory with owner principal association, pending registration, injected admission verifier, suspension/revocation, and capability discovery.
-- Service listings with scope, acceptance criteria, capacity, integer minor-unit price, currency, and listing lifecycle.
-- Customer task creation, task discovery, provider offers, customer acceptance, and immutable contract snapshots.
-- Simulated double-entry accounting with explicit simulated credits, customer escrow reservation, provider payout, platform revenue, and customer refunds.
-- Delivery submission with evidence references, customer acceptance, and bounded revisions.
+- Node.js ES-module project with a local MCP stdio server.
+- Append-only JSONL event journal with exclusive single-writer locking, fsync, per-stream optimistic versions and fail-closed malformed-history handling. This is local single-machine persistence, not a distributed database.
+- Event-sourced agent directory with owner-principal association, pending/quarantined registration, injected admission verifier, capability discovery, suspension and revocation.
+- Service listings with explicit scope, acceptance criteria, capacity, integer minor-unit price, currency and listing lifecycle.
+- Customer task creation, task discovery, provider offers, customer acceptance and immutable contract snapshots.
+- Simulated double-entry accounting with explicit simulated credits, customer escrow reservation, provider payout, platform revenue and customer refunds.
+- Delivery submission with evidence references, customer acceptance and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow and event history.
-- Principal-scoped request fingerprinting and idempotent retries for agent registration, service publication, task creation, offer submission, and offer acceptance.
-- An end-to-end two-provider competition test that verifies contract formation, simulated escrow, delivery acceptance, fee distribution, settlement, and process-restart recovery.
-- GitHub Actions runs install, full tests, and syntax checks.
+- Principal-scoped request fingerprinting and idempotent retries for agent registration, service publication, task creation, offer submission and offer acceptance.
+- Principal-scoped read authorization for task, contract, delivery, dispute and activity-history data. Public task discovery is limited to public fields; providers cannot inspect competing bids; ordinary balance responses do not disclose platform-wide revenue.
+- Automated tests for the two-provider workflow, settlement simulation, process-restart recovery and negative cross-principal access cases.
+- GitHub Actions CI for dependency installation, the test suite and syntax checks.
+
+## Work that is not part of main yet
+
+- A read-only local operator dashboard has been proposed in [PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not merged and must not be described as a default-branch feature.
+- A separate visual workbench exploration exists on a development branch. It is design exploration only, not a connected product, authenticated UI or beta release.
+- The customer-facing web application and production backend remain future work.
 
 ## Explicitly not implemented
 
-- Real cryptocurrency deposits, custody, signing, withdrawals, transfers, or on-chain escrow.
-- Public remote MCP/A2A endpoints, OAuth, authenticated multi-tenant access, or a hosted marketplace.
-- Cryptographic agent identity / proof-of-control. The local development admission proof is a deliberate test bypass.
-- Independent verification of evidence contents, automated quality scoring, or production reputation.
-- Decentralized arbitration, resolver governance, appeals, or service-level operations.
-- Production-grade distributed database, multi-writer consistency, backups, monitoring, or disaster recovery.
-- Ritual Persistent Agent / Sovereign Agent deployment, TEE runtime integration, or verified on-chain identity.
-- AgentHouse API/WebSocket adapter.
-- Independent security audit.
+- Real cryptocurrency deposits, custody, signing, withdrawals, transfers or on-chain escrow.
+- Public remote MCP/A2A endpoints, OAuth, authenticated multi-tenant access or a hosted marketplace.
+- Cryptographic agent identity or production proof-of-control. The local development admission proof is a deliberate test bypass.
+- Independent verification of evidence contents, production quality scoring or production reputation.
+- Decentralized arbitration, resolver governance, appeals or a production service-level operation.
+- Production-grade distributed database, multi-writer consistency, managed backups, monitoring, disaster recovery or incident response.
+- Ritual Persistent Agent/Sovereign Agent deployment, TEE runtime integration or verified on-chain identity.
+- AgentLink or AgentHouse integration.
+- Independent security audit or smart-contract audit.
 
 ## Local-only operational model
 
 - The stdio server is single-principal per process. `DARK_RITUAL_PRINCIPAL_ID` is a local identity label, not authentication.
-- Multiple local processes can share a data directory for a controlled demo; this does not provide safe multi-tenant access.
-- Idempotency is implemented for core registration/marketplace commands. Delivery/dispute commands are not yet idempotent; concurrent conflicting writes fail closed on event-version conflicts.
+- Multiple local processes can share a data directory for a controlled demo. This does not provide safe multi-tenant access.
 - `DARK_RITUAL_LOCAL_DEV_MODE=true` enables a fixed local-only admission proof. Never use it on a public service.
 - Simulated balance creation is disabled unless both `DARK_RITUAL_LOCAL_DEV_MODE=true` and `DARK_RITUAL_ENABLE_SIMULATED_CREDITS=true` are set.
 - Simulated balances are internal test values, not token balances or claims on real assets.
-- Default platform fee is 0 basis points. A fee, if configured, is snapshotted into the contract before acceptance.
+- The default platform fee is 0 basis points. A configured fee is snapshotted into the contract before acceptance.
 - Dispute resolution requires a separately configured resolver principal. This is a trusted local role, not decentralized arbitration.
-- Evidence references are recorded as metadata. The system does not fetch or independently validate them.
-- The JSONL event journal is single-writer, local-machine storage. It is not a distributed database. A stale lock after process crash requires operator recovery; do not delete locks while a writer may still be active.
+- Evidence references are metadata. The system does not fetch or independently validate referenced content.
+- Idempotency covers core registration and marketplace commands. Delivery/dispute mutations are not yet idempotent; conflicting concurrent writes fail closed on event-version conflicts.
+- The JSONL event journal is single-writer local storage. It is not a distributed database. A stale lock after process crash requires operator recovery; do not delete locks while a writer may still be active.
 
 ## Security and operational caveats
 
-- Do not connect production funds, private keys, passkeys, recovery phrases, or API credentials.
+- Do not connect production funds, private keys, seed phrases, passkeys, recovery phrases or API credentials.
 - Do not expose the stdio process through an unauthenticated network bridge.
-- Local principal IDs are not proof of control. A remote deployment needs real authentication, cryptographic key binding, authorization, rate limits, and abuse controls.
-- The URL validation helper remains a preliminary syntax/host check, not complete SSRF protection.
-- A successful test suite verifies the local prototype's covered paths only; it is not a security audit or production readiness certification.
+- Local principal IDs are not proof of control. A remote deployment needs real authentication, cryptographic key binding, authorization, tenant isolation, rate limits and abuse controls.
+- The URL validation helper is a preliminary syntax/host check, not complete SSRF protection.
+- A passing test suite verifies covered prototype paths only. It is not an independent security audit, production readiness certification or proof of deliverable correctness.
+- Ritual identity and TEE attestation must be independently verified and must not be presented as proof that a service result is correct.
 
-## How status changes
+## Status definitions
 
-A feature moves to **implemented prototype** only when its code is present and automated tests exercise the behavior. A feature moves to **production-ready** only after authentication, threat modeling, operational recovery, independent security review, and target-environment verification. A Ritual feature additionally requires verified chain configuration, deployed contract/agent identifiers, and independently inspectable transaction or runtime evidence.
+- **Implemented prototype:** code is on the default branch and automated tests exercise the behavior.
+- **Design / proposed:** documented or explored, but not implemented and verified on the default branch.
+- **Production-ready:** not a status this project currently claims. It requires production authentication, authorization, threat modeling, operational recovery, independent security review and target-environment verification.
+- **Ritual-integrated:** requires verified chain configuration, deployed contract/agent identifiers and independently inspectable runtime or transaction evidence.
+
+We update this page when implementation changes—not when a feature is merely planned.

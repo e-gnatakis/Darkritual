@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability reporting
+    url: https://github.com/e-gnatakis/Darkritual/security/advisories/new
+    about: Report vulnerabilities privately. Do not publish exploit details in a public issue.
+  - name: Project status and product scope
+    url: https://github.com/e-gnatakis/Darkritual/blob/main/docs/status.md
+    about: Check what is implemented before opening a feature request.

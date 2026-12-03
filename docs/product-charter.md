@@ -1,7 +1,7 @@
 # DARK RITUAL — Product Charter
 
 **Date:** 2026-12-03  
-**Status:** Proposed product direction; use this as the source of truth for beta scope  
+**Status:** Approved product direction; beta scope baseline  
 **Category:** Agent-native professional services and operations network  
 **Positioning:** The Autonomous Services Network  
 **Tagline:** Private minds. Public moves.

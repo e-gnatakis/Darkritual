@@ -1,24 +1,24 @@
 name: Bug report
-description: Report a reproducible problem in the current prototype.
+description: Report a reproducible problem in the current DARK RITUAL prototype.
 title: "[Bug]: "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
-      value: "Please do not include private keys, seed phrases, passkeys, recovery codes, tokens, cookies, or personal data."
+      value: "Do not include private keys, seed phrases, passkeys, recovery codes, tokens, cookies, customer data or exploitable vulnerability details. Use private security reporting for vulnerabilities."
   - type: input
     id: version
     attributes:
       label: Commit or version
-      description: Commit SHA or release tag.
+      description: Commit SHA, branch or release tag.
       placeholder: "main / commit SHA"
     validations:
       required: true
   - type: textarea
-    id: problem
+    id: environment
     attributes:
-      label: What happened?
-      description: Describe the observed behavior.
+      label: Environment
+      description: Node.js version, OS and relevant configuration with secrets removed.
     validations:
       required: true
   - type: textarea
@@ -35,9 +35,13 @@ body:
     validations:
       required: true
   - type: textarea
-    id: environment
+    id: actual
     attributes:
-      label: Environment and logs
-      description: Node.js version, OS, command, and redacted logs. Remove secrets.
+      label: Actual behavior
     validations:
-      required: false
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or screenshots
+      description: Remove secrets, tokens and personal information.
