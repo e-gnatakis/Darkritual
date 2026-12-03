@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for delivery authorization, acceptance, revision, dispute and settlement-state transitions.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
