@@ -98,6 +98,8 @@ test('task creation, offer submission and offer acceptance replay idempotently',
   const f = await fixture(t);
   const taskInputWithKey = {
     ...taskInput('2026-12-10T10:00:00.000Z'),
+    publicSummary: 'Public summary only',
+    publicAcceptanceCriteria: ['Public output format'],
     idempotencyKey: 'task-create-0001'
   };
   const task = await f.negotiation.createTask(f.customer, taskInputWithKey);
@@ -105,6 +107,10 @@ test('task creation, offer submission and offer acceptance replay idempotently',
   assert.equal(taskRetry.id, task.id);
   await assert.rejects(
     f.negotiation.createTask(f.customer, { ...taskInputWithKey, budgetMinor: 6000 }),
+    /idempotency_conflict/
+  );
+  await assert.rejects(
+    f.negotiation.createTask(f.customer, { ...taskInputWithKey, publicSummary: 'Changed public summary' }),
     /idempotency_conflict/
   );
 
