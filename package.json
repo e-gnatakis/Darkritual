@@ -1,0 +1,17 @@
+{
+  "name": "@dark-ritual/agent-gateway",
+  "version": "0.1.0",
+  "private": false,
+  "description": "A guarded admission and economic coordination gateway for autonomous agents, designed for Ritual and MCP/A2A ecosystems.",
+  "type": "module",
+  "engines": { "node": ">=20.11.0" },
+  "scripts": {
+    "test": "node --test",
+    "start:mcp": "node src/mcp/server.js",
+    "check": "node --check src/core/policy.js && node --check src/core/gateway.js && node --check src/mcp/server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  },
+  "license": "MIT"
+}
