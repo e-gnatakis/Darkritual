@@ -18,15 +18,29 @@ function project(events) {
   const contracts = new Map();
   const transactions = [];
   const funding = new Map();
+  const settlements = new Map();
   for (const event of events) {
     const data = event.payload;
     if (event.type === 'task.contract_formed') contracts.set(data.contract.id, data.contract);
-    if (event.type === 'ledger.simulated_credit' || event.type === 'escrow.funded') {
+    if (event.type === 'ledger.simulated_credit' || event.type === 'escrow.funded' || event.type === 'escrow.settled') {
       transactions.push(data.transaction);
     }
-    if (event.type === 'escrow.funded') funding.set(data.contractId, event);
+    if (event.type === 'escrow.funded') {
+      funding.set(data.contractId, event);
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'funded' });
+    }
+    if (event.type === 'task.delivery_accepted') {
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'delivery_accepted' });
+    }
+    if (event.type === 'escrow.settled') {
+      settlements.set(data.contractId, event);
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'settled' });
+    }
   }
-  return { contracts, transactions, funding };
+  return { contracts, transactions, funding, settlements };
 }
 
 function accountBalance(transactions, account, currency) {
@@ -36,9 +50,9 @@ function accountBalance(transactions, account, currency) {
     for (const entry of transaction.entries) {
       if (entry.account !== account) continue;
       balance += entry.direction === 'credit' ? entry.amountMinor : -entry.amountMinor;
+      if (!Number.isSafeInteger(balance)) throw new Error('ledger_balance_overflow');
     }
   }
-  if (!Number.isSafeInteger(balance)) throw new Error('ledger_balance_overflow');
   return balance;
 }
 
@@ -159,6 +173,52 @@ export class SimulatedEscrowLedger {
     return structuredClone(transaction);
   }
 
+  async settleAcceptedContract(context, contractId) {
+    const actor = principal(context);
+    if (typeof contractId !== 'string' || contractId.length > 100) throw new Error('invalid_contract_id');
+    const { contracts, funding, settlements } = await this.#state();
+    const contract = contracts.get(contractId);
+    if (!contract) throw new Error('contract_not_found');
+    if (contract.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    const existing = settlements.get(contractId);
+    if (existing) return structuredClone(existing.payload.transaction);
+    if (!funding.has(contractId)) throw new Error('contract_not_funded');
+    if (contract.status !== 'delivery_accepted') throw new Error('delivery_not_accepted');
+
+    const { priceMinor, currency } = contract.terms;
+    const feeBps = contract.terms.platformFeeBps ?? 0;
+    if (!validAmount(priceMinor) || typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency) ||
+        !Number.isSafeInteger(feeBps) || feeBps < 0 || feeBps > 1000) {
+      throw new Error('invalid_contract_economics');
+    }
+    const feeMinor = Number((BigInt(priceMinor) * BigInt(feeBps)) / 10000n);
+    const providerAmount = priceMinor - feeMinor;
+    const entries = [
+      { account: 'escrow:' + contractId, direction: 'debit', amountMinor: priceMinor },
+      { account: 'principal:' + contract.providerPrincipalId + ':available', direction: 'credit', amountMinor: providerAmount }
+    ];
+    if (feeMinor > 0) entries.push({ account: 'platform:revenue', direction: 'credit', amountMinor: feeMinor });
+
+    const transaction = {
+      id: 'drtx_' + randomUUID(),
+      type: 'task_escrow_settlement',
+      reference: 'settlement:' + contractId,
+      contractId,
+      accountPrincipalId: actor.id,
+      participantPrincipalIds: [actor.id, contract.providerPrincipalId],
+      currency,
+      amountMinor: priceMinor,
+      providerAmountMinor: providerAmount,
+      platformFeeMinor: feeMinor,
+      platformFeeBps: feeBps,
+      entries,
+      createdAt: this.#clock().toISOString()
+    };
+    assertBalanced(transaction);
+    await this.#append('escrow.settled', actor, { contractId, transaction });
+    return structuredClone(transaction);
+  }
+
   async getAvailableBalance(context, currency) {
     const actor = principal(context);
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) throw new Error('invalid_currency');
@@ -174,11 +234,17 @@ export class SimulatedEscrowLedger {
     return accountBalance(transactions, 'escrow:' + contractId, currency);
   }
 
+  async getPlatformRevenue(currency) {
+    if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) throw new Error('invalid_currency');
+    const { transactions } = await this.#state();
+    return accountBalance(transactions, 'platform:revenue', currency);
+  }
+
   async getTransactions(context) {
     const actor = principal(context);
     const { transactions } = await this.#state();
     return transactions
-      .filter(item => item.accountPrincipalId === actor.id)
+      .filter(item => item.accountPrincipalId === actor.id || item.participantPrincipalIds?.includes(actor.id))
       .map(item => structuredClone(item));
   }
 }

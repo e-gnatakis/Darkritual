@@ -7,8 +7,9 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
 import { TaskNegotiation } from '../src/core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
+import { TaskDelivery } from '../src/core/task-delivery.js';
 
-async function fixture(t, customerFunds = 5000) {
+async function fixture(t, customerFunds = 5000, platformFeeBps = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-ledger-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const eventStore = new JsonlEventStore({ journalPath: join(directory, 'economy.jsonl') });
@@ -26,7 +27,7 @@ async function fixture(t, customerFunds = 5000) {
     capability: 'research', acceptanceCriteria: ['Sources included'],
     priceMinor: 3500, currency: 'USD', capacity: 2
   });
-  const negotiation = new TaskNegotiation({ eventStore, directory: directoryService });
+  const negotiation = new TaskNegotiation({ eventStore, directory: directoryService, platformFeeBps });
   const task = await negotiation.createTask(customer, {
     title: 'Market research', description: 'Evidence-based research',
     capability: 'research', acceptanceCriteria: ['Source register'],
@@ -84,4 +85,43 @@ test('simulated credit reference is idempotent and rejects conflicting reuse', a
     f.ledger.creditSimulatedBalance(f.customer, 'USD', 300, 'extra-credit-001'),
     /idempotency_conflict/
   );
+});
+
+
+test('settles accepted delivery exactly once and applies the fee disclosed in the contract', async t => {
+  const f = await fixture(t, 5000, 500);
+  assert.equal(f.contract.terms.platformFeeBps, 500);
+  await f.ledger.fundContract(f.customer, f.contract.id);
+  const journal = await f.eventStore.read({ streamId: 'economy:global' });
+  const fundingEvent = journal.find(event => event.type === 'escrow.funded');
+  assert.ok(fundingEvent, 'funding event must be in shared journal');
+  assert.equal(fundingEvent.payload.contractId, f.contract.id);
+  const delivery = new TaskDelivery({ eventStore: f.eventStore });
+  assert.equal((await delivery.getTask(f.contract.taskId)).status, 'funded');
+  await delivery.submitDelivery(f.owner, f.contract.taskId, {
+    summary: 'Completed report', evidenceRefs: ['sha256:delivery-proof']
+  });
+  await assert.rejects(
+    f.ledger.settleAcceptedContract(f.customer, f.contract.id),
+    /delivery_not_accepted/
+  );
+  await delivery.acceptDelivery(f.customer, f.contract.taskId);
+  await assert.rejects(
+    f.ledger.settleAcceptedContract(f.owner, f.contract.id),
+    /customer_authorization_required/
+  );
+
+  const settled = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
+  assert.equal(settled.amountMinor, 3500);
+  assert.equal(settled.providerAmountMinor, 3325);
+  assert.equal(settled.platformFeeMinor, 175);
+  assert.equal(await f.ledger.getEscrowBalance(f.contract.id, 'USD'), 0);
+  assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 1500);
+  assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 3325);
+  assert.equal(await f.ledger.getPlatformRevenue('USD'), 175);
+
+  const retry = await f.ledger.settleAcceptedContract(f.customer, f.contract.id);
+  assert.equal(retry.id, settled.id);
+  assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 3325);
+  assert.equal((await f.negotiation.getTask(f.contract.taskId)).status, 'settled');
 });

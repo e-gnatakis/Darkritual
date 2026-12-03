@@ -23,10 +23,11 @@ function project(events) {
     }
     if (event.type === 'escrow.funded') {
       const contract = contracts.get(data.contractId);
-      if (contract) {
-        contracts.set(contract.id, { ...contract, status: 'funded' });
-        tasks.set(contract.taskId, { ...tasks.get(contract.taskId), status: 'funded' });
-      }
+      const task = contract
+        ? tasks.get(contract.taskId)
+        : [...tasks.values()].find(item => item.contractId === data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'funded' });
+      if (task) tasks.set(task.id, { ...task, status: 'funded' });
     }
     if (event.type === 'task.delivery_submitted') {
       deliveries.set(data.delivery.id, data.delivery);
@@ -88,7 +89,7 @@ export class TaskDelivery {
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
     const contract = contracts.get(task.contractId);
     if (contract.providerPrincipalId !== actor.id) throw new Error('provider_authorization_required');
-    if (!['funded', 'in_progress'].includes(task.status)) throw new Error('task_not_deliverable');
+    if (!['funded', 'in_progress'].includes(task.status)) throw new Error('task_not_deliverable:' + task.status);
     const prior = task.deliveryId ? deliveries.get(task.deliveryId) : null;
     const revisionCount = task.revisionCount ?? 0;
     const delivery = {
