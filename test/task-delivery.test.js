@@ -122,6 +122,10 @@ test('disputes require a neutral resolver and preserve the resolution record', a
     f.customer, f.task.id, 'The submitted work does not meet the agreed criteria.', ['sha256:review-notes'], 'dispute-open-0001'
   );
   assert.equal(dispute.status, 'open');
+  const disputeReplay = await f.delivery.openDispute(
+    f.customer, f.task.id, 'The submitted work does not meet the agreed criteria.', ['sha256:review-notes'], 'dispute-open-0001'
+  );
+  assert.deepEqual(disputeReplay, dispute);
   await assert.rejects(
     f.delivery.resolveDispute(f.provider, f.task.id, 'split', 1500, 'Provider is partly entitled.'),
     /neutral_resolver_authorization_required/
@@ -131,6 +135,10 @@ test('disputes require a neutral resolver and preserve the resolution record', a
   );
   assert.equal(resolution.providerAmountMinor, 1500);
   assert.equal(resolution.customerRefundMinor, 2000);
+  const resolutionReplay = await f.delivery.resolveDispute(
+    f.resolver, f.task.id, 'split', 1500, 'Partial delivery met some criteria.', 'dispute-resolve-0001'
+  );
+  assert.deepEqual(resolutionReplay, resolution);
   assert.equal((await f.delivery.getTask(f.task.id)).status, 'dispute_resolved');
 });
 
