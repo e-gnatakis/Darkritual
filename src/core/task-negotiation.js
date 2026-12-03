@@ -359,8 +359,13 @@ export class TaskNegotiation {
 
   // Public task reads expose only the discovery brief. Customer-private description,
   // full acceptance criteria, principal IDs and contract data require party authorization.
+  /**
+   * Return only the intentionally public discovery view of a task.
+   * Offers, proposals, provider identities and private task terms are visible
+   * only through getTaskForPrincipal after relationship authorization.
+   */
   async getTask(taskId) {
-    const { tasks, offers } = await this.#state();
+    const { tasks } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
     return {
@@ -373,20 +378,7 @@ export class TaskNegotiation {
       currency: task.currency,
       status: task.status,
       expiresAt: task.expiresAt,
-      createdAt: task.createdAt,
-      offers: [...offers.values()].filter(item => item.taskId === taskId).map(item => ({
-        id: item.id,
-        taskId: item.taskId,
-        providerAgentId: item.providerAgentId,
-        priceMinor: item.priceMinor,
-        currency: item.currency,
-        estimatedDurationHours: item.estimatedDurationHours,
-        proposal: item.proposal,
-        deliverables: structuredClone(item.deliverables),
-        expiresAt: item.expiresAt,
-        status: item.status,
-        createdAt: item.createdAt
-      }))
+      createdAt: task.createdAt
     };
   }
 
