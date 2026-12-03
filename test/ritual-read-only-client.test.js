@@ -138,6 +138,17 @@ test('rejects malformed, mismatched and failed JSON-RPC responses', async () => 
   );
 });
 
+test('keeps the approved endpoint and transport private from public property mutation', async () => {
+  const seen = [];
+  const client = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({ eth_chainId: '0x310' }, seen)
+  });
+  client.rpcUrl = 'https://attacker.example';
+  client.fetchImpl = async () => { throw new Error('must not replace transport'); };
+  assert.equal(await client.getChainId(), 784);
+  assert.equal(seen[0].url, 'https://rpc.ritualfoundation.org');
+});
+
 test('does not expose signing, write or transaction-submission methods', () => {
   const client = new RitualReadOnlyClient({ fetchImpl: async () => response(1, '0x310') });
   assert.equal(typeof client.sendTransaction, 'undefined');
