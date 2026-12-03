@@ -141,9 +141,10 @@ Roadmap priorities may change when customer evidence, security review or operati
 - [x] Add regression coverage for public task reads not disclosing provider proposals or competing offers.
 - [x] Remove the superseded in-memory gateway and duplicate authorization policy.
 - [x] Add module-level purpose/trust-boundary comments and exported API documentation across active JavaScript source and tests.
+- [x] Commit package-lock.json and use npm ci for deterministic dependency installation.
 - [x] Add npm audit to CI; the reviewed commit reported zero production dependency vulnerabilities.
-- [ ] Complete CodeQL security-extended analysis on the final branch commit.
-- [ ] Complete full test/syntax/audit/CodeQL verification after the last code and documentation changes.
+- [x] Complete pinned CodeQL v4 security-extended analysis and upload SARIF for JavaScript/TypeScript and GitHub Actions.
+- [x] Verify npm ci, the full test suite (111/111), syntax checks, production dependency audit (0 vulnerabilities) and CodeQL analysis.
 - [ ] Review the final diff and merge only after all required checks are green.
 
 **Exit criteria:** all branch checks pass; no unresolved critical/high finding is introduced; all tested controls and residual risks are documented. This phase is source-level prototype hardening, not a professional external penetration test.
