@@ -4,6 +4,8 @@ Notable project changes are recorded here. DARK RITUAL is pre-1.0; interfaces ma
 
 ## Unreleased
 
+- Added an opt-in, on-demand local workbench Ritual status probe. It is disabled by default, makes no request on page load, uses a same-origin API endpoint, and exposes only chain ID/block-height diagnostics; no signing or transaction methods.
+
 - Added a read-only Ritual Mainnet JSON-RPC adapter prototype restricted to the official HTTPS RPC hostname and `eth_chainId`, `eth_blockNumber` and `eth_getCode`; keeps endpoint/transport configuration private; no signing, transaction submission, wallet access or paid execution. Not connected to the UI/runtime and does not make live requests in CI.
 
 - Hardened the task execution gate trust boundary: normalized plain-data action objects, rejected accessors/symbols/inherited and malformed fields, failed closed on trusted callback/clock errors, and made executor failures explicitly report an unknown outcome. Still an in-process prototype, not a sandbox or production runtime.
