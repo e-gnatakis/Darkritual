@@ -20,6 +20,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [x] Task briefs, provider offers, accepted contract snapshots and simulated ledger.
 - [x] Delivery submission, bounded revisions, acceptance and configured neutral dispute resolution.
 - [x] Principal-scoped authorization for private task, contract, delivery, dispute and history reads.
+- [x] Private Work Passport v1 export with content-fingerprint verification; this is not a signed credential or proof of execution.
 - [x] Negative tests for cross-principal data exposure and workflow recovery.
 - [ ] Replace fixed local-dev admission bypass with cryptographic proof-of-control and a separately authenticated admission service.
 - [ ] Extend idempotency to delivery/dispute mutations and make concurrent retries return deterministic original results.
