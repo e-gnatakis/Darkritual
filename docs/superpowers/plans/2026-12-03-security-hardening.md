@@ -86,4 +86,4 @@
 - Review all changed paths and check no secrets, generated artifacts or unrelated changes entered the diff.
 
 
-**Progress note:** Targeted source hardening, adversarial regression tests, module documentation, removal of the unused in-memory gateway, a committed npm lockfile, npm ci, dependency audit and pinned CodeQL v4 workflow are implemented. Final verification must be rerun after the last documentation/metadata edits, and the final branch diff must be reviewed before merge. An external penetration test remains outside this repository-only campaign.
+**Progress note:** Targeted source hardening, adversarial regression tests, module documentation, removal of the unused in-memory gateway, a committed npm lockfile, npm ci, dependency audit and pinned CodeQL v4 workflow are implemented. Final branch verification passed and the reviewed change set was squash-merged as PR #35. An external penetration test remains outside this repository-only campaign.
