@@ -31,7 +31,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [ ] Add transactional multi-command concurrency handling so concurrent retries can return the committed result without requiring caller retry.
 - [x] Add an atomic event-store transition primitive for simulated credit issuance, contract funding and settlement (PR #32; CI passed). This protects the local simulated ledger only; it is not a production database transaction.
 - [ ] Extend atomic transition handling to the remaining task/offer/delivery mutations and provide retryable concurrent idempotency.
-- [ ] Make contract acceptance an atomic task transition so concurrent acceptance of competing offers cannot form multiple contracts (implementation under review).
+- [x] Make contract acceptance an atomic task transition so concurrent acceptance of competing offers cannot form multiple contracts (PR #33; CI passed).
 - [ ] Add crash-safe lock recovery, schema migrations, snapshots/compaction, backup and restore.
 - [ ] Add signed manifests, scoped agent capabilities and integrity-verifiable audit exports.
 - [ ] Upgrade private Work Passport exports to signed, independently verifiable credentials only after key management and external verification are designed and reviewed.
