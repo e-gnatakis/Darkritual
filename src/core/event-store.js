@@ -135,7 +135,7 @@ export class JsonlEventStore {
       };
       const handle = await open(this.#journalPath, 'a', 0o600);
       try {
-        await handle.writeFile(JSON.stringify(record) + '\\n', 'utf8');
+        await handle.writeFile(JSON.stringify(record) + '\n', 'utf8');
         await handle.sync();
       } finally {
         await handle.close();
