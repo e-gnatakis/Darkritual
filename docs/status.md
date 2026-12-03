@@ -30,6 +30,8 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
+- A read-only Ritual Mainnet JSON-RPC adapter is proposed in the current branch. It permits only chain ID, block height and contract-code inspection against the official HTTPS RPC hostname; no live RPC request is made by CI or by importing the module. It is not connected to the web application or an agent runtime and is not Ritual-integrated production functionality.
+
 
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
