@@ -6,6 +6,11 @@ import { constants } from 'node:fs';
 import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 
+/**
+ * Local append-only event store with per-stream optimistic versions.
+ * All operations take a single-writer filesystem lock; this is not distributed
+ * storage and a stale lock after process failure requires operator recovery.
+ */
 export class JsonlEventStore {
   #journalPath;
   #lockPath;
