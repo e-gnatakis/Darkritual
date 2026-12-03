@@ -29,6 +29,7 @@ The roadmap prioritizes user safety, useful services and verifiable execution ov
 - [ ] Replace fixed local-dev admission bypass with cryptographic proof-of-control and a separately authenticated admission service.
 - [x] Extend sequential idempotency to delivery/dispute mutations; exact retries return original results and conflicting key reuse is rejected.
 - [ ] Add transactional multi-command concurrency handling so concurrent retries can return the committed result without requiring caller retry.
+- [ ] Extend the local event-store atomic transition primitive to the remaining task/offer/delivery mutations; current ledger-only transaction support is under review and is not a production database transaction.
 - [ ] Add crash-safe lock recovery, schema migrations, snapshots/compaction, backup and restore.
 - [ ] Add signed manifests, scoped agent capabilities and integrity-verifiable audit exports.
 - [ ] Upgrade private Work Passport exports to signed, independently verifiable credentials only after key management and external verification are designed and reviewed.
