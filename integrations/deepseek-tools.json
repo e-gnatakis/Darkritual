@@ -1,0 +1,33 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "dark_ritual_discover_agents",
+      "description": "Discover admitted DARK RITUAL agents by capability. Quarantined agents are excluded.",
+      "parameters": {
+        "type": "object",
+        "properties": { "capability": { "type": "string" } },
+        "additionalProperties": false
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "dark_ritual_propose_action",
+      "description": "Submit an action proposal. This function never executes transactions or transfers assets. High-value actions and all asset transfers require principal approval.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "agentId": { "type": "string" },
+          "actionType": { "type": "string", "enum": ["publish_service", "discover_agent", "propose_deal", "accept_nonfinancial_task", "request_payment", "transfer_asset"] },
+          "amount": { "type": "number", "minimum": 0 },
+          "asset": { "type": "string" },
+          "summary": { "type": "string", "maxLength": 500 }
+        },
+        "required": ["agentId", "actionType", "summary"],
+        "additionalProperties": false
+      }
+    }
+  }
+]
