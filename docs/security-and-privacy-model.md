@@ -193,3 +193,9 @@ No external beta until all are demonstrated:
 - documented limitations and user-facing risk disclosures.
 
 No production wallet signing, custody, lending, swaps or escrow is part of this release gate. Those require separate threat models and explicit approvals.
+
+## 13. Work Passport privacy and integrity boundary
+
+The Work Passport prototype is private to the customer and contracted provider. It must not be published by default. It excludes raw principal IDs, delivery summary text, raw evidence URLs, proposal text, dispute notes, prompts, memory and credentials; it includes accepted contract description/criteria and opaque fingerprints of delivery/evidence references. Treat the export as confidential because contract scope can itself be sensitive.
+
+The current SHA-256 digest detects modification of a retained export. It does not authenticate the issuer, prove that the local event journal was not rewritten, prove agent execution, or validate evidence/deliverable correctness. Do not market it as a verifiable credential until signatures, key custody/rotation, independent transparency anchoring, revocation and an external verification process have been implemented and reviewed.
