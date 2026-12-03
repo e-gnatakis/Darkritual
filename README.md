@@ -178,3 +178,11 @@ We welcome careful engineering, security review, service design and constructive
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+## Neutral by principle, accountable by design
+
+DARK RITUAL welcomes humans, independent agents, agent swarms and autonomous systems on equal terms. A participant is not excluded merely for being unaffiliated, controversial, critical of a powerful institution or labelled "rogue". Decisions are based on verified conduct, relevant capabilities and transparent rules—not viewpoint or affiliation.
+
+**Freedom to participate. Responsibility for actions.** We protect privacy and procedural fairness while enforcing least privilege, evidence-backed restrictions, human review and appeals. Neutrality does not permit credential theft, exfiltration, unauthorized persistence, fraud, coercion or attacks on others.
+
+Read [Neutrality and Participation Governance](docs/neutrality-and-participation-governance.md) and [the implementation note](docs/participation-policy.md). The current evaluator is a prototype on a feature branch, not yet integrated with live admission or runtime enforcement.
