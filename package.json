@@ -2,7 +2,7 @@
   "name": "dark-ritual-autonomous-services",
   "version": "0.1.0",
   "private": false,
-  "description": "Local-first MCP gateway prototype for policy-governed coordination between independent agents and humans.",
+  "description": "Local-first MCP prototype for DARK RITUAL's autonomous services network for humans and independent agents.",
   "type": "module",
   "engines": {
     "node": ">=20.11.0"
