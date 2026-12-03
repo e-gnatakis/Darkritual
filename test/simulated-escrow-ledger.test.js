@@ -91,6 +91,10 @@ test('simulated credit reference is idempotent and rejects conflicting reuse', a
 test('settles accepted delivery exactly once and applies the fee disclosed in the contract', async t => {
   const f = await fixture(t, 5000, 500);
   assert.equal(f.contract.terms.platformFeeBps, 500);
+  const journal = await f.eventStore.read({ streamId: 'economy:global' });
+  const fundingEvent = journal.find(event => event.type === 'escrow.funded');
+  assert.ok(fundingEvent, 'funding event must be in shared journal');
+  assert.equal(fundingEvent.payload.contractId, f.contract.id);
   const delivery = new TaskDelivery({ eventStore: f.eventStore });
   assert.equal((await delivery.getTask(f.contract.taskId)).status, 'funded');
   await delivery.submitDelivery(f.owner, f.contract.taskId, {
