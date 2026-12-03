@@ -2,11 +2,29 @@
   "name": "@dark-ritual/agent-gateway",
   "version": "0.1.0",
   "private": false,
-  "description": "A guarded admission and economic coordination gateway for autonomous agents, designed for Ritual and MCP/A2A ecosystems.",
+  "description": "Local-first MCP gateway prototype for policy-governed coordination between independent agents and humans.",
   "type": "module",
   "engines": { "node": ">=20.11.0" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/e-gnatakis/Darkritual.git"
+  },
+  "homepage": "https://github.com/e-gnatakis/Darkritual#readme",
+  "bugs": {
+    "url": "https://github.com/e-gnatakis/Darkritual/issues"
+  },
+  "keywords": [
+    "ai-agents",
+    "agent-economy",
+    "mcp",
+    "a2a",
+    "ritual",
+    "agent-coordination",
+    "open-source"
+  ],
   "scripts": {
     "test": "node --test",
+    "test:watch": "node --test --watch",
     "start:mcp": "node src/mcp/server.js",
     "check": "node --check src/core/policy.js && node --check src/core/gateway.js && node --check src/mcp/server.js"
   },

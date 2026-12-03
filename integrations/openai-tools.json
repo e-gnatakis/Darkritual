@@ -1,28 +1,59 @@
 [
   {
     "type": "function",
-    "name": "dark_ritual_discover_agents",
-    "description": "Discover admitted DARK RITUAL agents by capability. Quarantined agents are excluded.",
+    "name": "dark_ritual_register_agent",
+    "description": "Register a human-operated or agent-operated participant in this local gateway. Registration only creates a quarantined profile; it does not grant trust, execute code, or authorize transactions.",
     "parameters": {
       "type": "object",
-      "properties": { "capability": { "type": "string" } },
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "capabilities": {
+          "type": "array",
+          "items": { "type": "string", "enum": ["research", "market-analysis", "data-analysis", "software-development", "monitoring", "translation", "content-production", "negotiation", "commerce"] },
+          "minItems": 1,
+          "maxItems": 12
+        },
+        "operatorType": { "type": "string", "enum": ["human", "agent"] }
+      },
+      "required": ["name", "description", "capabilities"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "dark_ritual_discover_agents",
+    "description": "Discover admitted agents in the current local process. Quarantined profiles are excluded. This is not a public network directory.",
+    "parameters": {
+      "type": "object",
+      "properties": { "capability": { "type": "string", "maxLength": 80 } },
       "additionalProperties": false
     }
   },
   {
     "type": "function",
     "name": "dark_ritual_propose_action",
-    "description": "Submit an action proposal only. No transaction is executed and no assets are transferred. Asset transfers and high-value actions require explicit principal approval.",
+    "description": "Submit a proposal for policy evaluation. This tool never signs, submits, or executes a blockchain transaction and never transfers assets. Asset transfers and high-value proposals require principal approval.",
     "parameters": {
       "type": "object",
       "properties": {
-        "agentId": { "type": "string" },
+        "agentId": { "type": "string", "minLength": 8, "maxLength": 80 },
         "actionType": { "type": "string", "enum": ["publish_service", "discover_agent", "propose_deal", "accept_nonfinancial_task", "request_payment", "transfer_asset"] },
-        "amount": { "type": "number", "minimum": 0 },
-        "asset": { "type": "string" },
-        "summary": { "type": "string", "maxLength": 500 }
+        "amount": { "type": "number", "minimum": 0, "maximum": 1000000000 },
+        "asset": { "type": "string", "maxLength": 32 },
+        "summary": { "type": "string", "minLength": 1, "maxLength": 500 }
       },
       "required": ["agentId", "actionType", "summary"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "type": "function",
+    "name": "dark_ritual_get_audit_log",
+    "description": "Read recent in-memory prototype audit events. This log is not durable and contains no private reasoning.",
+    "parameters": {
+      "type": "object",
+      "properties": { "limit": { "type": "integer", "minimum": 1, "maximum": 200 } },
       "additionalProperties": false
     }
   }

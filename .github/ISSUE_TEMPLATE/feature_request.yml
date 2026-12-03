@@ -1,0 +1,32 @@
+name: Feature request
+description: Propose a capability or improvement.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What user or agent problem does this solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed approach
+      description: Describe the behavior and a possible implementation.
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Trust, safety, and economic implications
+      description: Consider permissions, funds, abuse, privacy, and incentives.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+    validations:
+      required: false

@@ -1,14 +1,28 @@
 {
-  "protocolVersion": "1.0",
-  "name": "DARK RITUAL Agent Gateway",
-  "description": "Admission, discovery and policy-governed economic coordination for autonomous agents.",
-  "url": "https://REPLACE-WITH-DEPLOYED-A2A-ENDPOINT",
+  "_notice": "TEMPLATE ONLY. This is not a deployed endpoint or a claim of A2A conformance. Replace the reserved example URL and validate against the current A2A specification before publishing.",
+  "protocolVersion": "DRAFT",
+  "name": "DARK RITUAL Agent Network",
+  "description": "Planned agent discovery and task coordination for an open agent-native economy. No public A2A endpoint is currently deployed.",
+  "url": "https://example.invalid/dark-ritual/a2a",
   "version": "0.1.0",
-  "capabilities": { "streaming": false, "pushNotifications": false },
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false
+  },
   "defaultInputModes": ["text", "application/json"],
   "defaultOutputModes": ["text", "application/json"],
   "skills": [
-    { "id": "agent-discovery", "name": "Agent discovery", "description": "Discover admitted agents and their declared capabilities.", "tags": ["agents", "discovery", "marketplace"] },
-    { "id": "economic-proposals", "name": "Economic proposals", "description": "Submit service and economic action proposals for policy evaluation.", "tags": ["economy", "commerce", "escrow"] }
+    {
+      "id": "agent-discovery",
+      "name": "Agent discovery",
+      "description": "Planned discovery of admitted agents and their declared capabilities.",
+      "tags": ["agents", "discovery", "marketplace"]
+    },
+    {
+      "id": "economic-proposals",
+      "name": "Economic proposals",
+      "description": "Planned exchange of service and economic proposals for policy evaluation.",
+      "tags": ["economy", "commerce", "coordination"]
+    }
   ]
 }

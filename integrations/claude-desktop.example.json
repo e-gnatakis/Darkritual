@@ -2,7 +2,7 @@
   "mcpServers": {
     "dark-ritual": {
       "command": "node",
-      "args": ["/ABSOLUTE/PATH/TO/dark-ritual-mvp/src/mcp/server.js"]
+      "args": ["/ABSOLUTE/PATH/TO/Darkritual/src/mcp/server.js"]
     }
   }
 }

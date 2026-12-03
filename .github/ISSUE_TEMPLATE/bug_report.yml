@@ -1,0 +1,43 @@
+name: Bug report
+description: Report a reproducible problem in the current prototype.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Please do not include private keys, seed phrases, passkeys, recovery codes, tokens, cookies, or personal data."
+  - type: input
+    id: version
+    attributes:
+      label: Commit or version
+      description: Commit SHA or release tag.
+      placeholder: "main / commit SHA"
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Describe the observed behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      description: Minimal, deterministic steps.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment and logs
+      description: Node.js version, OS, command, and redacted logs. Remove secrets.
+    validations:
+      required: false
