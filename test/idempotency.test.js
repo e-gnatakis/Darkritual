@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Adversarial tests for canonical serialization, malformed values, accessors, cycles and replay conflicts.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createIdempotencyMetadata, findIdempotentEvent } from '../src/core/idempotency.js';
