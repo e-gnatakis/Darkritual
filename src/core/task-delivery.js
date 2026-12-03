@@ -243,7 +243,7 @@ export class TaskDelivery {
   }
 
   async getTask(taskId) {
-    const { tasks, contracts, deliveries } = await this.#state();
+    const { tasks, contracts, deliveries, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
     return {
