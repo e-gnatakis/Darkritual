@@ -98,7 +98,7 @@ test('customer can request bounded revision before accepting', async t => {
   await f.delivery.submitDelivery(f.provider, f.task.id, { idempotencyKey: 'submit-delivery-0003',
     summary: 'Revised report', evidenceRefs: ['sha256:second']
   });
-  await f.delivery.acceptDelivery(f.customer, f.task.id);
+  await f.delivery.acceptDelivery(f.customer, f.task.id, 'accept-revised-0001');
   assert.equal((await f.delivery.getTask(f.task.id)).status, 'accepted');
 });
 
@@ -148,7 +148,6 @@ test('rejects invalid dispute outcome amounts', async t => {
 
 test('delivery, acceptance, revision and dispute commands return original results on exact retries', async t => {
   const f = await fixture(t);
-  const eventCount = async () => (await f.eventStore?.read?.({ streamId: 'economy:global' }))?.length;
   const submittedInput = {
     idempotencyKey: 'replay-submit-0001',
     summary: 'A repeat-safe report',
