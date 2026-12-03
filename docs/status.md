@@ -32,6 +32,7 @@ This page records what is present on the default branch. It deliberately separat
 
 ## Work that is not part of main yet
 
+- The open contract-acceptance branch moves offer acceptance into the event-store atomic transition so competing offers for one task cannot both form contracts; a concurrency test asserts only one contract event is created. This is not part of `main` until CI passes and its pull request is merged.
 - A bespoke static UI/workbench preview is present on `main` (merged in PR #17). It includes illustrative Overview, Services, Work, Agents, Treasury, Integrations, Activity and Settings screens. It is a design/interaction preview only: no backend, accounts, live agents, customer data, wallet, RPC, DeFi quotes or transactions are connected.
 - A separate read-only local operator dashboard remains proposed in [open PR #13](https://github.com/e-gnatakis/Darkritual/pull/13). It is not part of the default branch and must not be described as implemented.
 - The connected customer-facing web application, authenticated backend and production database remain future work.
