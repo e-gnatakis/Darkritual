@@ -80,7 +80,7 @@ test('expires challenges and rejects malformed or tampered proofs', async t => {
   const valid = signedProof(challenge, privateKey);
   const tampered = JSON.stringify({
     challengeId: challenge.challengeId,
-    signature: JSON.parse(valid).signature.slice(0, -1) + 'A'
+    signature: 'A'.repeat(86)
   });
   assert.equal(await admission.verifyAndConsume(agent, tampered), false);
   now = new Date(now.getTime() + 1000);
