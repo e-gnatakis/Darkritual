@@ -1,0 +1,272 @@
+import { randomUUID } from 'node:crypto';
+import { validateText } from './policy.js';
+
+const STREAM_ID = 'economy:global';
+
+function principal(context) {
+  if (!context || context.type !== 'principal' || typeof context.id !== 'string' || context.id.trim().length < 3) {
+    throw new Error('authenticated_principal_required');
+  }
+  return { type: 'principal', id: context.id };
+}
+
+function futureDate(value, now, maxLengthMs) {
+  const date = new Date(value);
+  const delta = date.getTime() - now.getTime();
+  if (!Number.isFinite(date.getTime()) || delta <= 0 || delta > maxLengthMs) {
+    throw new Error('invalid_expiry');
+  }
+  return date.toISOString();
+}
+
+function project(events) {
+  const tasks = new Map();
+  const offers = new Map();
+  const contracts = new Map();
+
+  for (const event of events) {
+    const data = event.payload;
+    if (event.type === 'task.created') tasks.set(data.task.id, data.task);
+    if (event.type === 'offer.submitted') {
+      offers.set(data.offer.id, data.offer);
+      const task = tasks.get(data.offer.taskId);
+      if (task && task.status === 'open') tasks.set(task.id, { ...task, status: 'negotiating' });
+    }
+    if (event.type === 'offer.withdrawn' || event.type === 'offer.rejected') {
+      const offer = offers.get(data.offerId);
+      if (offer) offers.set(offer.id, { ...offer, status: event.type === 'offer.withdrawn' ? 'withdrawn' : 'rejected' });
+    }
+    if (event.type === 'task.contract_formed') {
+      contracts.set(data.contract.id, data.contract);
+      tasks.set(data.taskId, { ...tasks.get(data.taskId), status: 'contracted', contractId: data.contract.id });
+      for (const offer of offers.values()) {
+        if (offer.taskId === data.taskId) {
+          offers.set(offer.id, { ...offer, status: offer.id === data.acceptedOfferId ? 'accepted' : 'rejected' });
+        }
+      }
+    }
+    if (event.type === 'task.cancelled') {
+      const task = tasks.get(data.taskId);
+      if (task) tasks.set(task.id, { ...task, status: 'cancelled' });
+    }
+  }
+  return { tasks, offers, contracts };
+}
+
+/**
+ * Task negotiation and immutable contract snapshots.
+ * Financial reservation and settlement are intentionally a later, separate ledger milestone.
+ */
+export class TaskNegotiation {
+  #store;
+  #directory;
+  #clock;
+
+  constructor({ eventStore, directory, clock = () => new Date() } = {}) {
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
+      throw new TypeError('event_store_required');
+    }
+    if (!directory || typeof directory.listListings !== 'function') throw new TypeError('agent_directory_required');
+    if (typeof clock !== 'function') throw new TypeError('invalid_clock');
+    this.#store = eventStore;
+    this.#directory = directory;
+    this.#clock = clock;
+  }
+
+  async #state() {
+    return project(await this.#store.read({ streamId: STREAM_ID }));
+  }
+
+  async #append(type, actor, payload) {
+    const version = await this.#store.streamVersion(STREAM_ID);
+    return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
+  }
+
+  async createTask(context, input) {
+    const actor = principal(context);
+    const now = this.#clock();
+    if (!input || !validateText(input.title, 120) || !validateText(input.description, 4000) ||
+        !validateText(input.capability, 64) || !/^[a-z][a-z0-9-]{1,63}$/.test(input.capability)) {
+      throw new Error('invalid_task');
+    }
+    if (!Array.isArray(input.acceptanceCriteria) || input.acceptanceCriteria.length < 1 ||
+        input.acceptanceCriteria.length > 10 || input.acceptanceCriteria.some(item => !validateText(item, 500))) {
+      throw new Error('invalid_acceptance_criteria');
+    }
+    if (!Number.isSafeInteger(input.budgetMinor) || input.budgetMinor <= 0 ||
+        typeof input.currency !== 'string' || !/^[A-Z][A-Z0-9._-]{1,15}$/.test(input.currency)) {
+      throw new Error('invalid_task_budget');
+    }
+    const expiresAt = futureDate(input.expiresAt, now, 30 * 24 * 60 * 60 * 1000);
+    const task = {
+      id: 'drt_' + randomUUID(),
+      customerPrincipalId: actor.id,
+      title: input.title.trim(),
+      description: input.description.trim(),
+      capability: input.capability,
+      acceptanceCriteria: input.acceptanceCriteria.map(item => item.trim()),
+      budgetMinor: input.budgetMinor,
+      currency: input.currency,
+      status: 'open',
+      expiresAt,
+      createdAt: now.toISOString()
+    };
+    await this.#append('task.created', actor, { task });
+    return structuredClone(task);
+  }
+
+  async submitOffer(context, input) {
+    const actor = principal(context);
+    if (!input || !validateText(input.taskId, 80) || !validateText(input.listingId, 80) ||
+        !validateText(input.proposal, 2000)) throw new Error('invalid_offer');
+    if (!Number.isSafeInteger(input.priceMinor) || input.priceMinor <= 0 ||
+        !Number.isSafeInteger(input.estimatedDurationHours) || input.estimatedDurationHours < 1 ||
+        input.estimatedDurationHours > 24 * 90) throw new Error('invalid_offer_terms');
+    if (!Array.isArray(input.deliverables) || input.deliverables.length < 1 ||
+        input.deliverables.length > 10 || input.deliverables.some(item => !validateText(item, 500))) {
+      throw new Error('invalid_deliverables');
+    }
+    const now = this.#clock();
+    const { tasks, offers } = await this.#state();
+    const task = tasks.get(input.taskId);
+    if (!task || !['open', 'negotiating'].includes(task.status)) throw new Error('task_not_open_for_offers');
+    if (new Date(task.expiresAt).getTime() <= now.getTime()) throw new Error('task_expired');
+    if (task.customerPrincipalId === actor.id) throw new Error('customer_cannot_bid_on_own_task');
+
+    const listings = await this.#directory.listListings();
+    const listing = listings.find(item => item.id === input.listingId);
+    if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_or_inactive');
+    if (listing.capability !== task.capability || listing.currency !== task.currency) {
+      throw new Error('listing_incompatible_with_task');
+    }
+    if (input.priceMinor > task.budgetMinor) throw new Error('offer_exceeds_task_budget');
+
+    const duplicate = [...offers.values()].some(item =>
+      item.taskId === task.id && item.providerAgentId === listing.providerAgentId &&
+      ['submitted', 'accepted'].includes(item.status)
+    );
+    if (duplicate) throw new Error('provider_already_has_active_offer');
+
+    const expiresAt = futureDate(input.expiresAt, now, Math.min(
+      7 * 24 * 60 * 60 * 1000,
+      new Date(task.expiresAt).getTime() - now.getTime()
+    ));
+    const offer = {
+      id: 'dro_' + randomUUID(),
+      taskId: task.id,
+      listingId: listing.id,
+      providerAgentId: listing.providerAgentId,
+      providerPrincipalId: actor.id,
+      priceMinor: input.priceMinor,
+      currency: task.currency,
+      estimatedDurationHours: input.estimatedDurationHours,
+      proposal: input.proposal.trim(),
+      deliverables: input.deliverables.map(item => item.trim()),
+      expiresAt,
+      status: 'submitted',
+      createdAt: now.toISOString()
+    };
+    await this.#append('offer.submitted', actor, { offer });
+    return structuredClone(offer);
+  }
+
+  async withdrawOffer(context, offerId) {
+    const actor = principal(context);
+    const { offers, tasks } = await this.#state();
+    const offer = offers.get(offerId);
+    if (!offer || offer.providerPrincipalId !== actor.id) throw new Error('offer_not_owned_by_principal');
+    if (offer.status !== 'submitted') throw new Error('offer_not_withdrawable');
+    if (tasks.get(offer.taskId)?.status === 'contracted') throw new Error('task_already_contracted');
+    await this.#append('offer.withdrawn', actor, { offerId });
+    return { ...offer, status: 'withdrawn' };
+  }
+
+  async rejectOffer(context, offerId) {
+    const actor = principal(context);
+    const { offers, tasks } = await this.#state();
+    const offer = offers.get(offerId);
+    if (!offer) throw new Error('offer_not_found');
+    const task = tasks.get(offer.taskId);
+    if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    if (offer.status !== 'submitted' || task.status === 'contracted') throw new Error('offer_not_rejectable');
+    await this.#append('offer.rejected', actor, { offerId });
+    return { ...offer, status: 'rejected' };
+  }
+
+  async acceptOffer(context, offerId) {
+    const actor = principal(context);
+    const now = this.#clock();
+    const { tasks, offers, contracts } = await this.#state();
+    const offer = offers.get(offerId);
+    if (!offer) throw new Error('offer_not_found');
+    const task = tasks.get(offer.taskId);
+    if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    if (task.status === 'contracted') throw new Error('task_already_contracted');
+    if (task.status !== 'negotiating' || offer.status !== 'submitted') throw new Error('offer_not_acceptible');
+    if (new Date(task.expiresAt).getTime() <= now.getTime() ||
+        new Date(offer.expiresAt).getTime() <= now.getTime()) throw new Error('offer_or_task_expired');
+
+    const contract = {
+      id: 'drc_' + randomUUID(),
+      taskId: task.id,
+      offerId: offer.id,
+      customerPrincipalId: task.customerPrincipalId,
+      providerPrincipalId: offer.providerPrincipalId,
+      providerAgentId: offer.providerAgentId,
+      terms: {
+        title: task.title,
+        description: task.description,
+        capability: task.capability,
+        acceptanceCriteria: structuredClone(task.acceptanceCriteria),
+        priceMinor: offer.priceMinor,
+        currency: offer.currency,
+        estimatedDurationHours: offer.estimatedDurationHours,
+        deliverables: structuredClone(offer.deliverables),
+        proposal: offer.proposal
+      },
+      status: 'accepted_pending_funding',
+      acceptedAt: now.toISOString()
+    };
+    if (contracts.has(contract.id)) throw new Error('contract_id_collision');
+    await this.#append('task.contract_formed', actor, {
+      taskId: task.id,
+      acceptedOfferId: offer.id,
+      contract
+    });
+    return structuredClone(contract);
+  }
+
+  async cancelTask(context, taskId) {
+    const actor = principal(context);
+    const { tasks } = await this.#state();
+    const task = tasks.get(taskId);
+    if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    if (!['open', 'negotiating'].includes(task.status)) throw new Error('task_not_cancellable');
+    await this.#append('task.cancelled', actor, { taskId });
+    return { ...task, status: 'cancelled' };
+  }
+
+  async getTask(taskId) {
+    const { tasks, offers, contracts } = await this.#state();
+    const task = tasks.get(taskId);
+    if (!task) return null;
+    return {
+      ...structuredClone(task),
+      offers: [...offers.values()].filter(item => item.taskId === taskId).map(item => structuredClone(item)),
+      contract: task.contractId ? structuredClone(contracts.get(task.contractId)) : null
+    };
+  }
+
+  async listOpenTasks({ capability, currency, maxBudgetMinor } = {}) {
+    if (maxBudgetMinor !== undefined && (!Number.isSafeInteger(maxBudgetMinor) || maxBudgetMinor < 0)) {
+      throw new Error('invalid_max_budget');
+    }
+    const { tasks } = await this.#state();
+    return [...tasks.values()]
+      .filter(task => ['open', 'negotiating'].includes(task.status) && new Date(task.expiresAt) > this.#clock())
+      .filter(task => !capability || task.capability === capability)
+      .filter(task => !currency || task.currency === currency)
+      .filter(task => maxBudgetMinor === undefined || task.budgetMinor <= maxBudgetMinor)
+      .map(task => structuredClone(task));
+  }
+}
