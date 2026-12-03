@@ -72,6 +72,12 @@ function project(events) {
       const contract = contracts.get(data.contractId);
       if (contract) contracts.set(contract.id, { ...contract, status: 'delivery_accepted' });
     }
+    if (event.type === 'escrow.settled') {
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'settled', settledAt: event.at });
+      const task = tasks.get(contract?.taskId);
+      if (task) tasks.set(task.id, { ...task, status: 'settled', settledAt: event.at });
+    }
     if (event.type === 'task.cancelled') {
       const task = tasks.get(data.taskId);
       if (task) tasks.set(task.id, { ...task, status: 'cancelled' });
@@ -88,16 +94,19 @@ export class TaskNegotiation {
   #store;
   #directory;
   #clock;
+  #platformFeeBps;
 
-  constructor({ eventStore, directory, clock = () => new Date() } = {}) {
+  constructor({ eventStore, directory, clock = () => new Date(), platformFeeBps = 0 } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
     if (!directory || typeof directory.listListings !== 'function') throw new TypeError('agent_directory_required');
-    if (typeof clock !== 'function') throw new TypeError('invalid_clock');
+    if (typeof clock !== 'function' || !Number.isSafeInteger(platformFeeBps) ||
+        platformFeeBps < 0 || platformFeeBps > 1000) throw new TypeError('invalid_negotiation_configuration');
     this.#store = eventStore;
     this.#directory = directory;
     this.#clock = clock;
+    this.#platformFeeBps = platformFeeBps;
   }
 
   async #state() {
@@ -249,7 +258,8 @@ export class TaskNegotiation {
         currency: offer.currency,
         estimatedDurationHours: offer.estimatedDurationHours,
         deliverables: structuredClone(offer.deliverables),
-        proposal: offer.proposal
+        proposal: offer.proposal,
+        platformFeeBps: this.#platformFeeBps
       },
       status: 'accepted_pending_funding',
       acceptedAt: now.toISOString()
