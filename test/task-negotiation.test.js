@@ -92,3 +92,39 @@ test('rejects expired and incompatible offers and supports task cancellation', a
   await f.negotiation.cancelTask(f.customer, task2.id);
   assert.equal((await f.negotiation.getTask(task2.id)).status, 'cancelled');
 });
+
+
+test('task creation, offer submission and offer acceptance replay idempotently', async t => {
+  const f = await fixture(t);
+  const taskInputWithKey = {
+    ...taskInput('2026-12-10T10:00:00.000Z'),
+    idempotencyKey: 'task-create-0001'
+  };
+  const task = await f.negotiation.createTask(f.customer, taskInputWithKey);
+  const taskRetry = await f.negotiation.createTask(f.customer, taskInputWithKey);
+  assert.equal(taskRetry.id, task.id);
+  await assert.rejects(
+    f.negotiation.createTask(f.customer, { ...taskInputWithKey, budgetMinor: 6000 }),
+    /idempotency_conflict/
+  );
+
+  const offerInputWithKey = {
+    ...offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'),
+    idempotencyKey: 'offer-submit-0001'
+  };
+  const offer = await f.negotiation.submitOffer(f.owner, offerInputWithKey);
+  const offerRetry = await f.negotiation.submitOffer(f.owner, offerInputWithKey);
+  assert.equal(offerRetry.id, offer.id);
+  await assert.rejects(
+    f.negotiation.submitOffer(f.owner, { ...offerInputWithKey, priceMinor: 3000 }),
+    /idempotency_conflict/
+  );
+
+  const contract = await f.negotiation.acceptOffer(f.customer, offer.id, 'offer-accept-0001');
+  const contractRetry = await f.negotiation.acceptOffer(f.customer, offer.id, 'offer-accept-0001');
+  assert.equal(contractRetry.id, contract.id);
+  await assert.rejects(
+    f.negotiation.acceptOffer(f.customer, offer.id, 'offer-accept-0002'),
+    /task_already_contracted/
+  );
+});
