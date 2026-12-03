@@ -53,6 +53,25 @@ function project(events) {
         if (task) tasks.set(task.id, { ...task, status: 'funded' });
       }
     }
+    if (event.type === 'task.delivery_submitted') {
+      const task = tasks.get(data.taskId);
+      if (task) tasks.set(task.id, {
+        ...task, status: 'submitted', deliveryId: data.delivery.id,
+        revisionCount: data.delivery.revision - 1
+      });
+    }
+    if (event.type === 'task.delivery_revision_requested') {
+      const task = tasks.get(data.taskId);
+      if (task) tasks.set(task.id, {
+        ...task, status: 'in_progress', revisionCount: data.revisionCount
+      });
+    }
+    if (event.type === 'task.delivery_accepted') {
+      const task = tasks.get(data.taskId);
+      if (task) tasks.set(task.id, { ...task, status: 'accepted', acceptedAt: event.at });
+      const contract = contracts.get(data.contractId);
+      if (contract) contracts.set(contract.id, { ...contract, status: 'delivery_accepted' });
+    }
     if (event.type === 'task.cancelled') {
       const task = tasks.get(data.taskId);
       if (task) tasks.set(task.id, { ...task, status: 'cancelled' });
