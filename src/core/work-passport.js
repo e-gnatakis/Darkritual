@@ -114,19 +114,20 @@ export function createWorkPassport({ taskView, deliveryView, events, generatedAt
     timeline: taskEvents
   };
 
+  const limitations = [
+    'This passport is private to the customer and contracted provider. It contains contract details and must not be published without review and consent.',
+    'Evidence references are represented by fingerprints; the referenced content is not fetched or independently validated.',
+    'The digest is not a digital signature or a tamper-proof ledger attestation.',
+    'Agent identity and runtime claims are not independently verified by this export.'
+  ];
   return {
     ...record,
+    limitations,
     integrity: {
       algorithm: 'SHA-256',
-      digest: digest(record),
+      digest: digest({ ...record, limitations }),
       meaning: 'Fingerprint of this exported record. It detects changes when compared with a separately retained copy; it does not authenticate the source or prove execution, evidence truth, or deliverable correctness.'
-    },
-    limitations: [
-      'This passport is private to the customer and contracted provider. It contains contract details and must not be published without review and consent.',
-      'Evidence references are represented by fingerprints; the referenced content is not fetched or independently validated.',
-      'The digest is not a digital signature or a tamper-proof ledger attestation.',
-      'Agent identity and runtime claims are not independently verified by this export.'
-    ]
+    }
   };
 }
 
