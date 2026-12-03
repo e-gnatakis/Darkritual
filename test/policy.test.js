@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { authorizeAction, validatePublicHttpsUrl } from '../src/core/policy.js';
+import { authorizeAction, validatePublicHttpsUrl, validateText } from '../src/core/policy.js';
 
 test('asset transfers always require principal approval', () => {
   assert.equal(authorizeAction({ type: 'transfer_asset', amount: 0.01 }).decision, 'approval_required');
@@ -13,6 +13,11 @@ test('unknown action types fail closed', () => {
 test('per-action and daily caps are enforced', () => {
   assert.equal(authorizeAction({ type: 'request_payment', amount: 11 }).reason, 'per_action_limit_exceeded');
   assert.equal(authorizeAction({ type: 'request_payment', amount: 3 }, { spentToday: 24, maxDaily: 25 }).reason, 'daily_limit_exceeded');
+});
+
+test('amounts and policy limits must be finite numbers, not coercible strings', () => {
+  assert.equal(authorizeAction({ type: 'request_payment', amount: '2' }).reason, 'invalid_amount');
+  assert.equal(authorizeAction({ type: 'request_payment', amount: 2 }, { maxPerAction: '10' }).reason, 'invalid_policy');
 });
 
 test('invalid and negative amounts fail closed', () => {
@@ -47,4 +52,10 @@ test('localhost-like and internal hostnames are rejected', () => {
 test('malformed URLs and overlong values are rejected', () => {
   assert.equal(validatePublicHttpsUrl('not a url').ok, false);
   assert.equal(validatePublicHttpsUrl(`https://example.com/${'x'.repeat(2050)}`).ok, false);
+});
+
+test('text validation rejects blank strings', () => {
+  assert.equal(validateText('   '), false);
+  assert.equal(validateText('\n\t'), false);
+  assert.equal(validateText(' a '), true);
 });
