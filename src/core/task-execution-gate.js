@@ -2,7 +2,7 @@ import { evaluateTaskCapability } from './task-capabilities.js';
 
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{2,127}$/;
 const TOOL_PATTERN = /^[a-z][a-z0-9_.-]{1,79}$/;
-const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,63}$/;
+const DOMAIN_PATTERN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
 
 const ACTION_FIELDS = Object.freeze({
