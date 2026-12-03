@@ -45,6 +45,14 @@ function project(events) {
         }
       }
     }
+    if (event.type === 'escrow.funded') {
+      const contract = contracts.get(data.contractId);
+      if (contract) {
+        contracts.set(contract.id, { ...contract, status: 'funded', fundedAt: event.at });
+        const task = tasks.get(contract.taskId);
+        if (task) tasks.set(task.id, { ...task, status: 'funded' });
+      }
+    }
     if (event.type === 'task.cancelled') {
       const task = tasks.get(data.taskId);
       if (task) tasks.set(task.id, { ...task, status: 'cancelled' });
