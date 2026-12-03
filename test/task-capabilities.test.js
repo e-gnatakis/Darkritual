@@ -1,3 +1,4 @@
+// DARK RITUAL TEST MODULE: Tests for manifest schema validation, expiry, tool/resource/domain allowlists, budgets and bounded delegation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createTaskCapabilityManifest, evaluateTaskCapability } from '../src/core/task-capabilities.js';
