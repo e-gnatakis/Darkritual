@@ -1,3 +1,6 @@
+/** DARK RITUAL MODULE
+ * Strict canonical JSON hashing and replay-key lookup. It detects duplicate commands but does not authorize the principal or validate business rules.
+ */
 import { createHash } from 'node:crypto';
 
 const MAX_CANONICAL_DEPTH = 64;
