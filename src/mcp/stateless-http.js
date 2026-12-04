@@ -133,17 +133,18 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
 
     try {
       const authorization = request.headers?.authorization;
-      const tenantSelection = tenantSelectionForRequest
-        ? await tenantSelectionForRequest(request)
-        : undefined;
-
       server = await createRequestScopedMcpServer({
         authorization,
         authenticator: trustedConfig.authenticator,
         registerTools: trustedConfig.registerTools,
         ...(trustedConfig.serverInfo === undefined ? {} : { serverInfo: trustedConfig.serverInfo }),
         ...(trustedConfig.clock === undefined ? {} : { clock: trustedConfig.clock }),
-        ...(tenantSelection === undefined ? {} : { tenantSelection }),
+        ...(trustedConfig.tenantSelectionForRequest === undefined
+          ? {}
+          : {
+              tenantSelectionForRequest: principalContext =>
+                trustedConfig.tenantSelectionForRequest(request, principalContext)
+            }),
         ...(trustedConfig.tenantAccessControl === undefined
           ? {}
           : { tenantAccessControl: trustedConfig.tenantAccessControl })
