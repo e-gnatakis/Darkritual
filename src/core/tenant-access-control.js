@@ -202,6 +202,32 @@ export class TenantAccessControl {
     return scoped;
   }
 
+  /**
+   * Revalidate a previously minted tenant capability against current membership
+   * state. Service boundaries should await this on every private operation so
+   * revocation or role changes take effect immediately on this process.
+   */
+  async assertCurrentTenantContext(context, {
+    tenantId: expectedTenantId,
+    minimumRole = 'viewer'
+  } = {}) {
+    const scoped = assertTenantContext(context, {
+      tenantId: expectedTenantId,
+      minimumRole,
+      clock: this.#clock
+    });
+    const { tenants, memberships } = await this.#state();
+    const membership = memberships.get(scoped.tenantId)?.get(scoped.principalId);
+    if (!tenants.has(scoped.tenantId) || !membership || membership.status !== 'active') {
+      throw new Error('tenant_access_denied');
+    }
+    if (membership.role !== scoped.role) throw new Error('tenant_context_stale');
+    if (ROLE_RANK[membership.role] < ROLE_RANK[minimumRole]) {
+      throw new Error('tenant_role_insufficient');
+    }
+    return scoped;
+  }
+
   async listTenants(context) {
     const actor = this.#actor(context);
     const { tenants, memberships } = await this.#state();
