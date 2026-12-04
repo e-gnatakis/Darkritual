@@ -379,19 +379,20 @@ export class TaskDelivery {
     const contract = task.contractId ? contracts.get(task.contractId) : null;
     const isCustomer = task.customerPrincipalId === actor.id;
     const isContractedProvider = contract?.providerPrincipalId === actor.id;
-    const isResolver = this.#disputeResolverPrincipalId === actor.id && Boolean(task.disputeId);
-    if (!isCustomer && !isContractedProvider && !isResolver) throw new Error('task_access_denied');
+    const isResolver = isResolverPrincipal && Boolean(task.disputeId);
+    const isCustomerTenant = Boolean(tenantScope && contract?.customerTenantId === tenantScope.tenantId);
+    const isProviderTenant = Boolean(tenantScope && contract?.providerTenantId === tenantScope.tenantId);
+
     if (tenantScope) {
-      const expectedTenantId = isCustomer ? task.customerTenantId : contract?.providerTenantId;
-      if (!expectedTenantId || expectedTenantId !== tenantScope.tenantId) {
-        throw new Error('tenant_scope_mismatch');
-      }
+      if (!isCustomerTenant && !isProviderTenant) throw new Error('tenant_scope_mismatch');
+    } else if (!isCustomer && !isContractedProvider && !isResolver) {
+      throw new Error('task_access_denied');
     }
+
     return {
       ...structuredClone(task),
       contract: contract ? structuredClone(contract) : null,
       delivery: task.deliveryId ? structuredClone(deliveries.get(task.deliveryId)) : null,
       dispute: task.disputeId ? structuredClone(disputes.get(task.disputeId)) : null
     };
-  }
-}
+  }}
