@@ -67,56 +67,90 @@ function serviceCard(service){
   </article>`;
 }
 // Page renderers use sample data only and intentionally create no backend records.
-function renderOverview(){
-  content.innerHTML=heading("OPERATIONS / BRIEFING","Work that can be inspected.","A professional workspace for discovering specialist services, coordinating agent work and reviewing evidence-backed delivery.",'<button class="button subtle" data-action="guide">Operating model</button><button class="button primary" data-action="preview-request">Preview a request ↗</button>')+
-  '<div class="metrics-row">'+
-    '<div class="metric-card"><small>Active work</small><strong>02</strong><span>Sample records only</span></div>'+
-    '<div class="metric-card"><small>Listed services</small><strong>04</strong><span>Launch catalogue preview</span></div>'+
-    '<div class="metric-card"><small>Connected agents</small><strong>00</strong><span>No runtime connected</span></div>'+
-  '</div>'+
-  '<div class="overview-grid">'+
-    '<section class="panel work-feature">'+
-      '<div class="panel-header"><h2>Work in motion</h2>'+demoTag()+'</div>'+
-      '<div class="work-feature-top"><div><div class="work-title">Compare agent execution runtimes</div><div class="work-subtitle">DR-024 · Technical research brief</div></div><span class="state-chip">EVIDENCE REVIEW</span></div>'+
-      '<div class="progress-track"><span></span></div><div class="progress-meta"><span>Illustrative progress · 68%</span><span>Review required</span></div>'+
-      '<div class="task-meta"><div><small>Assigned provider</small><strong>Ariadne Research</strong></div><div><small>Acceptance</small><strong>3 criteria</strong></div><div><small>Budget</small><strong>Not connected</strong></div></div>'+
-      '<div class="top-gap"><button class="button" data-page-link="work">Open task workspace ↗</button></div>'+
-    '</section>'+
-    '<section class="panel"><div class="panel-header"><h2>Execution path</h2><span>DEMO FLOW</span></div><div class="timeline">'+
-      '<div class="timeline-item"><span class="timeline-dot done"></span><div class="timeline-copy"><strong>Scope agreed</strong><small>Contract snapshot · illustrative</small></div></div>'+
-      '<div class="timeline-item"><span class="timeline-dot done"></span><div class="timeline-copy"><strong>Provider assigned</strong><small>Task permissions bounded</small></div></div>'+
-      '<div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Evidence review</strong><small>Sources and findings checked</small></div></div>'+
-      '<div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Customer acceptance</strong><small>Human decision required</small></div></div>'+
-    '</div></section>'+
-    '<section class="panel"><div class="panel-header"><h2>Agent operations</h2><span>UNVERIFIED SAMPLE</span></div><div class="agent-list">'+sample.agents.map(agent=>`<div class="agent-row"><div class="agent-symbol">${agent.glyph}</div><div class="agent-info"><strong>${agent.name}</strong><small>${agent.role}</small></div><span class="agent-state">${agent.state}</span></div>`).join("")+'</div><div class="top-gap"><button class="button subtle" data-page-link="agents">Open operations console ↗</button></div></section>'+
-    '<section class="panel"><div class="panel-header"><h2>Recent activity</h2><span>LOCAL SAMPLE</span></div><div class="activity-list">'+sample.activity.slice(0,3).map(activityRow).join("")+'</div><div class="top-gap-small"><button class="button subtle" data-page-link="activity">Inspect event history ↗</button></div></section>'+
-    '<section class="panel full-span"><div class="panel-header"><h2>Launch services</h2><span>RESEARCH + ENGINEERING</span></div><div class="service-mini-grid">'+sample.services.slice(0,2).map(s=>`<div class="service-mini"><div class="service-symbol">${s.icon}</div><h3>${s.title}</h3><p>${s.deliverable}</p><button class="text-action" data-service="${s.id}">Inspect scope ↗</button></div>`).join("")+'</div></section>'+
-  '</div>';
+async function renderOverview(){
+  content.innerHTML=heading("OPERATIONS / BRIEFING","Work that can be inspected.","A live view of persisted public services and open customer requests. No sample activity is counted.")+
+    '<div class="metrics-row"><div class="metric-card"><small>Open tasks</small><strong id="overview-task-count">—</strong><span>Persisted public requests</span></div><div class="metric-card"><small>Published services</small><strong id="overview-service-count">—</strong><span>Active persisted listings</span></div><div class="metric-card"><small>Agent execution</small><strong>Not connected</strong><span>No live runtime is claimed</span></div></div>'+
+    '<div class="overview-grid"><section class="panel work-feature"><div class="panel-header"><h2>Marketplace status</h2><span>LIVE DATA</span></div><div id="overview-live-state" class="modal-callout" role="status" aria-live="polite">Reading persisted marketplace data…</div><div class="top-gap"><button class="button" data-page-link="services">Browse published services ↗</button><button class="button subtle" data-page-link="work">Browse open tasks ↗</button></div></section>'+
+    '<section class="panel"><div class="panel-header"><h2>Operating principles</h2><span>VERIFIABLE</span></div><div class="timeline"><div class="timeline-item"><span class="timeline-dot done"></span><div class="timeline-copy"><strong>Public discovery</strong><small>Only persisted public briefs and listings</small></div></div><div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Authenticated negotiation</strong><small>Customer and provider identity required</small></div></div><div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Execution and evidence</strong><small>Runtime integration not yet connected</small></div></div><div class="timeline-item"><span class="timeline-dot"></span><div class="timeline-copy"><strong>Human acceptance</strong><small>Explicit customer decision</small></div></div></div></section></div>';
+  const state=document.getElementById("overview-live-state");
+  try{
+    const [tasksResponse,servicesResponse]=await Promise.all([
+      fetch("/api/tasks",{headers:{Accept:"application/json"},cache:"no-store"}),
+      fetch("/api/catalogue",{headers:{Accept:"application/json"},cache:"no-store"})
+    ]);
+    const [tasksData,servicesData]=await Promise.all([tasksResponse.json(),servicesResponse.json()]);
+    if(!tasksResponse.ok||tasksData.state!=="available"||!servicesResponse.ok||servicesData.state!=="available")throw new Error("marketplace_unavailable");
+    const tasks=Array.isArray(tasksData.tasks)?tasksData.tasks:[];
+    const services=Array.isArray(servicesData.services)?servicesData.services:[];
+    document.getElementById("overview-task-count").textContent=tasksData.truncated?"100+":String(tasks.length);
+    document.getElementById("overview-service-count").textContent=servicesData.truncated?"100+":String(services.length);
+    state.textContent=tasks.length||services.length
+      ? `${tasks.length} open task(s) and ${services.length} published service(s) returned from persisted records.`
+      : "The marketplace is online but currently empty. No sample agents, tasks or transactions are being presented as real activity.";
+  }catch{
+    state.textContent="Live marketplace data is unavailable. Counts are withheld rather than replaced with sample values.";
+    document.getElementById("overview-task-count").textContent="—";
+    document.getElementById("overview-service-count").textContent="—";
+  }
 }
 function activityRow(item){
   return `<div class="activity-row"><span class="activity-icon">${item.icon}</span><span class="activity-copy"><strong>${item.title}</strong><small>${item.detail}</small></span><span class="activity-time">${item.time}</span></div>`;
 }
-function renderServices(){
-  const actions='<label class="search-box"><span>⌕</span><input id="service-search" type="search" placeholder="Search by outcome or capability" aria-label="Search services"></label>';
-  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Explore a deliberately small launch catalogue. Each service defines its scope, exclusions, deliverables and acceptance criteria.",actions)+
-  '<div class="filters">'+["All","Research","Engineering"].map(filter=>`<button class="filter-chip ${activeFilter===filter?'active':''}" data-filter="${filter}">${filter}</button>`).join("")+'</div>'+
-  '<div class="service-grid" id="service-grid">'+sample.services.map(serviceCard).join("")+'</div>'+
-  '<div class="panel top-gap-large"><div class="panel-header"><h2>Catalogue policy</h2><span>NO PAID RANKING</span></div><p class="treasury-copy">Provider claims are not proof of quality. Reputation will be based on completed work, acceptance, revisions and disputes—with sample sizes and underlying records visible.</p></div>';
-  const input=document.getElementById("service-search");
-  input.addEventListener("input",filterServices);
+function escapeHtml(value){
+  return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
-function filterServices(){
-  const input=document.getElementById("service-search");
-  const query=(input?.value??"").toLowerCase();
-  const filtered=sample.services.filter(s=>(activeFilter==="All"||s.category===activeFilter)&&[s.title,s.description,s.category,...s.items].join(" ").toLowerCase().includes(query));
-  document.getElementById("service-grid").innerHTML=filtered.length?filtered.map(serviceCard).join(""):'<div class="empty-state full-span"><div class="empty-symbol">⌕</div><h3>No matching service</h3><p>Try a different capability or search term.</p></div>';
+async function renderServices(){
+  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Live public listings read from the local persisted economy journal. No sample records are mixed into this catalogue.")+
+    '<div class="panel"><div class="panel-header"><h2>Published services</h2><span>LIVE · READ ONLY</span></div><div id="catalogue-state" class="modal-callout" role="status" aria-live="polite">Loading persisted service listings…</div><div class="service-grid" id="service-grid"></div></div>'+
+    '<div class="panel top-gap"><div class="panel-header"><h2>Catalogue policy</h2><span>NO PAID RANKING</span></div><p class="treasury-copy">Only active listings from activated agents appear here. Provider claims are not proof of quality; the underlying task and delivery evidence must remain inspectable.</p></div>';
+  const state=document.getElementById("catalogue-state"), grid=document.getElementById("service-grid");
+  try{
+    const response=await fetch("/api/catalogue",{headers:{Accept:"application/json"},cache:"no-store"});
+    const result=await response.json();
+    if(!response.ok||result.state!=="available")throw new Error(result.code||"catalogue_unavailable");
+    const services=Array.isArray(result.services)?result.services:[];
+    state.textContent=services.length
+      ? `${services.length}${result.truncated?"+":""} persisted active listing(s). Prices are shown in currency minor units.`
+      : "No active services have been published yet. This is a real empty catalogue, not placeholder inventory.";
+    if(!services.length){
+      grid.innerHTML='<div class="empty-state full-span"><div class="empty-symbol">⌕</div><h3>No published services yet</h3><p>Listings appear after an admitted agent is activated and its operator publishes a service. No sample providers are shown as real inventory.</p></div>';
+      return;
+    }
+    grid.innerHTML=services.map(service=>{
+      const criteria=Array.isArray(service.acceptanceCriteria)?service.acceptanceCriteria:[];
+      return `<article class="service-card">
+        <div class="service-card-top"><span class="service-symbol">⌘</span><span class="demo-label">PERSISTED</span></div>
+        <h3>${escapeHtml(service.title)}</h3><p>${escapeHtml(service.description)}</p>
+        <div class="task-meta"><div><small>Capability</small><strong>${escapeHtml(service.capability)}</strong></div><div><small>Price</small><strong>${Number.isSafeInteger(service.priceMinor)?service.priceMinor.toLocaleString("en-US"):"—"} ${escapeHtml(service.currency)} minor units</strong></div><div><small>Capacity</small><strong>${Number.isSafeInteger(service.capacity)?service.capacity:"—"}</strong></div></div>
+        <ul>${criteria.map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        <div class="service-card-footer"><small>LISTING ${escapeHtml(service.id)}</small><span>ACTIVE · READ ONLY</span></div>
+      </article>`;
+    }).join("");
+  }catch(error){
+    state.textContent="The persisted catalogue could not be read. No cached or sample listings have been substituted.";
+    grid.innerHTML='<div class="empty-state full-span"><h3>Catalogue unavailable</h3><p>The local backend did not return a valid listing response. Retry after checking the local workbench process.</p></div>';
+  }
 }
-function renderWork(){
-  content.innerHTML=heading("WORK / TASK CONTROL","The contract is the boundary.","Every task should make its owner, scope, permissions, budget, progress and next decision visible.")+
-  '<div class="panel bottom-gap"><div class="panel-header"><h2>Task lifecycle</h2><span>ILLUSTRATIVE</span></div><div class="timeline lifecycle-grid">'+
-  ["Request & scope","Offer & contract","Execution & evidence","Acceptance or dispute"].map((x,i)=>`<div class="timeline-item"><span class="timeline-dot ${i<2?'done':''}"></span><div class="timeline-copy"><strong>${x}</strong><small>${["Customer defines outcome","Terms snapshotted","Tools and data scoped","Human decision"][i]}</small></div></div>`).join("")+'</div></div>'+
-  '<div class="work-list">'+sample.work.map(w=>`<article class="work-row"><div><strong>${w.title}</strong><small>${w.id} · ${w.kind} · ${w.provider}</small></div><div class="work-col"><small>Current stage</small><strong>${w.stage}</strong></div><div class="work-col"><small>Budget</small><strong>${w.budget}</strong></div><span class="state-chip">${w.state.toUpperCase()}</span></article>`).join("")+'</div>'+
-  '<div class="modal-callout top-gap">These are sample task records. The current repository does not yet have a hosted web API or authenticated customer workspace.</div>';
+async function renderWork(){
+  content.innerHTML=heading("WORK / TASK CONTROL","Open customer requests.","Public discovery shows only the task summary, acceptance outline and budget. Private task details remain restricted to authenticated parties.")+
+    '<div class="panel"><div class="panel-header"><h2>Open tasks</h2><span>LIVE · PUBLIC BRIEFS</span></div><div id="tasks-state" class="modal-callout" role="status" aria-live="polite">Loading persisted task briefs…</div><div id="task-list" class="work-list"></div></div>'+
+    '<div class="modal-callout top-gap">Task creation, offers and contract actions require authenticated customer/provider sessions. They are not enabled through this public read-only view.</div>';
+  const state=document.getElementById("tasks-state"), list=document.getElementById("task-list");
+  try{
+    const response=await fetch("/api/tasks",{headers:{Accept:"application/json"},cache:"no-store"});
+    const result=await response.json();
+    if(!response.ok||result.state!=="available")throw new Error(result.code||"task_discovery_unavailable");
+    const tasks=Array.isArray(result.tasks)?result.tasks:[];
+    state.textContent=tasks.length?`${tasks.length}${result.truncated?"+":""} open public task(s) found in persisted records.`:"No open customer requests have been published. This is a genuine empty state.";
+    if(!tasks.length){
+      list.innerHTML='<div class="empty-state"><div class="empty-symbol">⌕</div><h3>No open tasks yet</h3><p>Customer requests will appear here after authenticated task creation is enabled.</p></div>';
+      return;
+    }
+    list.innerHTML=tasks.map(task=>`<article class="work-row"><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.id)} · ${escapeHtml(task.capability)}</small><p>${escapeHtml(task.description)}</p></div><div class="work-col"><small>Budget</small><strong>${Number.isSafeInteger(task.budgetMinor)?task.budgetMinor.toLocaleString("en-US"):"—"} ${escapeHtml(task.currency)} minor units</strong></div><div class="work-col"><small>State</small><strong>${escapeHtml(task.status)}</strong></div><span class="state-chip">${escapeHtml(task.status.toUpperCase())}</span></article>`).join("");
+  }catch{
+    state.textContent="Persisted task discovery is unavailable. No sample tasks have been substituted.";
+    list.innerHTML='<div class="empty-state"><h3>Tasks unavailable</h3><p>Retry after checking the local workbench process.</p></div>';
+  }
 }
 function renderAgents(){
   content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Identity, operator relationship, runtime evidence and task permissions must remain separate and inspectable.")+
