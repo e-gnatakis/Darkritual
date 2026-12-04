@@ -124,9 +124,19 @@ export async function createRequestScopedMcpServer(options) {
   assertRequestActive();
   const server = new McpServer(serverInfo);
   const context = Object.freeze({ principalContext, tenantContext });
-  const registration = registerTools(server, context);
-  if (registration && typeof registration.then === 'function') {
-    throw new Error('mcp_tool_registration_must_be_synchronous');
+  try {
+    const registration = registerTools(server, context);
+    if (registration && typeof registration.then === 'function') {
+      // Observe a rejected thenable so a deliberately invalid async registrar
+      // cannot create an unhandled rejection after this factory fails closed.
+      Promise.resolve(registration).catch(() => {});
+      throw new Error('mcp_tool_registration_must_be_synchronous');
+    }
+    return server;
+  } catch (error) {
+    // The transport adapter never receives this partially initialized server,
+    // so it cannot own cleanup. Close it here before propagating the failure.
+    try { await server.close(); } catch { /* preserve the registration failure */ }
+    throw error;
   }
-  return server;
 }
