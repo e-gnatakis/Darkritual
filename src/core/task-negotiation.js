@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
 import { requirePrincipalContext } from './principal-context.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
+import { createTenantMutationGuard } from './tenant-access-control.js';
 
 const STREAM_ID = 'economy:global';
 
@@ -148,9 +149,15 @@ export class TaskNegotiation {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #append(type, actor, payload) {
+  async #append(type, actor, payload, tenantContext = null) {
     const version = await this.#store.streamVersion(STREAM_ID);
-    return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
+    const guard = tenantContext && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return this.#store.append({
+      streamId: STREAM_ID, expectedVersion: version, type, actor, payload,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    });
   }
 
   async createTask(context, input, tenantContext) {
@@ -209,7 +216,7 @@ export class TaskNegotiation {
       expiresAt,
       createdAt: now.toISOString()
     };
-    await this.#append('task.created', actor, { task, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('task.created', actor, { task, ...(idempotency ? { idempotency } : {}) }, tenantContext);
     return structuredClone(task);
   }
 
@@ -283,7 +290,7 @@ export class TaskNegotiation {
       status: 'submitted',
       createdAt: now.toISOString()
     };
-    await this.#append('offer.submitted', actor, { offer, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('offer.submitted', actor, { offer, ...(idempotency ? { idempotency } : {}) }, tenantContext);
     return structuredClone(offer);
   }
 
@@ -296,7 +303,7 @@ export class TaskNegotiation {
     if (tenantScope && offer.providerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (offer.status !== 'submitted') throw new Error('offer_not_withdrawable');
     if (tasks.get(offer.taskId)?.status === 'contracted') throw new Error('task_already_contracted');
-    await this.#append('offer.withdrawn', actor, { offerId });
+    await this.#append('offer.withdrawn', actor, { offerId }, tenantContext);
     return { ...offer, status: 'withdrawn' };
   }
 
@@ -310,7 +317,7 @@ export class TaskNegotiation {
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
     if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (offer.status !== 'submitted' || task.status === 'contracted') throw new Error('offer_not_rejectable');
-    await this.#append('offer.rejected', actor, { offerId });
+    await this.#append('offer.rejected', actor, { offerId }, tenantContext);
     return { ...offer, status: 'rejected' };
   }
 
@@ -327,6 +334,10 @@ export class TaskNegotiation {
       streamId: STREAM_ID,
       type: 'task.contract_formed',
       actor,
+      ...(tenantContext && this.#tenantAccessControl ? {
+        guard: createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock }),
+        guardStreams: ['tenancy:global']
+      } : {}),
       decide: events => {
         if (idempotency) {
           const prior = findIdempotentEvent(events, idempotency);
@@ -392,7 +403,7 @@ export class TaskNegotiation {
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
     if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (!['open', 'negotiating'].includes(task.status)) throw new Error('task_not_cancellable');
-    await this.#append('task.cancelled', actor, { taskId });
+    await this.#append('task.cancelled', actor, { taskId }, tenantContext);
     return { ...task, status: 'cancelled' };
   }
 
