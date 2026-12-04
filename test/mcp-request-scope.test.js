@@ -75,13 +75,23 @@ test('does not accept caller-supplied principal contexts as identity', async () 
   assert.equal(invoked, false);
 });
 
-test('rejects asynchronous tool registration rather than returning a partially initialized server', async () => {
+test('closes the request-scoped server when synchronous tool registration throws', async () => {
   await assert.rejects(createRequestScopedMcpServer({
     authorization: 'Bearer alice-account.signature',
     authenticator: makeAuthenticator(),
-    registerTools: async () => {},
+    registerTools: () => { throw new Error('registration_failed'); },
+    clock: () => new Date(now)
+  }), /registration_failed/);
+});
+
+test('rejects asynchronous tool registration and observes its rejected promise', async () => {
+  await assert.rejects(createRequestScopedMcpServer({
+    authorization: 'Bearer alice-account.signature',
+    authenticator: makeAuthenticator(),
+    registerTools: () => Promise.reject(new Error('async_registration_failed')),
     clock: () => new Date(now)
   }), /mcp_tool_registration_must_be_synchronous/);
+  await new Promise(resolve => setImmediate(resolve));
 });
 
 test('binds a selected tenant only after checking current authenticated membership', async t => {
