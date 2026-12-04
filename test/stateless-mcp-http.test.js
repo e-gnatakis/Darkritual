@@ -69,7 +69,7 @@ test('each HTTP JSON-RPC request authenticates independently and binds tools to 
   });
   const url = await withHttpHandler(t, handler);
 
-  const alice = await postMcp(url, 'valid-alice', {
+  const alice = await postMcp(url, 'valid-alice-account-token', {
     jsonrpc: '2.0', id: 1, method: 'tools/call',
     params: { name: 'whoami', arguments: {} }
   });
@@ -77,7 +77,7 @@ test('each HTTP JSON-RPC request authenticates independently and binds tools to 
   const aliceBody = await alice.json();
   assert.equal(aliceBody.result.content[0].text, seen[0]);
 
-  const bob = await postMcp(url, 'valid-bob', {
+  const bob = await postMcp(url, 'valid-bob-account-token', {
     jsonrpc: '2.0', id: 2, method: 'tools/call',
     params: { name: 'whoami', arguments: {} }
   });
