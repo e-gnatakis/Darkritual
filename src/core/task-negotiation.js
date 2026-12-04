@@ -426,25 +426,30 @@ export class TaskNegotiation {
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
-    if (task.customerPrincipalId !== actor.id && contract?.providerPrincipalId !== actor.id) {
+
+    // Tenant members may read work shared with their tenant; the capability is
+    // revalidated above and its principal must match the authenticated caller.
+    const isCustomerTenant = Boolean(tenantScope && task.customerTenantId === tenantScope.tenantId);
+    const isProviderTenant = Boolean(tenantScope && contract?.providerTenantId === tenantScope.tenantId);
+    const isCustomerPrincipal = task.customerPrincipalId === actor.id;
+    const isProviderPrincipal = contract?.providerPrincipalId === actor.id;
+    if (tenantScope) {
+      if (!isCustomerTenant && !isProviderTenant) throw new Error('tenant_scope_mismatch');
+    } else if (!isCustomerPrincipal && !isProviderPrincipal) {
       throw new Error('task_access_denied');
     }
-    if (tenantScope) {
-      const expectedTenantId = task.customerPrincipalId === actor.id
-        ? task.customerTenantId
-        : contract?.providerTenantId;
-      if (expectedTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
-    }
+
     return {
       ...structuredClone(task),
       offers: [...offers.values()]
         .filter(item => item.taskId === taskId)
-        .filter(item => actor.id === task.customerPrincipalId || item.providerPrincipalId === actor.id)
+        .filter(item => tenantScope
+          ? (isCustomerTenant || item.providerTenantId === tenantScope.tenantId)
+          : (isCustomerPrincipal || item.providerPrincipalId === actor.id))
         .map(item => structuredClone(item)),
       contract: contract ? structuredClone(contract) : null
     };
   }
-
   async listOpenTasks({ capability, currency, maxBudgetMinor } = {}) {
     if (maxBudgetMinor !== undefined && (!Number.isSafeInteger(maxBudgetMinor) || maxBudgetMinor < 0)) {
       throw new Error('invalid_max_budget');
