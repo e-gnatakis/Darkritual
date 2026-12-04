@@ -109,28 +109,49 @@ async function fixture(t) {
       }
     }
   ];
+  const negotiation = {
+    async getTaskForPrincipal(principalContext, taskId, tenantContext) {
+      assert.equal(principalContext.id, tenantContext.principalId);
+      assert.equal(taskId, taskView.id);
+      return structuredClone(taskView);
+    }
+  };
+  const delivery = {
+    async getTaskForPrincipal(principalContext, taskId, tenantContext) {
+      assert.equal(principalContext.id, tenantContext.principalId);
+      assert.equal(taskId, taskView.id);
+      return structuredClone(deliveryView);
+    }
+  };
+  const passportEventStore = {
+    async read({ streamId }) {
+      assert.equal(streamId, 'economy:global');
+      return structuredClone(events);
+    }
+  };
+  const build = (principalContext, tenantContext, extra = {}) => createTenantWorkPassport({
+    tenantAccessControl: access,
+    tenantContext,
+    principalContext,
+    taskId: taskView.id,
+    negotiation,
+    delivery,
+    eventStore: passportEventStore,
+    ...extra
+  });
+
   return {
     access, customer, provider, customerScope, providerScope, unrelatedScope,
-    customerTenant, providerTenant, taskView, deliveryView, events
+    customerTenant, providerTenant, taskView, deliveryView, events, build
   };
 }
 
 test('customer and provider tenant members receive only their tenant-visible passport timeline', async t => {
   const f = await fixture(t);
-  const customerPassport = await createTenantWorkPassport({
-    tenantAccessControl: f.access,
-    tenantContext: f.customerScope,
-    taskView: f.taskView,
-    deliveryView: f.deliveryView,
-    events: f.events,
+  const customerPassport = await f.build(f.customer, f.customerScope, {
     generatedAt: '2026-12-04T16:00:00.000Z'
   });
-  const providerPassport = await createTenantWorkPassport({
-    tenantAccessControl: f.access,
-    tenantContext: f.providerScope,
-    taskView: f.taskView,
-    deliveryView: f.deliveryView,
-    events: f.events,
+  const providerPassport = await f.build(f.provider, f.providerScope, {
     generatedAt: '2026-12-04T16:00:00.000Z'
   });
 
@@ -144,13 +165,7 @@ test('customer and provider tenant members receive only their tenant-visible pas
 test('same principal cannot export a contract through an unrelated tenant scope', async t => {
   const f = await fixture(t);
   await assert.rejects(
-    createTenantWorkPassport({
-      tenantAccessControl: f.access,
-      tenantContext: f.unrelatedScope,
-      taskView: f.taskView,
-      deliveryView: f.deliveryView,
-      events: f.events
-    }),
+    f.build(f.customer, f.unrelatedScope),
     /work_passport_tenant_access_denied/
   );
 });
@@ -162,13 +177,7 @@ test('revoked tenant membership invalidates an already-issued passport scope', a
   await f.access.revokeMembership(f.provider, f.providerTenant.id, f.customer.id);
 
   await assert.rejects(
-    createTenantWorkPassport({
-      tenantAccessControl: f.access,
-      tenantContext: memberScope,
-      taskView: f.taskView,
-      deliveryView: f.deliveryView,
-      events: f.events
-    }),
+    f.build(f.customer, memberScope),
     /tenant_access_denied/
   );
 });
