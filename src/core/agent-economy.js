@@ -65,8 +65,9 @@ export class AgentEconomyDirectory {
     this.#store = eventStore;
     this.#clock = clock;
     this.#admissionVerifier = admissionVerifier;
-    if (tenantAccessControl !== null && typeof tenantAccessControl.assertCurrentTenantContext !== 'function') {
-      throw new TypeError('invalid_tenant_access_control');
+    if (tenantAccessControl !== null && (typeof tenantAccessControl.assertCurrentTenantContext !== 'function' ||
+        requireAuthenticatedPrincipalContext !== true)) {
+      throw new TypeError('tenant_access_requires_authenticated_principals');
     }
     this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
     this.#tenantAccessControl = tenantAccessControl;
@@ -236,9 +237,9 @@ export class AgentEconomyDirectory {
     return { ...listing, status, version: listing.version + 1 };
   }
 
-  async listAgents({ capability, includeInactive = false, tenantContext } = {}) {
+  async listAgents({ capability, includeInactive = false, tenantContext, principalContext } = {}) {
     const tenantScope = includeInactive && this.#tenantAccessControl
-      ? await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, { minimumRole: 'member' })
+      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
       : null;
     const { agents } = await this.#state();
     return [...agents.values()]
@@ -248,12 +249,12 @@ export class AgentEconomyDirectory {
       .map(agent => structuredClone(agent));
   }
 
-  async listListings({ capability, currency, maxPriceMinor, includePaused = false, tenantContext } = {}) {
+  async listListings({ capability, currency, maxPriceMinor, includePaused = false, tenantContext, principalContext } = {}) {
     if (maxPriceMinor !== undefined && (!Number.isSafeInteger(maxPriceMinor) || maxPriceMinor < 0)) {
       throw new Error('invalid_max_price');
     }
     const tenantScope = includePaused && this.#tenantAccessControl
-      ? await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, { minimumRole: 'member' })
+      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
       : null;
     const { agents, listings } = await this.#state();
     return [...listings.values()]
