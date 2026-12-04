@@ -11,7 +11,8 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
-const now = new Date('2026-12-04T19:30:00.000Z');
+// Use a fresh test-run clock so synthetic credentials do not expire as the calendar advances.
+const now = new Date();
 
 function makeAuthenticator() {
   return createPrincipalContextAuthenticator({
