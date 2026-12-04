@@ -2,15 +2,13 @@
  * Local double-entry accounting simulation for task reservations and settlement. Balances are test values only; no real asset, custody or blockchain transaction is involved.
  */
 import { randomUUID } from 'node:crypto';
+import { requirePrincipalContext } from './principal-context.js';
 
 const STREAM_ID = 'economy:global';
 const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
 
-function principal(context) {
-  if (!context || context.type !== 'principal' || typeof context.id !== 'string' || context.id.trim().length < 3) {
-    throw new Error('authenticated_principal_required');
-  }
-  return { type: 'principal', id: context.id };
+function principal(context, options) {
+  return requirePrincipalContext(context, options);
 }
 
 function validAmount(amount) {
@@ -89,17 +87,20 @@ export class SimulatedEscrowLedger {
   #store;
   #clock;
   #allowSimulatedCredits;
+  #requireAuthenticatedPrincipalContext;
 
-  constructor({ eventStore, clock = () => new Date(), allowSimulatedCredits = false } = {}) {
+  constructor({ eventStore, clock = () => new Date(), allowSimulatedCredits = false, requireAuthenticatedPrincipalContext = false } = {}) {
     if (!eventStore || typeof eventStore.transact !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
-    if (typeof clock !== 'function' || typeof allowSimulatedCredits !== 'boolean') {
+    if (typeof clock !== 'function' || typeof allowSimulatedCredits !== 'boolean' ||
+        typeof requireAuthenticatedPrincipalContext !== 'boolean') {
       throw new TypeError('invalid_ledger_configuration');
     }
     this.#store = eventStore;
     this.#clock = clock;
     this.#allowSimulatedCredits = allowSimulatedCredits;
+    this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
   }
 
   async #state() {
@@ -112,7 +113,7 @@ export class SimulatedEscrowLedger {
 
   async creditSimulatedBalance(context, currency, amountMinor, reference) {
     if (!this.#allowSimulatedCredits) throw new Error('simulated_credit_disabled');
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency) ||
         !validAmount(amountMinor) || typeof reference !== 'string' ||
         reference.trim().length < 3 || reference.length > 120) {
@@ -147,7 +148,7 @@ export class SimulatedEscrowLedger {
   }
 
   async fundContract(context, contractId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (typeof contractId !== 'string' || contractId.length > 100) throw new Error('invalid_contract_id');
 
     return this.#transact('escrow.funded', actor, events => {
@@ -186,7 +187,7 @@ export class SimulatedEscrowLedger {
   }
 
   async settleAcceptedContract(context, contractId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (typeof contractId !== 'string' || contractId.length > 100) throw new Error('invalid_contract_id');
 
     return this.#transact('escrow.settled', actor, events => {
@@ -265,7 +266,7 @@ export class SimulatedEscrowLedger {
   }
 
   async getAvailableBalance(context, currency) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) throw new Error('invalid_currency');
     const { transactions } = await this.#state();
     return accountBalance(transactions, 'principal:' + actor.id + ':available', currency);
@@ -286,7 +287,7 @@ export class SimulatedEscrowLedger {
   }
 
   async getTransactions(context) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const { transactions } = await this.#state();
     return transactions
       .filter(item => item.accountPrincipalId === actor.id || item.participantPrincipalIds?.includes(actor.id))
