@@ -1,7 +1,7 @@
 // DARK RITUAL TEST MODULE: Authenticated stateless MCP HTTP request isolation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createServer } from 'node:http';
+import { createServer, request as httpRequest } from 'node:http';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,6 +45,29 @@ async function withHttpHandler(t, createHandler) {
   const url = `http://127.0.0.1:${address.port}/mcp`;
   t.after(() => new Promise(resolve => httpServer.close(resolve)));
   return url;
+}
+
+
+function rawPost(url, headers, body) {
+  const target = new URL(url);
+  return new Promise((resolve, reject) => {
+    const request = httpRequest({
+      hostname: target.hostname,
+      port: target.port,
+      path: target.pathname,
+      method: 'POST',
+      headers
+    }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => resolve({
+        status: response.statusCode,
+        json: async () => JSON.parse(Buffer.concat(chunks).toString('utf8'))
+      }));
+    });
+    request.once('error', reject);
+    request.end(body);
+  });
 }
 
 async function postMcp(url, token, body) {
@@ -227,16 +250,12 @@ test('rejects forged Host and unapproved Origin headers before tool registration
   const body = JSON.stringify({
     jsonrpc: '2.0', id: 21, method: 'tools/list', params: {}
   });
-  const forgedHost = await fetch(url, {
-    method: 'POST',
-    headers: {
-      host: 'attacker.example.test',
-      authorization: 'Bearer valid-member-account-token',
-      'content-type': 'application/json',
-      accept: 'application/json, text/event-stream'
-    },
-    body
-  });
+  const forgedHost = await rawPost(url, {
+    host: 'attacker.example.test',
+    authorization: 'Bearer valid-member-account-token',
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream'
+  }, body);
   assert.equal(forgedHost.status, 403);
 
   const forgedOrigin = await fetch(url, {
