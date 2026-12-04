@@ -55,10 +55,17 @@ is possible without granting either party access to the other's tenant. Public
 task discovery remains sanitized; private task/contract reads require the
 appropriate party's current tenant scope.
 
-Delivery, disputes, ledger records, event-history filtering and MCP tenant
-selection are not yet tenant-scoped. The local MCP stdio adapter remains
-single-principal/local-only. Do not enable public multi-tenant service until
-every private operation in those services is tenant-enforced.
+Delivery submission, revision requests, acceptance, dispute opening and party
+private reads now require the correct customer or provider tenant scope. Delivery
+and dispute records retain the relevant tenant IDs. The configured neutral
+dispute resolver remains a platform-level privileged principal and can read
+cross-tenant dispute records by explicit server-side configuration; this is not
+a tenant member role and requires a separate audited resolver design for production.
+
+The simulated ledger, event-history filtering and MCP tenant selection are not
+yet tenant-scoped. The local MCP stdio adapter remains single-principal/local-only.
+Do not enable public multi-tenant service until every private operation in those
+services is tenant-enforced.
 
 The local JSONL journal is single-host prototype storage, not a production
 multi-tenant database. The atomic membership transaction relies on that store's
