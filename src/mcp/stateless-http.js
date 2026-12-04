@@ -160,8 +160,8 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
         ...(trustedConfig.tenantSelectionForRequest === undefined
           ? {}
           : {
-              tenantSelectionForRequest: principalContext =>
-                trustedConfig.tenantSelectionForRequest(request, principalContext)
+              tenantSelectionForRequest: (principalContext, { signal } = {}) =>
+                trustedConfig.tenantSelectionForRequest(request, principalContext, { signal })
             }),
         ...(trustedConfig.tenantAccessControl === undefined
           ? {}
