@@ -391,7 +391,7 @@ test('provider callback text cannot spoof authentication or tenant HTTP status c
     authenticator: makeAuthenticator(),
     allowedHosts: [host],
     tenantSelectionForRequest: () => {
-      throw new Error('tenant_access_denied: provider-internal-detail');
+      throw new Error('tenant_access_denied');
     },
     registerTools: () => { registrations += 1; }
   }));
