@@ -163,3 +163,21 @@ test('role changes invalidate previously issued tenant contexts', async t => {
   const newScope = await f.access.getTenantContext(member, tenant.id);
   assert.equal(newScope.role, 'viewer');
 });
+
+
+test('regranting the same role does not revive a revoked tenant context', async t => {
+  const f = await fixture(t);
+  const owner = await f.authenticate('owner-credential-000001');
+  const member = await f.authenticate('member-credential-000001');
+  const tenant = await f.access.createTenant(owner, 'Membership Generations');
+  await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  const oldScope = await f.access.getTenantContext(member, tenant.id);
+  await f.access.revokeMembership(owner, tenant.id, member.id);
+  await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  await assert.rejects(
+    f.access.assertCurrentTenantContext(oldScope, { tenantId: tenant.id }),
+    /tenant_context_stale/
+  );
+  const newScope = await f.access.getTenantContext(member, tenant.id);
+  assert.notEqual(newScope.membershipVersion, oldScope.membershipVersion);
+});
