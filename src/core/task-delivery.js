@@ -80,8 +80,9 @@ export class TaskDelivery {
   #clock;
   #disputeResolverPrincipalId;
   #requireAuthenticatedPrincipalContext;
+  #tenantAccessControl;
 
-  constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null, requireAuthenticatedPrincipalContext = false } = {}) {
+  constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null, requireAuthenticatedPrincipalContext = false, tenantAccessControl = null } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
@@ -90,10 +91,38 @@ export class TaskDelivery {
          (typeof disputeResolverPrincipalId !== 'string' || disputeResolverPrincipalId.trim().length < 3))) {
       throw new TypeError('invalid_delivery_configuration');
     }
+    if (tenantAccessControl !== null && (typeof tenantAccessControl.assertCurrentTenantContext !== 'function' ||
+        requireAuthenticatedPrincipalContext !== true)) {
+      throw new TypeError('tenant_access_requires_authenticated_principals');
+    }
     this.#store = eventStore;
     this.#clock = clock;
     this.#disputeResolverPrincipalId = disputeResolverPrincipalId;
     this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
+    this.#tenantAccessControl = tenantAccessControl;
+  }
+
+  async #tenantScope(actor, tenantContext, minimumRole = 'member') {
+    if (!this.#tenantAccessControl) return null;
+    // Only the tenant ID carried by the opaque capability is used for validation.
+    const scope = await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, {
+      tenantId: tenantContext?.tenantId,
+      minimumRole
+    });
+    if (scope.principalId !== actor.id) throw new Error('tenant_principal_mismatch');
+    return scope;
+  }
+
+  #assertPartyTenant(scope, actor, contract) {
+    if (!scope) return;
+    const expectedTenantId = actor.id === contract.customerPrincipalId
+      ? contract.customerTenantId
+      : actor.id === contract.providerPrincipalId
+        ? contract.providerTenantId
+        : null;
+    if (!expectedTenantId || expectedTenantId !== scope.tenantId) {
+      throw new Error('tenant_scope_mismatch');
+    }
   }
 
   async #state() {
@@ -109,8 +138,9 @@ export class TaskDelivery {
     return findIdempotentEvent(await this.#store.read({ streamId: STREAM_ID }), metadata);
   }
 
-  async submitDelivery(context, taskId, input) {
+  async submitDelivery(context, taskId, input, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!validateText(taskId, 80) || !input || !validateText(input.summary, 3000)) {
       throw new Error('invalid_delivery');
     }
@@ -123,7 +153,9 @@ export class TaskDelivery {
       evidenceRefs: input.evidenceRefs.map(ref => ref.trim())
     };
     const idempotency = createIdempotencyMetadata(
-      actor.id, input.idempotencyKey, 'delivery.submit', { taskId, ...normalizedInput }
+      actor.id, input.idempotencyKey, 'delivery.submit', {
+        taskId, ...normalizedInput, tenantId: tenantScope?.tenantId ?? null
+      }
     );
     const priorEvent = await this.#prior(idempotency);
     if (priorEvent) return structuredClone(priorEvent.payload.delivery);
@@ -133,6 +165,7 @@ export class TaskDelivery {
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
     const contract = contracts.get(task.contractId);
     if (contract.providerPrincipalId !== actor.id) throw new Error('provider_authorization_required');
+    this.#assertPartyTenant(tenantScope, actor, contract);
     if (!['funded', 'in_progress'].includes(task.status)) throw new Error('task_not_deliverable:' + task.status);
     const prior = task.deliveryId ? deliveries.get(task.deliveryId) : null;
     const revisionCount = task.revisionCount ?? 0;
@@ -141,6 +174,7 @@ export class TaskDelivery {
       taskId,
       contractId: contract.id,
       providerPrincipalId: actor.id,
+      ...(tenantScope ? { providerTenantId: tenantScope.tenantId } : {}),
       revision: revisionCount + 1,
       summary: normalizedInput.summary,
       evidenceRefs: normalizedInput.evidenceRefs,
@@ -152,12 +186,15 @@ export class TaskDelivery {
     return structuredClone(delivery);
   }
 
-  async requestRevision(context, taskId, reason, idempotencyKey) {
+  async requestRevision(context, taskId, reason, idempotencyKey, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!validateText(taskId, 80) || !validateText(reason, 1000)) throw new Error('invalid_revision_request');
     const normalizedReason = reason.trim();
     const idempotency = createIdempotencyMetadata(
-      actor.id, idempotencyKey, 'delivery.revision_request', { taskId, reason: normalizedReason }
+      actor.id, idempotencyKey, 'delivery.revision_request', {
+        taskId, reason: normalizedReason, tenantId: tenantScope?.tenantId ?? null
+      }
     );
     const priorEvent = await this.#prior(idempotency);
     if (priorEvent) return {
@@ -170,6 +207,7 @@ export class TaskDelivery {
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
     if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    this.#assertPartyTenant(tenantScope, actor, contracts.get(task.contractId));
     if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
     const revisionCount = task.revisionCount ?? 0;
     if (revisionCount >= 2) throw new Error('revision_limit_reached');
@@ -185,15 +223,19 @@ export class TaskDelivery {
     return { taskId, status: 'in_progress', revisionCount: revisionCount + 1 };
   }
 
-  async acceptDelivery(context, taskId, idempotencyKey) {
+  async acceptDelivery(context, taskId, idempotencyKey, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!validateText(taskId, 80)) throw new Error('invalid_task_id');
-    const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', { taskId });
+    const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', {
+      taskId, tenantId: tenantScope?.tenantId ?? null
+    });
     const priorEvent = await this.#prior(idempotency);
     const { tasks, contracts, deliveries } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || !task.contractId) throw new Error('task_contract_not_found');
     if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    this.#assertPartyTenant(tenantScope, actor, contracts.get(task.contractId));
     if (priorEvent) {
       const priorDelivery = deliveries.get(priorEvent.payload.deliveryId);
       if (!priorDelivery) throw new Error('accepted_delivery_projection_missing');
@@ -211,8 +253,9 @@ export class TaskDelivery {
     return { ...delivery, status: 'accepted', acceptedAt: acceptedEvent.at };
   }
 
-  async openDispute(context, taskId, reason, evidenceRefs = [], idempotencyKey) {
+  async openDispute(context, taskId, reason, evidenceRefs = [], idempotencyKey, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!validateText(taskId, 80) || !validateText(reason, 1500) ||
         !Array.isArray(evidenceRefs) || evidenceRefs.length > 10 ||
         evidenceRefs.some(ref => !validateText(ref, 2048))) {
@@ -222,7 +265,8 @@ export class TaskDelivery {
     const normalizedEvidenceRefs = evidenceRefs.map(ref => ref.trim());
     const idempotency = createIdempotencyMetadata(
       actor.id, idempotencyKey, 'dispute.open', {
-        taskId, reason: normalizedReason, evidenceRefs: normalizedEvidenceRefs
+        taskId, reason: normalizedReason, evidenceRefs: normalizedEvidenceRefs,
+        tenantId: tenantScope?.tenantId ?? null
       }
     );
     const priorEvent = await this.#prior(idempotency);
@@ -235,6 +279,7 @@ export class TaskDelivery {
     if (![contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id)) {
       throw new Error('task_party_authorization_required');
     }
+    this.#assertPartyTenant(tenantScope, actor, contract);
     if (!['submitted', 'in_progress'].includes(task.status)) throw new Error('task_not_disputable');
     if (task.disputeId || [...disputes.values()].some(item => item.taskId === taskId && item.status === 'open')) {
       throw new Error('dispute_already_open');
@@ -244,6 +289,9 @@ export class TaskDelivery {
       taskId,
       contractId: contract.id,
       openedByPrincipalId: actor.id,
+      ...(tenantScope ? { openedByTenantId: tenantScope.tenantId } : {}),
+      customerTenantId: contract.customerTenantId ?? null,
+      providerTenantId: contract.providerTenantId ?? null,
       reason: normalizedReason,
       evidenceRefs: normalizedEvidenceRefs,
       status: 'open',
@@ -321,8 +369,10 @@ export class TaskDelivery {
     };
   }
 
-  async getTaskForPrincipal(context, taskId) {
+  async getTaskForPrincipal(context, taskId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const isResolverPrincipal = this.#disputeResolverPrincipalId === actor.id;
+    const tenantScope = isResolverPrincipal ? null : await this.#tenantScope(actor, tenantContext);
     const { tasks, contracts, deliveries, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
@@ -331,6 +381,7 @@ export class TaskDelivery {
     const isContractedProvider = contract?.providerPrincipalId === actor.id;
     const isResolver = this.#disputeResolverPrincipalId === actor.id && Boolean(task.disputeId);
     if (!isCustomer && !isContractedProvider && !isResolver) throw new Error('task_access_denied');
+    if (tenantScope) this.#assertPartyTenant(tenantScope, actor, contract);
     return {
       ...structuredClone(task),
       contract: contract ? structuredClone(contract) : null,
