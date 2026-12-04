@@ -383,7 +383,7 @@ export class TaskDelivery {
       disputeId: dispute.id,
       resolution,
       idempotency
-    }, tenantScope);
+    });
     return structuredClone(resolution);
   }
 
