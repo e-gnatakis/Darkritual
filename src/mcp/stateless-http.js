@@ -35,11 +35,12 @@ function readConfiguration(value) {
 
 function writeJsonError(response, statusCode, code, message) {
   if (response.headersSent || response.destroyed) return;
-  response.writeHead(statusCode, {
+  const headers = {
     'content-type': 'application/json; charset=utf-8',
-    'cache-control': 'no-store',
-    'www-authenticate': statusCode === 401 ? 'Bearer' : undefined
-  });
+    'cache-control': 'no-store'
+  };
+  if (statusCode === 401) headers['www-authenticate'] = 'Bearer';
+  response.writeHead(statusCode, headers);
   response.end(JSON.stringify({
     jsonrpc: '2.0',
     error: { code, message },
