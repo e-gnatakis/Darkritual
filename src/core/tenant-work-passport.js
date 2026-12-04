@@ -5,6 +5,7 @@
  */
 import { filterTenantHistory } from './authorized-history.js';
 import { createWorkPassport } from './work-passport.js';
+import { assertAuthenticatedPrincipalContext } from './principal-context.js';
 
 const ECONOMY_STREAM = 'economy:global';
 
@@ -23,7 +24,8 @@ export async function createTenantWorkPassport({
   negotiation,
   delivery,
   eventStore,
-  generatedAt
+  generatedAt,
+  clock = () => new Date()
 } = {}) {
   if (!tenantAccessControl ||
       typeof tenantAccessControl.assertCurrentTenantContext !== 'function') {
@@ -40,6 +42,10 @@ export async function createTenantWorkPassport({
   if (!tenantContext || typeof tenantContext !== 'object') {
     throw new Error('tenant_context_required');
   }
+
+  // Independently require a module-minted, unexpired authenticated identity.
+  // This keeps the exporter safe even if a caller wires permissive local services.
+  assertAuthenticatedPrincipalContext(principalContext, { clock });
 
   // The expected ID comes from the opaque capability itself, not request data.
   const scope = await tenantAccessControl.assertCurrentTenantContext(tenantContext, {
