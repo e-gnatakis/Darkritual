@@ -110,8 +110,9 @@ export class TaskNegotiation {
   #clock;
   #platformFeeBps;
   #requireAuthenticatedPrincipalContext;
+  #tenantAccessControl;
 
-  constructor({ eventStore, directory, clock = () => new Date(), platformFeeBps = 0, requireAuthenticatedPrincipalContext = false } = {}) {
+  constructor({ eventStore, directory, clock = () => new Date(), platformFeeBps = 0, requireAuthenticatedPrincipalContext = false, tenantAccessControl = null } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function' ||
         typeof eventStore.transact !== 'function') {
       throw new TypeError('event_store_required');
@@ -123,8 +124,24 @@ export class TaskNegotiation {
     this.#store = eventStore;
     this.#directory = directory;
     this.#clock = clock;
+    if (tenantAccessControl !== null && (typeof tenantAccessControl.assertCurrentTenantContext !== 'function' ||
+        requireAuthenticatedPrincipalContext !== true)) {
+      throw new TypeError('tenant_access_requires_authenticated_principals');
+    }
     this.#platformFeeBps = platformFeeBps;
     this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
+    this.#tenantAccessControl = tenantAccessControl;
+  }
+
+  async #tenantScope(actor, tenantContext, minimumRole = 'member') {
+    if (!this.#tenantAccessControl) return null;
+    // The tenant ID comes from the opaque capability, never from task input.
+    const scope = await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, {
+      tenantId: tenantContext?.tenantId,
+      minimumRole
+    });
+    if (scope.principalId !== actor.id) throw new Error('tenant_principal_mismatch');
+    return scope;
   }
 
   async #state() {
@@ -136,8 +153,9 @@ export class TaskNegotiation {
     return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
   }
 
-  async createTask(context, input) {
+  async createTask(context, input, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const now = this.#clock();
     if (!input || !validateText(input.title, 120) || !validateText(input.description, 4000) ||
         !validateText(input.capability, 64) || !/^[a-z][a-z0-9-]{1,63}$/.test(input.capability)) {
@@ -164,7 +182,8 @@ export class TaskNegotiation {
           title: input.title, description: input.description, publicSummary: input.publicSummary ?? input.title,
           publicAcceptanceCriteria: input.publicAcceptanceCriteria ?? [],
           capability: input.capability, acceptanceCriteria: input.acceptanceCriteria,
-          budgetMinor: input.budgetMinor, currency: input.currency, expiresAt: input.expiresAt
+          budgetMinor: input.budgetMinor, currency: input.currency, expiresAt: input.expiresAt,
+          tenantId: tenantScope?.tenantId ?? null
         })
       : null;
     if (idempotency) {
@@ -177,6 +196,7 @@ export class TaskNegotiation {
     const task = {
       id: 'drt_' + randomUUID(),
       customerPrincipalId: actor.id,
+      ...(tenantScope ? { customerTenantId: tenantScope.tenantId } : {}),
       title: input.title.trim(),
       description: input.description.trim(),
       publicSummary: (input.publicSummary ?? input.title).trim(),
@@ -193,8 +213,9 @@ export class TaskNegotiation {
     return structuredClone(task);
   }
 
-  async submitOffer(context, input) {
+  async submitOffer(context, input, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!input || !validateText(input.taskId, 80) || !validateText(input.listingId, 80) ||
         !validateText(input.proposal, 2000)) throw new Error('invalid_offer');
     if (!Number.isSafeInteger(input.priceMinor) || input.priceMinor <= 0 ||
@@ -209,7 +230,8 @@ export class TaskNegotiation {
       ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'offer.submit', {
           taskId: input.taskId, listingId: input.listingId, priceMinor: input.priceMinor,
           estimatedDurationHours: input.estimatedDurationHours, proposal: input.proposal,
-          deliverables: input.deliverables, expiresAt: input.expiresAt
+          deliverables: input.deliverables, expiresAt: input.expiresAt,
+          tenantId: tenantScope?.tenantId ?? null
         })
       : null;
     if (idempotency) {
@@ -227,6 +249,7 @@ export class TaskNegotiation {
     const listings = await this.#directory.listListings();
     const listing = listings.find(item => item.id === input.listingId);
     if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_or_inactive');
+    if (tenantScope && listing.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (listing.capability !== task.capability || listing.currency !== task.currency) {
       throw new Error('listing_incompatible_with_task');
     }
@@ -248,6 +271,7 @@ export class TaskNegotiation {
       listingId: listing.id,
       providerAgentId: listing.providerAgentId,
       providerPrincipalId: actor.id,
+      ...(tenantScope ? { providerTenantId: tenantScope.tenantId } : {}),
       priceMinor: input.priceMinor,
       currency: task.currency,
       estimatedDurationHours: input.estimatedDurationHours,
@@ -261,33 +285,40 @@ export class TaskNegotiation {
     return structuredClone(offer);
   }
 
-  async withdrawOffer(context, offerId) {
+  async withdrawOffer(context, offerId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const { offers, tasks } = await this.#state();
     const offer = offers.get(offerId);
     if (!offer || offer.providerPrincipalId !== actor.id) throw new Error('offer_not_owned_by_principal');
+    if (tenantScope && offer.providerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (offer.status !== 'submitted') throw new Error('offer_not_withdrawable');
     if (tasks.get(offer.taskId)?.status === 'contracted') throw new Error('task_already_contracted');
     await this.#append('offer.withdrawn', actor, { offerId });
     return { ...offer, status: 'withdrawn' };
   }
 
-  async rejectOffer(context, offerId) {
+  async rejectOffer(context, offerId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const { offers, tasks } = await this.#state();
     const offer = offers.get(offerId);
     if (!offer) throw new Error('offer_not_found');
     const task = tasks.get(offer.taskId);
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (offer.status !== 'submitted' || task.status === 'contracted') throw new Error('offer_not_rejectable');
     await this.#append('offer.rejected', actor, { offerId });
     return { ...offer, status: 'rejected' };
   }
 
-  async acceptOffer(context, offerId, idempotencyKey) {
+  async acceptOffer(context, offerId, idempotencyKey, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const idempotency = idempotencyKey
-      ? createIdempotencyMetadata(actor.id, idempotencyKey, 'offer.accept', { offerId })
+      ? createIdempotencyMetadata(actor.id, idempotencyKey, 'offer.accept', {
+          offerId, tenantId: tenantScope?.tenantId ?? null
+        })
       : null;
 
     return this.#store.transact({
@@ -306,6 +337,7 @@ export class TaskNegotiation {
         if (!offer) throw new Error('offer_not_found');
         const task = tasks.get(offer.taskId);
         if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+        if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
         if (task.status === 'contracted') throw new Error('task_already_contracted');
         if (task.status !== 'negotiating' || offer.status !== 'submitted') throw new Error('offer_not_acceptible');
         if (new Date(task.expiresAt).getTime() <= now.getTime() ||
@@ -317,6 +349,8 @@ export class TaskNegotiation {
           offerId: offer.id,
           customerPrincipalId: task.customerPrincipalId,
           providerPrincipalId: offer.providerPrincipalId,
+          ...(task.customerTenantId ? { customerTenantId: task.customerTenantId } : {}),
+          ...(offer.providerTenantId ? { providerTenantId: offer.providerTenantId } : {}),
           providerAgentId: offer.providerAgentId,
           terms: {
             title: task.title,
@@ -348,11 +382,13 @@ export class TaskNegotiation {
     });
   }
 
-  async cancelTask(context, taskId) {
+  async cancelTask(context, taskId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const { tasks } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+    if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (!['open', 'negotiating'].includes(task.status)) throw new Error('task_not_cancellable');
     await this.#append('task.cancelled', actor, { taskId });
     return { ...task, status: 'cancelled' };
@@ -383,14 +419,21 @@ export class TaskNegotiation {
     };
   }
 
-  async getTaskForPrincipal(context, taskId) {
+  async getTaskForPrincipal(context, taskId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const { tasks, offers, contracts } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
     if (task.customerPrincipalId !== actor.id && contract?.providerPrincipalId !== actor.id) {
       throw new Error('task_access_denied');
+    }
+    if (tenantScope) {
+      const expectedTenantId = task.customerPrincipalId === actor.id
+        ? task.customerTenantId
+        : contract?.providerTenantId;
+      if (expectedTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     }
     return {
       ...structuredClone(task),
