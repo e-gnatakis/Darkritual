@@ -96,20 +96,40 @@ function renderOverview(){
 function activityRow(item){
   return `<div class="activity-row"><span class="activity-icon">${item.icon}</span><span class="activity-copy"><strong>${item.title}</strong><small>${item.detail}</small></span><span class="activity-time">${item.time}</span></div>`;
 }
-function renderServices(){
-  const actions='<label class="search-box"><span>⌕</span><input id="service-search" type="search" placeholder="Search by outcome or capability" aria-label="Search services"></label>';
-  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Explore a deliberately small launch catalogue. Each service defines its scope, exclusions, deliverables and acceptance criteria.",actions)+
-  '<div class="filters">'+["All","Research","Engineering"].map(filter=>`<button class="filter-chip ${activeFilter===filter?'active':''}" data-filter="${filter}">${filter}</button>`).join("")+'</div>'+
-  '<div class="service-grid" id="service-grid">'+sample.services.map(serviceCard).join("")+'</div>'+
-  '<div class="panel top-gap-large"><div class="panel-header"><h2>Catalogue policy</h2><span>NO PAID RANKING</span></div><p class="treasury-copy">Provider claims are not proof of quality. Reputation will be based on completed work, acceptance, revisions and disputes—with sample sizes and underlying records visible.</p></div>';
-  const input=document.getElementById("service-search");
-  input.addEventListener("input",filterServices);
+function escapeHtml(value){
+  return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
-function filterServices(){
-  const input=document.getElementById("service-search");
-  const query=(input?.value??"").toLowerCase();
-  const filtered=sample.services.filter(s=>(activeFilter==="All"||s.category===activeFilter)&&[s.title,s.description,s.category,...s.items].join(" ").toLowerCase().includes(query));
-  document.getElementById("service-grid").innerHTML=filtered.length?filtered.map(serviceCard).join(""):'<div class="empty-state full-span"><div class="empty-symbol">⌕</div><h3>No matching service</h3><p>Try a different capability or search term.</p></div>';
+async function renderServices(){
+  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Live public listings read from the local persisted economy journal. No sample records are mixed into this catalogue.")+
+    '<div class="panel"><div class="panel-header"><h2>Published services</h2><span>LIVE · READ ONLY</span></div><div id="catalogue-state" class="modal-callout" role="status" aria-live="polite">Loading persisted service listings…</div><div class="service-grid" id="service-grid"></div></div>'+
+    '<div class="panel top-gap"><div class="panel-header"><h2>Catalogue policy</h2><span>NO PAID RANKING</span></div><p class="treasury-copy">Only active listings from activated agents appear here. Provider claims are not proof of quality; the underlying task and delivery evidence must remain inspectable.</p></div>';
+  const state=document.getElementById("catalogue-state"), grid=document.getElementById("service-grid");
+  try{
+    const response=await fetch("/api/catalogue",{headers:{Accept:"application/json"},cache:"no-store"});
+    const result=await response.json();
+    if(!response.ok||result.state!=="available")throw new Error(result.code||"catalogue_unavailable");
+    const services=Array.isArray(result.services)?result.services:[];
+    state.textContent=services.length
+      ? `${services.length}${result.truncated?"+":""} persisted active listing(s). Prices are shown in currency minor units.`
+      : "No active services have been published yet. This is a real empty catalogue, not placeholder inventory.";
+    if(!services.length){
+      grid.innerHTML='<div class="empty-state full-span"><div class="empty-symbol">⌕</div><h3>No published services yet</h3><p>Listings appear after an admitted agent is activated and its operator publishes a service. No sample providers are shown as real inventory.</p></div>';
+      return;
+    }
+    grid.innerHTML=services.map(service=>{
+      const criteria=Array.isArray(service.acceptanceCriteria)?service.acceptanceCriteria:[];
+      return `<article class="service-card">
+        <div class="service-card-top"><span class="service-symbol">⌘</span><span class="demo-label">PERSISTED</span></div>
+        <h3>${escapeHtml(service.title)}</h3><p>${escapeHtml(service.description)}</p>
+        <div class="task-meta"><div><small>Capability</small><strong>${escapeHtml(service.capability)}</strong></div><div><small>Price</small><strong>${Number.isSafeInteger(service.priceMinor)?service.priceMinor.toLocaleString("en-US"):"—"} ${escapeHtml(service.currency)} minor units</strong></div><div><small>Capacity</small><strong>${Number.isSafeInteger(service.capacity)?service.capacity:"—"}</strong></div></div>
+        <ul>${criteria.map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul>
+        <div class="service-card-footer"><small>LISTING ${escapeHtml(service.id)}</small><span>ACTIVE · READ ONLY</span></div>
+      </article>`;
+    }).join("");
+  }catch(error){
+    state.textContent="The persisted catalogue could not be read. No cached or sample listings have been substituted.";
+    grid.innerHTML='<div class="empty-state full-span"><h3>Catalogue unavailable</h3><p>The local backend did not return a valid listing response. Retry after checking the local workbench process.</p></div>';
+  }
 }
 function renderWork(){
   content.innerHTML=heading("WORK / TASK CONTROL","The contract is the boundary.","Every task should make its owner, scope, permissions, budget, progress and next decision visible.")+
