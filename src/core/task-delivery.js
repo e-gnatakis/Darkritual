@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
 import { requirePrincipalContext } from './principal-context.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
+import { createTenantMutationGuard } from './tenant-access-control.js';
 
 const STREAM_ID = 'economy:global';
 
@@ -129,9 +130,15 @@ export class TaskDelivery {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #append(type, actor, payload) {
+  async #append(type, actor, payload, tenantContext = null) {
     const version = await this.#store.streamVersion(STREAM_ID);
-    return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
+    const guard = tenantContext && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return this.#store.append({
+      streamId: STREAM_ID, expectedVersion: version, type, actor, payload,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    });
   }
 
   async #prior(metadata) {
@@ -182,7 +189,7 @@ export class TaskDelivery {
       submittedAt: this.#clock().toISOString()
     };
     if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
-    await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency });
+    await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency }, tenantContext);
     return structuredClone(delivery);
   }
 
@@ -219,7 +226,7 @@ export class TaskDelivery {
       reason: normalizedReason,
       revisionCount: revisionCount + 1,
       idempotency
-    });
+    }, tenantContext);
     return { taskId, status: 'in_progress', revisionCount: revisionCount + 1 };
   }
 
@@ -249,7 +256,7 @@ export class TaskDelivery {
       contractId: contract.id,
       deliveryId: delivery.id,
       idempotency
-    });
+    }, tenantContext);
     return { ...delivery, status: 'accepted', acceptedAt: acceptedEvent.at };
   }
 
@@ -297,7 +304,7 @@ export class TaskDelivery {
       status: 'open',
       openedAt: this.#clock().toISOString()
     };
-    await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency });
+    await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency }, tenantContext);
     return structuredClone(dispute);
   }
 

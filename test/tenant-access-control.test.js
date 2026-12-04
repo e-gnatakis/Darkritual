@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonlEventStore } from '../src/core/event-store.js';
-import { TenantAccessControl, assertTenantContext } from '../src/core/tenant-access-control.js';
+import { TenantAccessControl, assertTenantContext, createTenantMutationGuard } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 
 const ISSUER = 'https://identity.example.test';
@@ -38,7 +38,7 @@ async function fixture(t) {
   const access = new TenantAccessControl({
     eventStore, clock, requireAuthenticatedPrincipalContext: true
   });
-  return { access, authenticate, clock };
+  return { access, authenticate, clock, eventStore };
 }
 
 test('creates tenant and issues scoped contexts only to active members', async t => {
@@ -180,4 +180,24 @@ test('regranting the same role does not revive a revoked tenant context', async 
   );
   const newScope = await f.access.getTenantContext(member, tenant.id);
   assert.notEqual(newScope.membershipVersion, oldScope.membershipVersion);
+});
+
+
+test('atomic mutation guard accepts current membership and rejects a revoked snapshot', async t => {
+  const f = await fixture(t);
+  const owner = await f.authenticate('owner-credential-000001');
+  const member = await f.authenticate('member-credential-000001');
+  const tenant = await f.access.createTenant(owner, 'Atomic Operations');
+  await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  const scope = await f.access.getTenantContext(member, tenant.id);
+  const guard = createTenantMutationGuard(scope, {
+    principalId: member.id, minimumRole: 'member', clock: f.clock
+  });
+
+  const activeSnapshot = { 'tenancy:global': await f.eventStore.read({ streamId: 'tenancy:global' }) };
+  assert.equal(guard(activeSnapshot), true);
+
+  await f.access.revokeMembership(owner, tenant.id, member.id);
+  const revokedSnapshot = { 'tenancy:global': await f.eventStore.read({ streamId: 'tenancy:global' }) };
+  assert.throws(() => guard(revokedSnapshot), /tenant_access_denied/);
 });
