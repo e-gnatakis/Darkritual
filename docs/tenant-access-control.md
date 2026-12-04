@@ -26,8 +26,9 @@ a future explicit ownership-transfer operation.
   reconstructing their visible fields does not recreate authorization.
 - Every tenant context is bound to exactly one principal and one tenant.
 - Role checks and tenant-scope checks fail closed.
+- Membership grants/revocations evaluate authorization and append the event in one local event-store transaction, preventing stale-read races such as concurrent removal of the final owners.
 - Strict mode requires a context minted by the principal authenticator.
-- Membership revocation prevents future tenant contexts from being issued.
+- `assertCurrentTenantContext` rechecks membership, role and membership generation against the journal; services must await it on every private operation so revocation, regrant and role changes invalidate previously issued scopes immediately within this process.
 
 ## Important limits
 
@@ -39,6 +40,9 @@ step must thread these tenant contexts through every service and enforce scope
 on every private read and mutation before any multi-tenant deployment.
 
 The local JSONL journal is single-host prototype storage, not a production
-multi-tenant database. Membership events are not independently tamper-proof.
+multi-tenant database. The atomic membership transaction relies on that store's
+single-host exclusive lock; it is not a distributed transaction guarantee. Membership events are not independently tamper-proof.
 There is no invite acceptance, SSO, distributed session propagation, database
 row-level security, production revocation cache, or external identity provider.
+The current-context check is a helper only until every service boundary calls it;
+it does not by itself complete marketplace tenant isolation.
