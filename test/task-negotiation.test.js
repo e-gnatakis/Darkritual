@@ -53,6 +53,9 @@ test('creates a task, receives an offer and forms an immutable contract', async 
   assert.equal(publicTask.description, task.title);
   assert.deepEqual(publicTask.acceptanceCriteria, []);
   assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
+  const publicListEntry = (await negotiation.listOpenTasks()).find(item => item.id === task.id);
+  assert.equal(Object.hasOwn(publicListEntry, 'customerTenantId'), false);
+  assert.equal(Object.hasOwn(publicListEntry, 'customerPrincipalId'), false);
   const offer = await f.negotiation.submitOffer(f.owner,
     offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
   const publicTaskWithOffer = await f.negotiation.getTask(task.id);
@@ -222,9 +225,13 @@ test('tenant-aware negotiation permits cross-tenant hiring but protects private 
     eventStore, clock, requireAuthenticatedPrincipalContext: true
   });
   const customerTenant = await tenantAccess.createTenant(customerPrincipal, 'Customer Company');
+  const customerOtherTenant = await tenantAccess.createTenant(customerPrincipal, 'Customer Sandbox');
   const providerTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Studio');
+  const providerOtherTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Sandbox');
   const customerScope = await tenantAccess.getTenantContext(customerPrincipal, customerTenant.id);
+  const customerOtherScope = await tenantAccess.getTenantContext(customerPrincipal, customerOtherTenant.id);
   const providerScope = await tenantAccess.getTenantContext(providerPrincipal, providerTenant.id);
+  const providerOtherScope = await tenantAccess.getTenantContext(providerPrincipal, providerOtherTenant.id);
 
   const directoryService = new AgentEconomyDirectory({
     eventStore, clock, admissionVerifier: (_agent, proof) => proof === 'verified',
@@ -265,10 +272,18 @@ test('tenant-aware negotiation permits cross-tenant hiring but protects private 
     providerScope
   );
   assert.equal(offer.providerTenantId, providerTenant.id);
+  await assert.rejects(
+    negotiation.withdrawOffer(providerPrincipal, offer.id, providerOtherScope),
+    /tenant_scope_mismatch/
+  );
 
   const publicTask = await negotiation.getTask(task.id);
   assert.equal(Object.hasOwn(publicTask, 'customerTenantId'), false);
   assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
+  await assert.rejects(
+    negotiation.acceptOffer(customerPrincipal, offer.id, 'tenant-accept-wrong-scope-0001', customerOtherScope),
+    /tenant_scope_mismatch/
+  );
   const contract = await negotiation.acceptOffer(
     customerPrincipal, offer.id, 'tenant-accept-contract-0001', customerScope
   );
@@ -283,6 +298,10 @@ test('tenant-aware negotiation permits cross-tenant hiring but protects private 
     providerPrincipal, task.id, providerScope
   );
   assert.equal(providerPrivateView.contract.id, contract.id);
+  await assert.rejects(
+    negotiation.getTaskForPrincipal(providerPrincipal, task.id, providerOtherScope),
+    /tenant_scope_mismatch/
+  );
   await assert.rejects(
     negotiation.getTaskForPrincipal(customerPrincipal, task.id, providerScope),
     /tenant_principal_mismatch/
