@@ -34,7 +34,7 @@ test('mints opaque principal context only from verified bearer claims', async ()
   assert.equal(context.type, 'principal');
   assert.match(context.id, /^prn_[a-f0-9]{64}$/);
   assert.equal(isAuthenticatedPrincipalContext(context), true);
-  assert.equal(assertAuthenticatedPrincipalContext(context), context);
+  assert.equal(assertAuthenticatedPrincipalContext(context, { clock: () => new Date(now) }), context);
   assert.equal(Object.isFrozen(context), true);
 });
 
