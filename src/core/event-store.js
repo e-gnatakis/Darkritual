@@ -213,11 +213,15 @@ export class JsonlEventStore {
     });
   }
 
-  async read({ streamId, fromVersion = 1 } = {}) {
+  async read({ streamId, fromVersion = 1, guard, guardStreams } = {}) {
     if (!Number.isSafeInteger(fromVersion) || fromVersion < 1) throw new TypeError('invalid_from_version');
-    return this.#withLock(async () => (await this.#readUnlocked())
-      .filter(item => (!streamId || item.streamId === streamId) && item.version >= fromVersion)
-      .map(item => structuredClone(item)));
+    return this.#withLock(async () => {
+      const events = await this.#readUnlocked();
+      evaluateGuard(guard, guardStreams, events);
+      return events
+        .filter(item => (!streamId || item.streamId === streamId) && item.version >= fromVersion)
+        .map(item => structuredClone(item));
+    });
   }
 
   async streamVersion(streamId) {
