@@ -8,6 +8,9 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { createRequestScopedMcpServer } from '../src/mcp/create-server.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { registerEconomyTools } from '../src/mcp/economy-tools.js';
 
 const now = new Date('2026-12-04T17:00:00.000Z');
 function makeAuthenticator() {
@@ -117,4 +120,89 @@ test('binds a selected tenant only after checking current authenticated membersh
     clock
   }), /tenant_access_denied/);
   assert.notEqual(outsider.id, owner.id);
+});
+
+test('MCP protocol sessions expose tools bound to their own authenticated principal', async t => {
+  const calls = [];
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: 'https://identity.example.test',
+    expectedAudience: 'dark-ritual-api',
+    clock: () => new Date(now),
+    verifyCredential: async token => ({
+      iss: 'https://identity.example.test',
+      sub: token.split('.')[0],
+      aud: 'dark-ritual-api',
+      iat: Math.floor(now.getTime() / 1000),
+      exp: Math.floor(now.getTime() / 1000) + 600
+    })
+  });
+  const services = {
+    directory: {
+      registerAgent: async (principalContext, input, tenantContext) => {
+        calls.push({ principalId: principalContext.id, input, tenantContext });
+        return { owner: principalContext.id };
+      },
+      activateAgent: async () => ({}),
+      listAgents: async () => [],
+      publishListing: async () => ({}),
+      listListings: async () => []
+    },
+    negotiation: {
+      createTask: async () => ({}), listOpenTasks: async () => [],
+      submitOffer: async () => ({}), acceptOffer: async () => ({}),
+      getTaskForPrincipal: async () => null
+    },
+    ledger: {
+      creditSimulatedBalance: async () => ({}), fundContract: async () => ({}),
+      settleAcceptedContract: async () => ({}), getAvailableBalance: async () => 0
+    },
+    delivery: {
+      submitDelivery: async () => ({}), requestRevision: async () => ({}),
+      acceptDelivery: async () => ({}), openDispute: async () => ({}),
+      resolveDispute: async () => ({}), getTaskForPrincipal: async () => null
+    },
+    eventStore: { read: async () => [] }
+  };
+
+  async function connectSession(token) {
+    const server = await createRequestScopedMcpServer({
+      authorization: 'Bearer ' + token,
+      authenticator,
+      registerTools: (mcpServer, context) =>
+        registerEconomyTools(mcpServer, { ...context, ...services }),
+      clock: () => new Date(now)
+    });
+    const client = new Client({ name: 'dark-ritual-isolation-test', version: '1.0.0' });
+    const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+    await server.connect(serverTransport);
+    await client.connect(clientTransport);
+    t.after(async () => {
+      await client.close();
+      await server.close();
+    });
+    const tools = await client.listTools();
+    assert.ok(tools.tools.some(tool => tool.name === 'dark_ritual_register_agent'));
+    return client;
+  }
+
+  const alice = await connectSession('alice-session-token.signature');
+  const bob = await connectSession('bob-session-token.signature');
+  await alice.callTool({
+    name: 'dark_ritual_register_agent',
+    arguments: {
+      name: 'alice-agent', description: 'alice', capabilities: ['research'],
+      idempotencyKey: 'alice-registration-0001'
+    }
+  });
+  await bob.callTool({
+    name: 'dark_ritual_register_agent',
+    arguments: {
+      name: 'bob-agent', description: 'bob', capabilities: ['research'],
+      idempotencyKey: 'bob-registration-0000001'
+    }
+  });
+  assert.equal(calls.length, 2);
+  assert.notEqual(calls[0].principalId, calls[1].principalId);
+  assert.equal(calls[0].input.name, 'alice-agent');
+  assert.equal(calls[1].input.name, 'bob-agent');
 });
