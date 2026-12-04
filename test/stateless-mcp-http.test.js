@@ -121,11 +121,13 @@ test('each HTTP JSON-RPC request authenticates independently and binds tools to 
   assert.equal(bob.headers.get('mcp-session-id'), null);
 });
 
-test('rejects missing and invalid bearer credentials before tool registration', async t => {
+test('rejects missing and invalid bearer credentials before tenant selection or tool registration', async t => {
   let registrations = 0;
+  let selectorCalls = 0;
   const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
     authenticator: makeAuthenticator(),
     allowedHosts: [host],
+    tenantSelectionForRequest: () => { selectorCalls += 1; return { requestedTenantId: 'ten_00000000000000000000000000000000' }; },
     registerTools: () => { registrations += 1; }
   }));
   const body = {
@@ -144,6 +146,7 @@ test('rejects missing and invalid bearer credentials before tool registration', 
   assert.equal(invalid.status, 401);
   assert.equal((await invalid.json()).error.message, 'Authentication required');
   assert.equal(registrations, 0);
+  assert.equal(selectorCalls, 0);
 });
 
 test('rejects non-POST methods and invalid host configuration', async t => {
