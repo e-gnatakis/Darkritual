@@ -27,6 +27,23 @@ const ALLOWED_OPTIONS = new Set([
   'signal'
 ]);
 
+function awaitWithAbort(promise, signal) {
+  if (!signal) return Promise.resolve(promise);
+  if (signal.aborted) return Promise.reject(new Error('mcp_request_aborted'));
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(new Error('mcp_request_aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      value => { cleanup(); resolve(value); },
+      error => { cleanup(); reject(error); }
+    );
+  });
+}
+
 function readOptions(value) {
   try {
     if (!value || typeof value !== 'object' || Array.isArray(value)) {
@@ -102,7 +119,9 @@ export async function createRequestScopedMcpServer(options) {
   let selectedTenant = tenantSelection;
   if (tenantSelectionForRequest) {
     try {
-      selectedTenant = await tenantSelectionForRequest(principalContext);
+      selectedTenant = await awaitWithAbort(
+        tenantSelectionForRequest(principalContext, { signal }), signal
+      );
     } catch {
       throw new Error('tenant_selection_callback_failed');
     }
@@ -120,13 +139,13 @@ export async function createRequestScopedMcpServer(options) {
         !Object.hasOwn(selectedTenant, 'requestedTenantId')) {
       throw new Error('invalid_tenant_selection');
     }
-    tenantContext = await resolveMcpTenantContext({
+    tenantContext = await awaitWithAbort(resolveMcpTenantContext({
       principalContext,
       requestedTenantId: selectedTenant.requestedTenantId,
       minimumRole: selectedTenant.minimumRole ?? 'member',
       tenantAccessControl,
       clock
-    });
+    }), signal);
     assertRequestActive();
   }
 
