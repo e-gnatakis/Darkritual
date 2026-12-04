@@ -119,7 +119,7 @@ export class SimulatedEscrowLedger {
     return scope;
   }
 
-  #assertContractPartyTenant(scope, actor, contract) {
+  #assertContractPartyTenant(scope, contract) {
     if (!scope) return;
     const expectedTenantId = scope.tenantId === contract.customerTenantId ||
       scope.tenantId === contract.providerTenantId ? scope.tenantId : null;
@@ -338,7 +338,7 @@ export class SimulatedEscrowLedger {
     if (tenantScope) {
       const contract = contracts.get(contractId);
       if (!contract) throw new Error('contract_not_found');
-      this.#assertContractPartyTenant(tenantScope, tenantScope, contract);
+      this.#assertContractPartyTenant(tenantScope, contract);
     }
     return accountBalance(transactions, 'escrow:' + contractId, currency);
   }
@@ -357,6 +357,14 @@ export class SimulatedEscrowLedger {
       .filter(item => tenantScope
         ? item.tenantId === tenantScope.tenantId || item.participantTenantIds?.includes(tenantScope.tenantId)
         : item.accountPrincipalId === actor.id || item.participantPrincipalIds?.includes(actor.id))
-      .map(item => structuredClone(item));
+      .map(item => {
+        const copy = structuredClone(item);
+        if (tenantScope) {
+          // Tenant-facing statements must not disclose individual principal IDs.
+          delete copy.accountPrincipalId;
+          delete copy.participantPrincipalIds;
+        }
+        return copy;
+      });
   }
 }
