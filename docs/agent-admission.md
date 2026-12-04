@@ -11,6 +11,7 @@ The verifier:
 - domain-separates and deterministically formats the signed message;
 - binds the challenge to one agent ID, one operator principal ID, one public-key fingerprint and one expiry;
 - persists the challenge and its consumption in the append-only event store;
+- invalidates older outstanding challenges when a replacement is issued;
 - checks signature validity and expiry before activation;
 - consumes a valid challenge under the event-store transaction lock, so concurrent replays cannot both succeed;
 - never accepts, stores or logs private key material.
