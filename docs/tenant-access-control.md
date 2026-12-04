@@ -4,8 +4,9 @@
 
 This module introduces the first tenant-aware identity and membership layer.
 It stores tenant membership events in the existing local event journal and
-issues short-lived, process-local tenant contexts only to authenticated,
-active members.
+issues process-local tenant contexts only to authenticated, active members.
+The agent directory can now consume these scopes to bind agent ownership and
+service-listing management to one tenant.
 
 ## Roles
 
@@ -33,11 +34,25 @@ a future explicit ownership-transfer operation.
 ## Important limits
 
 This PR is a foundation, not complete tenant isolation for marketplace data.
-The current agent, task, delivery and ledger records are not yet stamped with
-tenant IDs, and their service queries do not yet enforce organization scope.
-Existing principal-level ownership checks remain in place. The next integration
-step must thread these tenant contexts through every service and enforce scope
-on every private read and mutation before any multi-tenant deployment.
+The agent directory supports opt-in tenant enforcement when constructed with
+a `TenantAccessControl` instance and strict authenticated-principal mode.
+Agent registration, activation, suspension/revocation, listing publication and
+listing status changes require a current tenant scope; records carry an opaque
+tenant ID. Public active-agent and active-listing discovery remains cross-tenant.
+Paused listings and inactive-agent views are filtered to the caller's tenant
+and require both its authenticated principal and current tenant context.
+
+Important concurrency limit: tenant membership is revalidated at the start of
+each directory operation, but the tenancy journal and economy journal do not yet
+share one atomic transaction boundary. A membership revocation racing between
+the scope check and the economy append is therefore not ruled out. This is a
+known prototype limitation; a shared transactional authorization/write boundary
+is required before production.
+
+Task negotiation, contracts, delivery, disputes and ledger records are not yet
+tenant-scoped. The local MCP stdio adapter is still single-principal/local-only
+and does not expose a tenant-selection workflow. Do not enable public multi-tenant
+service until every private operation in those services is tenant-enforced.
 
 The local JSONL journal is single-host prototype storage, not a production
 multi-tenant database. The atomic membership transaction relies on that store's

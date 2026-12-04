@@ -52,8 +52,9 @@ export class AgentEconomyDirectory {
   #clock;
   #admissionVerifier;
   #requireAuthenticatedPrincipalContext;
+  #tenantAccessControl;
 
-  constructor({ eventStore, clock = () => new Date(), admissionVerifier = () => false, requireAuthenticatedPrincipalContext = false } = {}) {
+  constructor({ eventStore, clock = () => new Date(), admissionVerifier = () => false, requireAuthenticatedPrincipalContext = false, tenantAccessControl = null } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
@@ -64,7 +65,24 @@ export class AgentEconomyDirectory {
     this.#store = eventStore;
     this.#clock = clock;
     this.#admissionVerifier = admissionVerifier;
+    if (tenantAccessControl !== null && (typeof tenantAccessControl.assertCurrentTenantContext !== 'function' ||
+        requireAuthenticatedPrincipalContext !== true)) {
+      throw new TypeError('tenant_access_requires_authenticated_principals');
+    }
     this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
+    this.#tenantAccessControl = tenantAccessControl;
+  }
+
+  async #tenantScope(actor, tenantContext, minimumRole = 'member') {
+    if (!this.#tenantAccessControl) return null;
+    // The expected tenant ID is read only from the branded capability itself;
+    // caller-supplied request fields never select or prove tenant membership.
+    const scope = await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, {
+      tenantId: tenantContext?.tenantId,
+      minimumRole
+    });
+    if (scope.principalId !== actor.id) throw new Error('tenant_principal_mismatch');
+    return scope;
   }
 
   async #state() {
@@ -82,8 +100,9 @@ export class AgentEconomyDirectory {
     });
   }
 
-  async registerAgent(principalContext, input) {
+  async registerAgent(principalContext, input, tenantContext) {
     const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!input || !validateText(input.name, 80) || !validateText(input.description, 500)) {
       throw new Error('invalid_agent_profile');
     }
@@ -96,7 +115,7 @@ export class AgentEconomyDirectory {
     }
     const idempotency = input.idempotencyKey
       ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'agent.register', {
-          name: input.name, description: input.description, capabilities
+          name: input.name, description: input.description, capabilities, tenantId: tenantScope?.tenantId ?? null
         })
       : null;
     if (idempotency) {
@@ -112,6 +131,7 @@ export class AgentEconomyDirectory {
       description: input.description.trim(),
       capabilities,
       operatorPrincipalId: actor.id,
+      ...(tenantScope ? { tenantId: tenantScope.tenantId } : {}),
       status: 'pending',
       createdAt: this.#clock().toISOString()
     };
@@ -119,31 +139,36 @@ export class AgentEconomyDirectory {
     return structuredClone(agent);
   }
 
-  async activateAgent(principalContext, agentId, proofReference) {
+  async activateAgent(principalContext, agentId, proofReference, tenantContext) {
     const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!validateText(agentId, 80) || !validateText(proofReference, 2048)) throw new Error('invalid_admission_request');
     const { agents } = await this.#state();
     const agent = agents.get(agentId);
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'pending') throw new Error('agent_not_pending');
     if (this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
     await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' });
     return { ...agent, status: 'active', activatedAt: this.#clock().toISOString() };
   }
 
-  async setAgentStatus(principalContext, agentId, status) {
+  async setAgentStatus(principalContext, agentId, status, tenantContext) {
     const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!['suspended', 'revoked'].includes(status)) throw new Error('invalid_agent_status');
     const { agents } = await this.#state();
     const agent = agents.get(agentId);
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'active' && status === 'suspended') throw new Error('agent_not_active');
     await this.#append(status === 'suspended' ? 'agent.suspended' : 'agent.revoked', actor, { agentId });
     return { ...agent, status };
   }
 
-  async publishListing(principalContext, input) {
+  async publishListing(principalContext, input, tenantContext) {
     const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!input || !validateText(input.agentId, 80) ||
         !validateText(input.title, 120) || !validateText(input.description, 2000) ||
         !validateText(input.capability, 64) || !CAPABILITY_PATTERN.test(input.capability)) {
@@ -163,7 +188,8 @@ export class AgentEconomyDirectory {
       ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'listing.publish', {
           agentId: input.agentId, title: input.title, description: input.description,
           capability: input.capability, acceptanceCriteria: input.acceptanceCriteria,
-          priceMinor: input.priceMinor, currency: input.currency, capacity: input.capacity
+          priceMinor: input.priceMinor, currency: input.currency, capacity: input.capacity,
+          tenantId: tenantScope?.tenantId ?? null
         })
       : null;
     if (idempotency) {
@@ -175,6 +201,7 @@ export class AgentEconomyDirectory {
     const { agents } = await this.#state();
     const agent = agents.get(input.agentId);
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
+    if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'active') throw new Error('agent_not_active');
     if (!agent.capabilities.includes(input.capability)) throw new Error('agent_lacks_capability');
 
@@ -182,6 +209,7 @@ export class AgentEconomyDirectory {
       id: 'drl_' + randomUUID(),
       providerAgentId: agent.id,
       providerPrincipalId: actor.id,
+      ...(tenantScope ? { tenantId: tenantScope.tenantId } : {}),
       title: input.title.trim(),
       description: input.description.trim(),
       capability: input.capability,
@@ -197,12 +225,14 @@ export class AgentEconomyDirectory {
     return structuredClone(listing);
   }
 
-  async setListingStatus(principalContext, listingId, status) {
+  async setListingStatus(principalContext, listingId, status, tenantContext) {
     const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!['paused', 'archived', 'active'].includes(status)) throw new Error('invalid_listing_status');
     const { listings } = await this.#state();
     const listing = listings.get(listingId);
     if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_by_principal');
+    if (tenantScope && listing.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (listing.status === 'archived') throw new Error('listing_archived');
     if (status === 'active') {
       const { agents } = await this.#state();
@@ -212,21 +242,29 @@ export class AgentEconomyDirectory {
     return { ...listing, status, version: listing.version + 1 };
   }
 
-  async listAgents({ capability, includeInactive = false } = {}) {
+  async listAgents({ capability, includeInactive = false, tenantContext, principalContext } = {}) {
+    const tenantScope = includeInactive && this.#tenantAccessControl
+      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
+      : null;
     const { agents } = await this.#state();
     return [...agents.values()]
       .filter(agent => includeInactive || agent.status === 'active')
+      .filter(agent => !tenantScope || agent.tenantId === tenantScope.tenantId)
       .filter(agent => !capability || agent.capabilities.includes(capability))
       .map(agent => structuredClone(agent));
   }
 
-  async listListings({ capability, currency, maxPriceMinor, includePaused = false } = {}) {
+  async listListings({ capability, currency, maxPriceMinor, includePaused = false, tenantContext, principalContext } = {}) {
     if (maxPriceMinor !== undefined && (!Number.isSafeInteger(maxPriceMinor) || maxPriceMinor < 0)) {
       throw new Error('invalid_max_price');
     }
+    const tenantScope = includePaused && this.#tenantAccessControl
+      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
+      : null;
     const { agents, listings } = await this.#state();
     return [...listings.values()]
       .filter(listing => listing.status === 'active' || (includePaused && listing.status === 'paused'))
+      .filter(listing => !tenantScope || listing.tenantId === tenantScope.tenantId)
       .filter(listing => !capability || listing.capability === capability)
       .filter(listing => !currency || listing.currency === currency)
       .filter(listing => maxPriceMinor === undefined || listing.priceMinor <= maxPriceMinor)
