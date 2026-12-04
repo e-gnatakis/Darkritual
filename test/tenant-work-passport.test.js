@@ -142,7 +142,7 @@ async function fixture(t) {
 
   return {
     eventStore, access, customer, provider, customerScope, providerScope, unrelatedScope,
-    customerTenant, providerTenant, taskView, deliveryView, events, build
+    customerTenant, providerTenant, taskView, deliveryView, events, negotiation, delivery, build
   };
 }
 
