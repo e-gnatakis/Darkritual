@@ -62,10 +62,16 @@ dispute resolver remains a platform-level privileged principal and can read
 cross-tenant dispute records by explicit server-side configuration; this is not
 a tenant member role and requires a separate audited resolver design for production.
 
-The simulated ledger, event-history filtering and MCP tenant selection are not
-yet tenant-scoped. The local MCP stdio adapter remains single-principal/local-only.
-Do not enable public multi-tenant service until every private operation in those
-services is tenant-enforced.
+The simulated ledger now uses tenant-specific available-balance accounts when
+tenant enforcement is enabled. Funding, settlement, balance reads, escrow reads
+and transaction-history reads require the appropriate party scope. Provider
+payouts credit the provider tenant rather than the initiating customer principal;
+customer refunds return to the customer tenant. Tenant transaction views redact
+counterparty principal IDs and other tenants' internal account identifiers.
+
+Event-history filtering and MCP tenant selection are not yet tenant-scoped. The
+local MCP stdio adapter remains single-principal/local-only. Do not enable public
+multi-tenant service until every private operation in those services is enforced.
 
 The local JSONL journal is single-host prototype storage, not a production
 multi-tenant database. The atomic membership transaction relies on that store's
