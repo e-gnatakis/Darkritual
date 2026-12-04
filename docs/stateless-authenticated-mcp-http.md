@@ -1,0 +1,28 @@
+# Authenticated stateless MCP HTTP adapter
+
+This adapter composes the existing request-scoped authenticated MCP server with the pinned v1 Streamable HTTP transport. It is a handler module only: it does not bind a socket, select an identity provider, deploy an endpoint, or add OAuth.
+
+## Request lifecycle
+
+1. The host application mounts `createStatelessAuthenticatedMcpHttpHandler()` on a Node.js HTTP route.
+2. Only POST is accepted. The adapter extracts the Authorization header from the HTTP request; it never reads a principal ID from JSON-RPC parameters.
+3. The existing `createRequestScopedMcpServer()` invokes the injected authenticator for this request and validates the verified issuer, audience and time claims.
+4. A new `McpServer` is created and trusted tool registration receives the module-minted principal and optional tenant capability.
+5. A new `StreamableHTTPServerTransport` is created in stateless JSON-response mode with DNS-rebinding protection enabled and explicit allowed hosts.
+6. The transport handles exactly this HTTP request. The transport and server are closed after response completion or connection close. The next POST authenticates again and receives new instances.
+
+## Security properties and boundaries
+
+- No MCP session ID or server/transport instance is reused between HTTP requests.
+- Every tool-list and tool-call request must carry a valid bearer credential; expiry and verifier-side revocation are checked again by the injected verifier on every request.
+- Tenant selection, if configured, is supplied through a trusted host callback and is resolved against current membership by the existing tenant-context resolver. A tenant selector is not authority.
+- DNS-rebinding protection is mandatory. The host must configure the exact allowed hostnames for the deployment. Do not use wildcard or attacker-controlled host values.
+- The adapter does not enable CORS by default. Configure allowed origins only when the intended browser client requires them.
+- Authentication failures return a generic 401; internal errors return a generic 500. Credentials, claims and stack traces are not written to responses.
+- The host remains responsible for TLS, request rate limiting, reverse-proxy trust, network ingress policy, monitoring, and credential issuance/revocation. Do not expose this handler publicly until those controls and a security review exist.
+- The adapter does not provide durable sessions, OAuth discovery/registration, token refresh, CSRF protection for cookie auth, distributed rate limiting, or a production database.
+- Stateless mode means each POST is independent. Do not put mutable conversational state or per-client caches in the server instance. Persist only through separately authorized services with explicit tenant isolation.
+
+## Verification scope
+
+The HTTP tests use a local ephemeral loopback server and synthetic credentials. They exercise independent bearer authentication, per-request principal isolation, no session ID, missing/invalid credential rejection, and method/configuration rejection. They are protocol/integration tests, not an external penetration test or deployment approval.
