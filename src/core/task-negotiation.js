@@ -247,7 +247,7 @@ export class TaskNegotiation {
     if (task.customerPrincipalId === actor.id) throw new Error('customer_cannot_bid_on_own_task');
 
     const listing = typeof this.#directory.getListingForPrincipal === 'function'
-      ? await this.#directory.getListingForPrincipal(actor, input.listingId, tenantContext)
+      ? await this.#directory.getListingForPrincipal(context, input.listingId, tenantContext)
       : (await this.#directory.listListings())
         .find(item => item.id === input.listingId && item.providerPrincipalId === actor.id);
     if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_or_inactive');
