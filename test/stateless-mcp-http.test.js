@@ -384,6 +384,26 @@ test('client disconnect during authentication aborts tool registration and relea
 });
 
 
+
+test('provider callback text cannot spoof authentication or tenant HTTP status classification', async t => {
+  let registrations = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    tenantSelectionForRequest: () => {
+      throw new Error('tenant_access_denied: provider-internal-detail');
+    },
+    registerTools: () => { registrations += 1; }
+  }));
+  const response = await postMcp(url, 'valid-status-classification-test-token', {
+    jsonrpc: '2.0', id: 61, method: 'tools/list', params: {}
+  });
+  assert.equal(response.status, 500);
+  assert.equal((await response.json()).error.message, 'Internal server error');
+  assert.equal(registrations, 0);
+});
+
+
 test('overlapping HTTP requests cannot exchange authenticated principal context', async t => {
   const arrivals = [];
   let releaseBarrier;
