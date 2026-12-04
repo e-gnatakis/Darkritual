@@ -122,7 +122,10 @@ export async function createRequestScopedMcpServer(options) {
       selectedTenant = await awaitWithAbort(
         tenantSelectionForRequest(principalContext, { signal }), signal
       );
-    } catch {
+    } catch (error) {
+      if (signal?.aborted || error?.message === 'mcp_request_aborted') {
+        throw new Error('mcp_request_aborted');
+      }
       throw new Error('tenant_selection_callback_failed');
     }
   }
