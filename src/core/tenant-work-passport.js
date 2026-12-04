@@ -6,6 +6,7 @@
 import { filterTenantHistory } from './authorized-history.js';
 import { createWorkPassport } from './work-passport.js';
 import { assertAuthenticatedPrincipalContext } from './principal-context.js';
+import { createTenantMutationGuard } from './tenant-access-control.js';
 
 const ECONOMY_STREAM = 'economy:global';
 
@@ -72,7 +73,16 @@ export async function createTenantWorkPassport({
     throw new Error('work_passport_tenant_access_denied');
   }
 
-  const events = await eventStore.read({ streamId: ECONOMY_STREAM });
+  const readGuard = createTenantMutationGuard(tenantContext, {
+    principalId: principalContext.id,
+    minimumRole: 'viewer',
+    clock
+  });
+  const events = await eventStore.read({
+    streamId: ECONOMY_STREAM,
+    guard: readGuard,
+    guardStreams: ['tenancy:global']
+  });
   const visibleEvents = filterTenantHistory(events, scope.tenantId);
   return createWorkPassport({
     taskView,
