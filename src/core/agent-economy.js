@@ -242,6 +242,30 @@ export class AgentEconomyDirectory {
     return { ...listing, status, version: listing.version + 1 };
   }
 
+  /**
+   * Resolve a listing for an authenticated provider workflow. This internal
+   * lookup retains ownership fields but never replaces the public catalogue.
+   */
+  async getListingForPrincipal(principalContext, listingId, tenantContext) {
+    const actor = requirePrincipal(principalContext, {
+      authenticatedOnly: this.#requireAuthenticatedPrincipalContext,
+      clock: this.#clock
+    });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
+    if (!validateText(listingId, 80)) throw new Error('invalid_listing_id');
+    const { agents, listings } = await this.#state();
+    const listing = listings.get(listingId);
+    if (!listing || listing.providerPrincipalId !== actor.id ||
+        listing.status !== 'active' ||
+        agents.get(listing.providerAgentId)?.status !== 'active') {
+      return null;
+    }
+    if (tenantScope && listing.tenantId !== tenantScope.tenantId) {
+      throw new Error('tenant_scope_mismatch');
+    }
+    return structuredClone(listing);
+  }
+
   async listAgents({ capability, includeInactive = false, tenantContext, principalContext } = {}) {
     const tenantScope = includeInactive && this.#tenantAccessControl
       ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
