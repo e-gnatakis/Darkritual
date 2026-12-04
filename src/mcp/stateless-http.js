@@ -153,6 +153,14 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
           message.includes('authenticated_principal_context_required') ||
           message.includes('principal_context_expired')) {
         writeJsonError(response, 401, -32001, 'Authentication required');
+      } else if (message.includes('tenant_access_denied') ||
+          message.includes('tenant_role_insufficient') ||
+          message.includes('tenant_principal_mismatch')) {
+        writeJsonError(response, 403, -32003, 'Tenant access denied');
+      } else if (message.includes('invalid_tenant_selector') ||
+          message.includes('invalid_tenant_selection') ||
+          message.includes('invalid_tenant_role')) {
+        writeJsonError(response, 400, -32600, 'Invalid tenant selection');
       } else {
         writeJsonError(response, 500, -32603, 'Internal server error');
       }
