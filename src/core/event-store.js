@@ -130,18 +130,49 @@ export class JsonlEventStore {
    * perform I/O or call back into this store.
    */
   async transact({ streamId, type, actor, correlationId, causationId, decide } = {}) {
-    if (typeof streamId !== 'string' || !streamId.trim() || streamId.length > 160) throw new TypeError('invalid_stream_id');
-    if (typeof type !== 'string' || !/^[a-z][a-z0-9_.-]{1,79}$/.test(type)) throw new TypeError('invalid_event_type');
+    return this.transactWithStreams({
+      streamId, type, actor, correlationId, causationId,
+      readStreamIds: [streamId],
+      decide: streams => decide(streams[streamId])
+    });
+  }
+
+  /**
+   * Evaluate a transition using snapshots from multiple streams and append to
+   * one target stream while holding the same exclusive journal lock. This lets
+   * authorization state (for example tenant membership) be rechecked atomically
+   * with a domain write, preventing revocation from racing between the check and
+   * append on this single-host journal.
+   *
+   * decide receives a detached object keyed by stream ID. It must remain
+   * synchronous and must not perform I/O or call back into this store.
+   */
+  async transactWithStreams({
+    streamId, type, actor, correlationId, causationId, readStreamIds = [], decide
+  } = {}) {
+    if (typeof streamId !== 'string' || !streamId.trim() || streamId.length > 160) {
+      throw new TypeError('invalid_stream_id');
+    }
+    if (typeof type !== 'string' || !/^[a-z][a-z0-9_.-]{1,79}$/.test(type)) {
+      throw new TypeError('invalid_event_type');
+    }
     if (!actor || typeof actor !== 'object' || typeof actor.type !== 'string' || typeof actor.id !== 'string') {
       throw new TypeError('invalid_event_actor');
     }
+    if (!Array.isArray(readStreamIds) || readStreamIds.length > 15 ||
+        readStreamIds.some(id => typeof id !== 'string' || !id.trim() || id.length > 160)) {
+      throw new TypeError('invalid_read_stream_ids');
+    }
     if (typeof decide !== 'function') throw new TypeError('invalid_event_transaction_decider');
 
+    const streamIds = [...new Set([streamId, ...readStreamIds])];
     return this.#withLock(async () => {
-      const events = (await this.#readUnlocked())
-        .filter(item => item.streamId === streamId)
-        .map(item => structuredClone(item));
-      const plan = decide(events);
+      const allEvents = await this.#readUnlocked();
+      const snapshots = Object.fromEntries(streamIds.map(id => [
+        id,
+        allEvents.filter(item => item.streamId === id).map(item => structuredClone(item))
+      ]));
+      const plan = decide(snapshots);
       if (!plan || typeof plan !== 'object' || typeof plan.append !== 'boolean' ||
           Object.hasOwn(plan, 'then')) {
         throw new TypeError('invalid_event_transaction_plan');
@@ -152,22 +183,22 @@ export class JsonlEventStore {
         throw new TypeError('invalid_event_payload');
       }
 
-      const actualVersion = events.reduce((version, item) => item.version > version ? item.version : version, 0);
+      const targetEvents = snapshots[streamId];
+      const actualVersion = targetEvents.reduce((version, item) =>
+        item.version > version ? item.version : version, 0);
       const record = {
         id: randomUUID(), streamId, version: actualVersion + 1, type, schemaVersion: 1,
         at: this.#clock().toISOString(), actor: structuredClone(actor),
         correlationId: correlationId ?? null, causationId: causationId ?? null,
         payload: structuredClone(plan.payload)
       };
-      const serialized = JSON.stringify(record) + '\n';
       let handle;
       try {
-        // Apply the same no-follow and restrictive-permission policy to transactions.
         handle = await open(this.#journalPath,
           constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
         if (!(await handle.stat()).isFile()) throw new Error('event_journal_not_regular_file');
         await handle.chmod(0o600);
-        await handle.writeFile(serialized, 'utf8');
+        await handle.writeFile(JSON.stringify(record) + '\\n', 'utf8');
         await handle.sync();
       } catch (error) {
         if (error.code === 'ELOOP') throw new Error('event_journal_symlink_blocked');
