@@ -170,6 +170,16 @@ test('tenant passport rejects a principal that differs from the capability owner
   );
 });
 
+test('tenant passport rejects a reconstructed principal even when its ID matches the capability', async t => {
+  const f = await fixture(t);
+  const reconstructedPrincipal = { ...f.customer };
+
+  await assert.rejects(
+    f.build(reconstructedPrincipal, f.customerScope),
+    /authenticated_principal_context_required/
+  );
+});
+
 test('same principal cannot export a contract through an unrelated tenant scope', async t => {
   const f = await fixture(t);
   await assert.rejects(
