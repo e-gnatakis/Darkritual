@@ -92,7 +92,7 @@ export async function createRequestScopedMcpServer(options) {
     if (signal?.aborted) throw new Error('mcp_request_aborted');
   };
   assertRequestActive();
-  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization);
+  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization, { signal });
   assertRequestActive();
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
