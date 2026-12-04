@@ -20,17 +20,25 @@ function project(events) {
     if (event.type === 'tenant.created') {
       tenants.set(data.tenant.id, data.tenant);
       memberships.set(data.tenant.id, new Map([[data.ownerPrincipalId, {
-        principalId: data.ownerPrincipalId, role: 'owner', status: 'active'
+        principalId: data.ownerPrincipalId, role: 'owner', status: 'active', version: 1
       }]]));
     } else if (event.type === 'tenant.member_granted') {
       const members = memberships.get(data.tenantId);
-      if (members) members.set(data.memberPrincipalId, {
-        principalId: data.memberPrincipalId, role: data.role, status: 'active'
-      });
+      if (members) {
+        const previous = members.get(data.memberPrincipalId);
+        members.set(data.memberPrincipalId, {
+          principalId: data.memberPrincipalId,
+          role: data.role,
+          status: 'active',
+          version: (previous?.version ?? 0) + 1
+        });
+      }
     } else if (event.type === 'tenant.member_revoked') {
       const members = memberships.get(data.tenantId);
       const member = members?.get(data.memberPrincipalId);
-      if (member) members.set(data.memberPrincipalId, { ...member, status: 'revoked' });
+      if (member) members.set(data.memberPrincipalId, {
+        ...member, status: 'revoked', version: member.version + 1
+      });
     }
   }
   return { tenants, memberships };
@@ -196,6 +204,7 @@ export class TenantAccessControl {
       principalId: actor.id,
       tenantId: tenant.id,
       role: membership.role,
+      membershipVersion: membership.version,
       expiresAt: context.expiresAt ?? null
     });
     TENANT_CONTEXTS.add(scoped);
@@ -221,7 +230,9 @@ export class TenantAccessControl {
     if (!tenants.has(scoped.tenantId) || !membership || membership.status !== 'active') {
       throw new Error('tenant_access_denied');
     }
-    if (membership.role !== scoped.role) throw new Error('tenant_context_stale');
+    if (membership.role !== scoped.role || membership.version !== scoped.membershipVersion) {
+      throw new Error('tenant_context_stale');
+    }
     if (ROLE_RANK[membership.role] < ROLE_RANK[minimumRole]) {
       throw new Error('tenant_role_insufficient');
     }
