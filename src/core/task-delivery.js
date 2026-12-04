@@ -381,7 +381,12 @@ export class TaskDelivery {
     const isContractedProvider = contract?.providerPrincipalId === actor.id;
     const isResolver = this.#disputeResolverPrincipalId === actor.id && Boolean(task.disputeId);
     if (!isCustomer && !isContractedProvider && !isResolver) throw new Error('task_access_denied');
-    if (tenantScope) this.#assertPartyTenant(tenantScope, actor, contract);
+    if (tenantScope) {
+      const expectedTenantId = isCustomer ? task.customerTenantId : contract?.providerTenantId;
+      if (!expectedTenantId || expectedTenantId !== tenantScope.tenantId) {
+        throw new Error('tenant_scope_mismatch');
+      }
+    }
     return {
       ...structuredClone(task),
       contract: contract ? structuredClone(contract) : null,
