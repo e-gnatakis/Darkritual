@@ -38,7 +38,7 @@ async function fixture(t) {
   const access = new TenantAccessControl({
     eventStore, clock, requireAuthenticatedPrincipalContext: true
   });
-  return { access, authenticate, clock };
+  return { access, authenticate, clock, eventStore };
 }
 
 test('creates tenant and issues scoped contexts only to active members', async t => {
