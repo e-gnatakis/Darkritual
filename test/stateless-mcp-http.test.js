@@ -16,15 +16,15 @@ function makeAuthenticator() {
   return createPrincipalContextAuthenticator({
     expectedIssuer: 'https://identity.example.test',
     expectedAudience: 'dark-ritual-api',
-    clock: () => new Date(now),
+    clock: () => new Date(),
     verifyCredential: async token => {
       if (!token.startsWith('valid-')) throw new Error('invalid_signature');
       return {
         iss: 'https://identity.example.test',
         sub: token.slice('valid-'.length),
         aud: 'dark-ritual-api',
-        iat: Math.floor(now.getTime() / 1000),
-        exp: Math.floor(now.getTime() / 1000) + 600
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 600
       };
     }
   });
