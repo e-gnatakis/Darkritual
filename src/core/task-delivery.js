@@ -389,10 +389,28 @@ export class TaskDelivery {
       throw new Error('task_access_denied');
     }
 
+    const taskView = structuredClone(task);
+    const contractView = contract ? structuredClone(contract) : null;
+    const deliveryView = task.deliveryId ? structuredClone(deliveries.get(task.deliveryId)) : null;
+    const disputeView = task.disputeId ? structuredClone(disputes.get(task.disputeId)) : null;
+
+    // Team access must not disclose individual principals' private identifiers.
+    if (tenantScope && !isCustomer && !isContractedProvider) {
+      delete taskView.customerPrincipalId;
+      if (contractView) {
+        delete contractView.customerPrincipalId;
+        delete contractView.providerPrincipalId;
+      }
+      if (deliveryView) delete deliveryView.providerPrincipalId;
+      if (disputeView) {
+        delete disputeView.openedByPrincipalId;
+        if (disputeView.resolution) delete disputeView.resolution.resolverPrincipalId;
+      }
+    }
     return {
-      ...structuredClone(task),
-      contract: contract ? structuredClone(contract) : null,
-      delivery: task.deliveryId ? structuredClone(deliveries.get(task.deliveryId)) : null,
-      dispute: task.disputeId ? structuredClone(disputes.get(task.disputeId)) : null
+      ...taskView,
+      contract: contractView,
+      delivery: deliveryView,
+      dispute: disputeView
     };
   }}
