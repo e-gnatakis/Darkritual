@@ -104,7 +104,7 @@ test('tenant history follows contract parties without leaking unrelated same-pri
   );
   assert.deepEqual(
     filterTenantHistory(tenantEvents, unrelatedTenant).map(event => event.id),
-    ['t3', 't6', 't7', 't8']
+    ['t3', 't7', 't8']
   );
 });
 
