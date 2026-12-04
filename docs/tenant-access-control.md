@@ -49,10 +49,16 @@ the scope check and the economy append is therefore not ruled out. This is a
 known prototype limitation; a shared transactional authorization/write boundary
 is required before production.
 
-Task negotiation, contracts, delivery, disputes and ledger records are not yet
-tenant-scoped. The local MCP stdio adapter is still single-principal/local-only
-and does not expose a tenant-selection workflow. Do not enable public multi-tenant
-service until every private operation in those services is tenant-enforced.
+Task creation, provider offers and contract snapshots now support tenant scopes.
+Customer and provider tenant IDs are recorded separately so cross-tenant hiring
+is possible without granting either party access to the other's tenant. Public
+task discovery remains sanitized; private task/contract reads require the
+appropriate party's current tenant scope.
+
+Delivery, disputes, ledger records, event-history filtering and MCP tenant
+selection are not yet tenant-scoped. The local MCP stdio adapter remains
+single-principal/local-only. Do not enable public multi-tenant service until
+every private operation in those services is tenant-enforced.
 
 The local JSONL journal is single-host prototype storage, not a production
 multi-tenant database. The atomic membership transaction relies on that store's
