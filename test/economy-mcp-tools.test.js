@@ -53,7 +53,7 @@ function fixture(overrides = {}) {
 test('registers existing economy tools and binds identity from trusted closure, not tool arguments', async () => {
   const f = fixture();
   const principalContext = Object.freeze({ type: 'principal', id: 'principal-alice' });
-  registerEconomyTools(f.server, { principalContext, ...f.services });
+  registerEconomyTools(f.server, { principalContext, localStdioAdapter: true, ...f.services });
   assert.ok(f.handlers.has('dark_ritual_register_agent'));
   assert.ok(f.handlers.has('dark_ritual_create_task'));
   assert.ok(f.handlers.has('dark_ritual_get_task'));
@@ -115,8 +115,38 @@ test('does not expose local development tools unless explicitly enabled', () => 
   const f = fixture();
   registerEconomyTools(f.server, {
     principalContext: { type: 'principal', id: 'local-principal' },
+    localStdioAdapter: true,
     ...f.services
   });
   assert.equal(f.handlers.has('dark_ritual_activate_agent'), false);
   assert.equal(f.handlers.has('dark_ritual_simulate_credit'), false);
+});
+
+test('rejects structural principal contexts unless explicitly running the local stdio adapter', () => {
+  const f = fixture();
+  assert.throws(() => registerEconomyTools(f.server, {
+    principalContext: { type: 'principal', id: 'forged-principal' },
+    ...f.services
+  }), /authenticated_principal_context_required/);
+});
+
+test('authenticated sessions cannot enable local development or simulated credit tools', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-mcp-auth-flags-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const now = new Date('2026-12-04T18:00:00.000Z');
+  const clock = () => new Date(now);
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: 'https://identity.example.test',
+    expectedAudience: 'dark-ritual-api',
+    clock,
+    verifyCredential: async () => ({
+      iss: 'https://identity.example.test', sub: 'alice', aud: 'dark-ritual-api',
+      iat: Math.floor(now.getTime() / 1000), exp: Math.floor(now.getTime() / 1000) + 600
+    })
+  });
+  const principalContext = await authenticator.authenticateAuthorizationHeader('Bearer alice-account.signature');
+  const f = fixture();
+  assert.throws(() => registerEconomyTools(f.server, {
+    principalContext, localDevMode: true, ...f.services
+  }), /local_development_tools_forbidden_for_authenticated_sessions/);
 });
