@@ -280,3 +280,46 @@ export function assertTenantContext(context, {
 export function isTenantContext(context) {
   return Boolean(context && typeof context === 'object' && TENANT_CONTEXTS.has(context));
 }
+
+/**
+ * Build a synchronous event-store guard for a module-minted tenant capability.
+ * It rechecks expiry, principal binding, membership status, role and membership
+ * version against the exact tenancy journal snapshot held by the write lock.
+ */
+export function createTenantMutationGuard(context, {
+  principalId,
+  minimumRole = 'member',
+  clock = () => new Date()
+} = {}) {
+  if (!context || typeof context !== 'object' || !TENANT_CONTEXTS.has(context)) {
+    throw new Error('tenant_context_required');
+  }
+  if (typeof principalId !== 'string' || context.principalId !== principalId) {
+    throw new Error('tenant_principal_mismatch');
+  }
+  if (!ROLES.includes(minimumRole) || typeof clock !== 'function') {
+    throw new Error('invalid_tenant_authorization_guard');
+  }
+  const expectedTenantId = context.tenantId;
+  return snapshot => {
+    const events = snapshot?.[STREAM_ID];
+    if (!Array.isArray(events)) throw new Error('tenant_authorization_snapshot_required');
+    const scoped = assertTenantContext(context, {
+      tenantId: expectedTenantId,
+      minimumRole,
+      clock
+    });
+    const { tenants, memberships } = project(events);
+    const membership = memberships.get(scoped.tenantId)?.get(scoped.principalId);
+    if (!tenants.has(scoped.tenantId) || !membership || membership.status !== 'active') {
+      throw new Error('tenant_access_denied');
+    }
+    if (membership.role !== scoped.role || membership.version !== scoped.membershipVersion) {
+      throw new Error('tenant_context_stale');
+    }
+    if (ROLE_RANK[membership.role] < ROLE_RANK[minimumRole]) {
+      throw new Error('tenant_role_insufficient');
+    }
+    return true;
+  };
+}
