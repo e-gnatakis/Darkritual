@@ -19,7 +19,8 @@ const ALLOWED_OPTIONS = new Set([
   'clock',
   'tenantSelection',
   'tenantSelectionForRequest',
-  'tenantAccessControl'
+  'tenantAccessControl',
+  'signal'
 ]);
 
 function readOptions(value) {
@@ -67,26 +68,35 @@ export async function createRequestScopedMcpServer(options) {
     clock = () => new Date(),
     tenantSelection,
     tenantSelectionForRequest,
-    tenantAccessControl
+    tenantAccessControl,
+    signal
   } = config;
 
   if (!authenticator || typeof authenticator.authenticateAuthorizationHeader !== 'function' ||
       typeof registerTools !== 'function' || typeof clock !== 'function' ||
       (tenantSelectionForRequest !== undefined && typeof tenantSelectionForRequest !== 'function') ||
       (tenantSelection !== undefined && tenantSelectionForRequest !== undefined) ||
+      (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' ||
+        typeof signal.addEventListener !== 'function')) ||
       !serverInfo || typeof serverInfo !== 'object' || Array.isArray(serverInfo) ||
       typeof serverInfo.name !== 'string' || !serverInfo.name.trim() ||
       typeof serverInfo.version !== 'string' || !serverInfo.version.trim()) {
     throw new TypeError('invalid_request_server_configuration');
   }
 
+  const assertRequestActive = () => {
+    if (signal?.aborted) throw new Error('mcp_request_aborted');
+  };
+  assertRequestActive();
   const principalContext = await authenticator.authenticateAuthorizationHeader(authorization);
+  assertRequestActive();
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
   // Resolve request-derived tenant hints only after authenticating the bearer.
   const selectedTenant = tenantSelectionForRequest
     ? await tenantSelectionForRequest(principalContext)
     : tenantSelection;
+  assertRequestActive();
 
   let tenantContext;
   if (selectedTenant !== undefined) {
@@ -106,10 +116,12 @@ export async function createRequestScopedMcpServer(options) {
       tenantAccessControl,
       clock
     });
+    assertRequestActive();
   }
 
   // Construct here, not in the transport singleton: each authenticated
   // session gets a new protocol server and an immutable trusted context.
+  assertRequestActive();
   const server = new McpServer(serverInfo);
   const context = Object.freeze({ principalContext, tenantContext });
   const registration = registerTools(server, context);
