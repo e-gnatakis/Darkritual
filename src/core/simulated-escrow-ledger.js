@@ -129,14 +129,47 @@ export class SimulatedEscrowLedger {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #transact(type, actor, decide) {
+  async #transact(type, actor, decide, tenantScope = null) {
+    if (tenantScope && this.#tenantAccessControl) {
+      return this.#store.transactWithStreams({
+        streamId: STREAM_ID,
+        readStreamIds: ['tenancy:global'],
+        type,
+        actor,
+        decide: streams => {
+          this.#tenantAccessControl.assertTenantContextInEvents(
+            tenantScope, streams['tenancy:global'], {
+              tenantId: tenantScope.tenantId, minimumRole: 'member'
+            }
+          );
+          return decide(streams[STREAM_ID]);
+        }
+      });
+    }
     return this.#store.transact({ streamId: STREAM_ID, type, actor, decide });
+  }
+
+  async #tenantRead(actor, tenantScope, read) {
+    return this.#store.transactWithStreams({
+      streamId: STREAM_ID,
+      readStreamIds: ['tenancy:global'],
+      type: 'tenant.scope_read',
+      actor,
+      decide: streams => {
+        this.#tenantAccessControl.assertTenantContextInEvents(
+          tenantScope, streams['tenancy:global'], {
+            tenantId: tenantScope.tenantId, minimumRole: 'member'
+          }
+        );
+        return { append: false, value: read(streams[STREAM_ID]) };
+      }
+    });
   }
 
   async creditSimulatedBalance(context, currency, amountMinor, reference, tenantContext) {
     if (!this.#allowSimulatedCredits) throw new Error('simulated_credit_disabled');
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
-    const tenantScope = await this.#tenantScope(actor, tenantContext);
+    const tenantScope = await this.#tenantScope(actor, tenantContext, 'admin');
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency) ||
         !validAmount(amountMinor) || typeof reference !== 'string' ||
         reference.trim().length < 3 || reference.length > 120) {
@@ -168,7 +201,7 @@ export class SimulatedEscrowLedger {
       };
       assertBalanced(transaction);
       return { append: true, payload: { transaction }, value: transaction };
-    });
+    }, tenantScope);
   }
 
   async fundContract(context, contractId, tenantContext) {
@@ -213,7 +246,7 @@ export class SimulatedEscrowLedger {
       };
       assertBalanced(transaction);
       return { append: true, payload: { contractId, transaction }, value: transaction };
-    });
+    }, tenantScope);
   }
 
   async settleAcceptedContract(context, contractId, tenantContext) {
@@ -305,14 +338,16 @@ export class SimulatedEscrowLedger {
       };
       assertBalanced(transaction);
       return { append: true, payload: { contractId, transaction }, value: transaction };
-    });
+    }, tenantScope);
   }
 
   async getAvailableBalance(context, currency, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) throw new Error('invalid_currency');
-    const { transactions } = await this.#state();
+    const transactions = tenantScope
+      ? (await this.#tenantRead(actor, tenantScope, events => project(events))).transactions
+      : (await this.#state()).transactions;
     const account = tenantScope
       ? 'tenant:' + tenantScope.tenantId + ':available'
       : 'principal:' + actor.id + ':available';
@@ -326,7 +361,9 @@ export class SimulatedEscrowLedger {
     if (this.#tenantAccessControl) {
       const actor = principal(context, { authenticatedOnly: true, clock: this.#clock });
       const tenantScope = await this.#tenantScope(actor, tenantContext);
-      const { contracts, transactions } = await this.#state();
+      const { contracts, transactions } = await this.#tenantRead(
+        actor, tenantScope, events => project(events)
+      );
       const contract = contracts.get(contractId);
       if (!contract || ![contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id)) {
         throw new Error('contract_access_denied');
@@ -350,7 +387,9 @@ export class SimulatedEscrowLedger {
   async getTransactions(context, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { transactions } = await this.#state();
+    const transactions = tenantScope
+      ? (await this.#tenantRead(actor, tenantScope, events => project(events))).transactions
+      : (await this.#state()).transactions;
     return transactions
       .filter(item => tenantScope
         ? item.accountTenantId === tenantScope.tenantId || item.participantTenantIds?.includes(tenantScope.tenantId)

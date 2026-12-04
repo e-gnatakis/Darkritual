@@ -38,7 +38,7 @@ async function fixture(t) {
   const access = new TenantAccessControl({
     eventStore, clock, requireAuthenticatedPrincipalContext: true
   });
-  return { access, authenticate, clock };
+  return { access, authenticate, clock, eventStore };
 }
 
 test('creates tenant and issues scoped contexts only to active members', async t => {
@@ -180,4 +180,27 @@ test('regranting the same role does not revive a revoked tenant context', async 
   );
   const newScope = await f.access.getTenantContext(member, tenant.id);
   assert.notEqual(newScope.membershipVersion, oldScope.membershipVersion);
+});
+
+
+test('validates a tenant capability against a transaction-provided membership snapshot', async t => {
+  const f = await fixture(t);
+  const owner = await f.authenticate('owner-credential-000001');
+  const member = await f.authenticate('member-credential-000001');
+  const tenant = await f.access.createTenant(owner, 'Atomic Snapshot');
+  await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  const scope = await f.access.getTenantContext(member, tenant.id);
+  const snapshot = await f.access.listTenants(owner);
+  assert.ok(snapshot.some(item => item.id === tenant.id));
+  const membershipEvents = await f.eventStore.read({ streamId: 'tenancy:global' });
+  assert.equal(
+    f.access.assertTenantContextInEvents(scope, membershipEvents, { tenantId: tenant.id }).tenantId,
+    tenant.id
+  );
+  await f.access.revokeMembership(owner, tenant.id, member.id);
+  const revokedEvents = await f.eventStore.read({ streamId: 'tenancy:global' });
+  assert.throws(
+    () => f.access.assertTenantContextInEvents(scope, revokedEvents, { tenantId: tenant.id }),
+    /tenant_access_denied/
+  );
 });

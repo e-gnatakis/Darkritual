@@ -239,6 +239,35 @@ export class TenantAccessControl {
     return scoped;
   }
 
+  /**
+   * Validate a tenant capability against a detached membership-stream snapshot.
+   * Call this only inside the event store's multi-stream transaction callback so
+   * membership authorization and the protected domain append share one journal lock.
+   */
+  assertTenantContextInEvents(context, membershipEvents, {
+    tenantId: expectedTenantId,
+    minimumRole = 'viewer'
+  } = {}) {
+    const scoped = assertTenantContext(context, {
+      tenantId: expectedTenantId,
+      minimumRole,
+      clock: this.#clock
+    });
+    if (!Array.isArray(membershipEvents)) throw new TypeError('invalid_tenant_membership_snapshot');
+    const { tenants, memberships } = project(membershipEvents);
+    const membership = memberships.get(scoped.tenantId)?.get(scoped.principalId);
+    if (!tenants.has(scoped.tenantId) || !membership || membership.status !== 'active') {
+      throw new Error('tenant_access_denied');
+    }
+    if (membership.role !== scoped.role || membership.version !== scoped.membershipVersion) {
+      throw new Error('tenant_context_stale');
+    }
+    if (ROLE_RANK[membership.role] < ROLE_RANK[minimumRole]) {
+      throw new Error('tenant_role_insufficient');
+    }
+    return scoped;
+  }
+
   async listTenants(context) {
     const actor = this.#actor(context);
     const { tenants, memberships } = await this.#state();

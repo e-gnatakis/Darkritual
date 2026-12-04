@@ -148,9 +148,62 @@ export class TaskNegotiation {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #append(type, actor, payload) {
+  async #append(type, actor, payload, tenantScope = null) {
+    if (tenantScope && this.#tenantAccessControl) {
+      return this.#store.transactWithStreams({
+        streamId: STREAM_ID,
+        readStreamIds: ['tenancy:global'],
+        type,
+        actor,
+        decide: streams => {
+          this.#tenantAccessControl.assertTenantContextInEvents(
+            tenantScope, streams['tenancy:global'], {
+              tenantId: tenantScope.tenantId, minimumRole: 'member'
+            }
+          );
+          return { append: true, payload, value: null, returnRecord: true };
+        }
+      });
+    }
     const version = await this.#store.streamVersion(STREAM_ID);
     return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
+  }
+
+  async #transact(type, actor, decide, tenantScope = null) {
+    if (tenantScope && this.#tenantAccessControl) {
+      return this.#store.transactWithStreams({
+        streamId: STREAM_ID,
+        readStreamIds: ['tenancy:global'],
+        type,
+        actor,
+        decide: streams => {
+          this.#tenantAccessControl.assertTenantContextInEvents(
+            tenantScope, streams['tenancy:global'], {
+              tenantId: tenantScope.tenantId, minimumRole: 'member'
+            }
+          );
+          return decide(streams[STREAM_ID]);
+        }
+      });
+    }
+    return this.#store.transact({ streamId: STREAM_ID, type, actor, decide });
+  }
+
+  async #tenantRead(actor, tenantScope, read) {
+    return this.#store.transactWithStreams({
+      streamId: STREAM_ID,
+      readStreamIds: ['tenancy:global'],
+      type: 'tenant.scope_read',
+      actor,
+      decide: streams => {
+        this.#tenantAccessControl.assertTenantContextInEvents(
+          tenantScope, streams['tenancy:global'], {
+            tenantId: tenantScope.tenantId, minimumRole: 'member'
+          }
+        );
+        return { append: false, value: read(streams[STREAM_ID]) };
+      }
+    });
   }
 
   async createTask(context, input, tenantContext) {
@@ -209,7 +262,7 @@ export class TaskNegotiation {
       expiresAt,
       createdAt: now.toISOString()
     };
-    await this.#append('task.created', actor, { task, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('task.created', actor, { task, ...(idempotency ? { idempotency } : {}) }, tenantScope);
     return structuredClone(task);
   }
 
@@ -281,7 +334,7 @@ export class TaskNegotiation {
       status: 'submitted',
       createdAt: now.toISOString()
     };
-    await this.#append('offer.submitted', actor, { offer, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('offer.submitted', actor, { offer, ...(idempotency ? { idempotency } : {}) }, tenantScope);
     return structuredClone(offer);
   }
 
@@ -294,7 +347,7 @@ export class TaskNegotiation {
     if (tenantScope && offer.providerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (offer.status !== 'submitted') throw new Error('offer_not_withdrawable');
     if (tasks.get(offer.taskId)?.status === 'contracted') throw new Error('task_already_contracted');
-    await this.#append('offer.withdrawn', actor, { offerId });
+    await this.#append('offer.withdrawn', actor, { offerId }, tenantScope);
     return { ...offer, status: 'withdrawn' };
   }
 
@@ -308,7 +361,7 @@ export class TaskNegotiation {
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
     if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (offer.status !== 'submitted' || task.status === 'contracted') throw new Error('offer_not_rejectable');
-    await this.#append('offer.rejected', actor, { offerId });
+    await this.#append('offer.rejected', actor, { offerId }, tenantScope);
     return { ...offer, status: 'rejected' };
   }
 
@@ -321,11 +374,7 @@ export class TaskNegotiation {
         })
       : null;
 
-    return this.#store.transact({
-      streamId: STREAM_ID,
-      type: 'task.contract_formed',
-      actor,
-      decide: events => {
+    return this.#transact('task.contract_formed', actor, events => {
         if (idempotency) {
           const prior = findIdempotentEvent(events, idempotency);
           if (prior) return { append: false, value: prior.payload.contract };
@@ -378,8 +427,7 @@ export class TaskNegotiation {
           },
           value: contract
         };
-      }
-    });
+    }, tenantScope);
   }
 
   async cancelTask(context, taskId, tenantContext) {
@@ -390,7 +438,7 @@ export class TaskNegotiation {
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
     if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (!['open', 'negotiating'].includes(task.status)) throw new Error('task_not_cancellable');
-    await this.#append('task.cancelled', actor, { taskId });
+    await this.#append('task.cancelled', actor, { taskId }, tenantScope);
     return { ...task, status: 'cancelled' };
   }
 
@@ -422,7 +470,10 @@ export class TaskNegotiation {
   async getTaskForPrincipal(context, taskId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { tasks, offers, contracts } = await this.#state();
+    const state = tenantScope
+      ? await this.#tenantRead(actor, tenantScope, events => project(events))
+      : await this.#state();
+    const { tasks, offers, contracts } = state;
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;

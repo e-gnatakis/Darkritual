@@ -89,7 +89,23 @@ export class AgentEconomyDirectory {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #append(type, actor, payload) {
+  async #append(type, actor, payload, tenantScope = null) {
+    if (tenantScope && this.#tenantAccessControl) {
+      return this.#store.transactWithStreams({
+        streamId: STREAM_ID,
+        readStreamIds: ['tenancy:global'],
+        type,
+        actor,
+        decide: streams => {
+          this.#tenantAccessControl.assertTenantContextInEvents(
+            tenantScope, streams['tenancy:global'], {
+              tenantId: tenantScope.tenantId, minimumRole: 'member'
+            }
+          );
+          return { append: true, payload, value: null, returnRecord: true };
+        }
+      });
+    }
     const version = await this.#store.streamVersion(STREAM_ID);
     return this.#store.append({
       streamId: STREAM_ID,
@@ -97,6 +113,23 @@ export class AgentEconomyDirectory {
       type,
       actor,
       payload
+    });
+  }
+
+  async #tenantRead(actor, tenantScope, read) {
+    return this.#store.transactWithStreams({
+      streamId: STREAM_ID,
+      readStreamIds: ['tenancy:global'],
+      type: 'tenant.scope_read',
+      actor,
+      decide: streams => {
+        this.#tenantAccessControl.assertTenantContextInEvents(
+          tenantScope, streams['tenancy:global'], {
+            tenantId: tenantScope.tenantId, minimumRole: 'member'
+          }
+        );
+        return { append: false, value: read(streams[STREAM_ID]) };
+      }
     });
   }
 
@@ -135,7 +168,7 @@ export class AgentEconomyDirectory {
       status: 'pending',
       createdAt: this.#clock().toISOString()
     };
-    await this.#append('agent.registered', actor, { agent, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('agent.registered', actor, { agent, ...(idempotency ? { idempotency } : {}) }, tenantScope);
     return structuredClone(agent);
   }
 
@@ -149,7 +182,7 @@ export class AgentEconomyDirectory {
     if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'pending') throw new Error('agent_not_pending');
     if (this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
-    await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' });
+    await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' }, tenantScope);
     return { ...agent, status: 'active', activatedAt: this.#clock().toISOString() };
   }
 
@@ -162,7 +195,7 @@ export class AgentEconomyDirectory {
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
     if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'active' && status === 'suspended') throw new Error('agent_not_active');
-    await this.#append(status === 'suspended' ? 'agent.suspended' : 'agent.revoked', actor, { agentId });
+    await this.#append(status === 'suspended' ? 'agent.suspended' : 'agent.revoked', actor, { agentId }, tenantScope);
     return { ...agent, status };
   }
 
@@ -221,7 +254,7 @@ export class AgentEconomyDirectory {
       version: 1,
       createdAt: this.#clock().toISOString()
     };
-    await this.#append('listing.published', actor, { listing, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('listing.published', actor, { listing, ...(idempotency ? { idempotency } : {}) }, tenantScope);
     return structuredClone(listing);
   }
 
@@ -238,16 +271,19 @@ export class AgentEconomyDirectory {
       const { agents } = await this.#state();
       if (agents.get(listing.providerAgentId)?.status !== 'active') throw new Error('agent_not_active');
     }
-    await this.#append('listing.status_changed', actor, { listingId, status });
+    await this.#append('listing.status_changed', actor, { listingId, status }, tenantScope);
     return { ...listing, status, version: listing.version + 1 };
   }
 
   async listAgents({ capability, includeInactive = false, tenantContext, principalContext } = {}) {
-    const tenantScope = includeInactive && this.#tenantAccessControl
-      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
+    const actor = includeInactive && this.#tenantAccessControl
+      ? requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock })
       : null;
-    const { agents } = await this.#state();
-    return [...agents.values()]
+    const tenantScope = actor ? await this.#tenantScope(actor, tenantContext) : null;
+    const agents = tenantScope
+      ? (await this.#tenantRead(actor, tenantScope, events => project(events).agents)).values()
+      : (await this.#state()).agents.values();
+    return [...agents]
       .filter(agent => includeInactive || agent.status === 'active')
       .filter(agent => !tenantScope || agent.tenantId === tenantScope.tenantId)
       .filter(agent => !capability || agent.capabilities.includes(capability))
@@ -258,10 +294,14 @@ export class AgentEconomyDirectory {
     if (maxPriceMinor !== undefined && (!Number.isSafeInteger(maxPriceMinor) || maxPriceMinor < 0)) {
       throw new Error('invalid_max_price');
     }
-    const tenantScope = includePaused && this.#tenantAccessControl
-      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
+    const actor = includePaused && this.#tenantAccessControl
+      ? requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock })
       : null;
-    const { agents, listings } = await this.#state();
+    const tenantScope = actor ? await this.#tenantScope(actor, tenantContext) : null;
+    const state = tenantScope
+      ? await this.#tenantRead(actor, tenantScope, events => project(events))
+      : await this.#state();
+    const { agents, listings } = state;
     return [...listings.values()]
       .filter(listing => listing.status === 'active' || (includePaused && listing.status === 'paused'))
       .filter(listing => !tenantScope || listing.tenantId === tenantScope.tenantId)
