@@ -174,7 +174,8 @@ export class JsonlEventStore {
       ]));
       const plan = decide(snapshots);
       if (!plan || typeof plan !== 'object' || typeof plan.append !== 'boolean' ||
-          Object.hasOwn(plan, 'then')) {
+          Object.hasOwn(plan, 'then') ||
+          (Object.hasOwn(plan, 'returnRecord') && typeof plan.returnRecord !== 'boolean')) {
         throw new TypeError('invalid_event_transaction_plan');
       }
       const value = structuredClone(plan.value);
@@ -206,7 +207,7 @@ export class JsonlEventStore {
       } finally {
         await handle?.close();
       }
-      return value;
+      return plan.returnRecord ? structuredClone(record) : value;
     });
   }
 
