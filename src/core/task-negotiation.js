@@ -246,8 +246,10 @@ export class TaskNegotiation {
     if (new Date(task.expiresAt).getTime() <= now.getTime()) throw new Error('task_expired');
     if (task.customerPrincipalId === actor.id) throw new Error('customer_cannot_bid_on_own_task');
 
-    const listings = await this.#directory.listListings();
-    const listing = listings.find(item => item.id === input.listingId);
+    const listing = typeof this.#directory.getListingForPrincipal === 'function'
+      ? await this.#directory.getListingForPrincipal(actor, input.listingId, tenantContext)
+      : (await this.#directory.listListings())
+        .find(item => item.id === input.listingId && item.providerPrincipalId === actor.id);
     if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_or_inactive');
     if (tenantScope && listing.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (listing.capability !== task.capability || listing.currency !== task.currency) {
