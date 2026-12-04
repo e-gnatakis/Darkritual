@@ -190,21 +190,36 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
         await cleanup();
         return;
       }
-      if (message.includes('bearer_credential_required') ||
-          message.includes('invalid_bearer_authorization') ||
-          message.includes('credential_verification_failed') ||
-          message.includes('credential_claims_rejected') ||
-          message.includes('invalid_verified_credential_claims') ||
-          message.includes('authenticated_principal_context_required') ||
-          message.includes('principal_context_expired')) {
+      // Match only exact internal error identifiers. Substring matching lets
+      // arbitrary provider/callback error text accidentally select a public
+      // status class (and can leak classification behavior).
+      const authenticationErrors = new Set([
+        'bearer_credential_required',
+        'invalid_bearer_authorization',
+        'credential_verification_failed',
+        'credential_claims_rejected',
+        'invalid_verified_credential_claims',
+        'authenticated_principal_context_required',
+        'principal_context_expired'
+      ]);
+      const tenantAccessErrors = new Set([
+        'tenant_access_denied',
+        'tenant_role_insufficient',
+        'tenant_principal_mismatch',
+        'tenant_context_stale',
+        'tenant_scope_mismatch',
+        'tenant_context_expired'
+      ]);
+      const tenantInputErrors = new Set([
+        'invalid_tenant_selector',
+        'invalid_tenant_selection',
+        'invalid_tenant_role'
+      ]);
+      if (authenticationErrors.has(message)) {
         writeJsonError(response, 401, -32001, 'Authentication required');
-      } else if (message.includes('tenant_access_denied') ||
-          message.includes('tenant_role_insufficient') ||
-          message.includes('tenant_principal_mismatch')) {
+      } else if (tenantAccessErrors.has(message)) {
         writeJsonError(response, 403, -32003, 'Tenant access denied');
-      } else if (message.includes('invalid_tenant_selector') ||
-          message.includes('invalid_tenant_selection') ||
-          message.includes('invalid_tenant_role')) {
+      } else if (tenantInputErrors.has(message)) {
         writeJsonError(response, 400, -32600, 'Invalid tenant selection');
       } else {
         writeJsonError(response, 500, -32603, 'Internal server error');
