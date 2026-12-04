@@ -2,6 +2,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { JsonlEventStore } from '../src/core/event-store.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { createStatelessAuthenticatedMcpHttpHandler } from '../src/mcp/stateless-http.js';
 
@@ -133,4 +138,79 @@ test('rejects non-POST methods and invalid host configuration', async t => {
     allowedHosts: [],
     registerTools: () => {}
   }), /invalid_authenticated_mcp_http_configuration/);
+});
+
+
+test('HTTP tenant selection resolves current membership and rejects cross-tenant access before tool registration', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-http-tenant-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl') });
+  const clock = () => new Date(now);
+  const authenticator = makeAuthenticator();
+  const access = new TenantAccessControl({
+    eventStore,
+    clock,
+    requireAuthenticatedPrincipalContext: true
+  });
+  const authenticate = token => authenticator.authenticateAuthorizationHeader(`Bearer ${token}`);
+  const owner = await authenticate('valid-owner-account-token');
+  const member = await authenticate('valid-member-account-token');
+  const outsider = await authenticate('valid-outsider-account-token');
+  const tenant = await access.createTenant(owner, 'HTTP isolation tenant');
+  await access.grantMembership(owner, tenant.id, member.id, 'member');
+
+  let registrations = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator,
+    tenantAccessControl: access,
+    tenantSelectionForRequest: request => ({
+      requestedTenantId: request.headers['x-tenant-id'],
+      minimumRole: 'member'
+    }),
+    allowedHosts: [host],
+    registerTools: (server, context) => {
+      registrations += 1;
+      server.registerTool(
+        'selected-tenant',
+        { description: 'Return the tenant selected by the authenticated request', inputSchema: {} },
+        async () => ({
+          content: [{ type: 'text', text: context.tenantContext.tenantId }]
+        })
+      );
+    }
+  }));
+
+  const memberResponse = await fetch(url, {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer valid-member-account-token',
+      'x-tenant-id': tenant.id,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 11, method: 'tools/call',
+      params: { name: 'selected-tenant', arguments: {} }
+    })
+  });
+  assert.equal(memberResponse.status, 200);
+  const memberBody = await memberResponse.json();
+  assert.equal(memberBody.result.content[0].text, tenant.id);
+
+  const outsiderResponse = await fetch(url, {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer valid-outsider-account-token',
+      'x-tenant-id': tenant.id,
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 12, method: 'tools/call',
+      params: { name: 'selected-tenant', arguments: {} }
+    })
+  });
+  assert.equal(outsiderResponse.status, 403);
+  assert.equal((await outsiderResponse.json()).error.message, 'Tenant access denied');
+  assert.equal(registrations, 1);
 });
