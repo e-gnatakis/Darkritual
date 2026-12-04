@@ -26,3 +26,5 @@ This adapter composes the existing request-scoped authenticated MCP server with 
 ## Verification scope
 
 The HTTP tests use a local ephemeral loopback server and synthetic credentials. They exercise independent bearer authentication, per-request principal isolation, no session ID, missing/invalid credential rejection, and method/configuration rejection. They are protocol/integration tests, not an external penetration test or deployment approval.
+
+The synthetic test bearer strings intentionally satisfy the authenticator's minimum credential-length check; they are not usable credentials.
