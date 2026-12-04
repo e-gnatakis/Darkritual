@@ -3,6 +3,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { requirePrincipalContext } from './principal-context.js';
+import { createTenantMutationGuard } from './tenant-access-control.js';
 
 const STREAM_ID = 'economy:global';
 const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
@@ -135,8 +136,14 @@ export class SimulatedEscrowLedger {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #transact(type, actor, decide) {
-    return this.#store.transact({ streamId: STREAM_ID, type, actor, decide });
+  async #transact(type, actor, decide, tenantContext = null) {
+    const guard = tenantContext && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return this.#store.transact({
+      streamId: STREAM_ID, type, actor, decide,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    });
   }
 
   async creditSimulatedBalance(context, currency, amountMinor, reference, tenantContext) {
@@ -176,7 +183,7 @@ export class SimulatedEscrowLedger {
       };
       assertBalanced(transaction);
       return { append: true, payload: { transaction }, value: transaction };
-    });
+    }, tenantContext);
   }
 
   async fundContract(context, contractId, tenantContext) {
@@ -224,7 +231,7 @@ export class SimulatedEscrowLedger {
       };
       assertBalanced(transaction);
       return { append: true, payload: { contractId, transaction }, value: transaction };
-    });
+    }, tenantContext);
   }
 
   async settleAcceptedContract(context, contractId, tenantContext) {
@@ -314,7 +321,7 @@ export class SimulatedEscrowLedger {
       };
       assertBalanced(transaction);
       return { append: true, payload: { contractId, transaction }, value: transaction };
-    });
+    }, tenantContext);
   }
 
   async getAvailableBalance(context, currency, tenantContext) {
