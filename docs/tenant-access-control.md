@@ -42,12 +42,14 @@ tenant ID. Public active-agent and active-listing discovery remains cross-tenant
 Paused listings and inactive-agent views are filtered to the caller's tenant
 and require both its authenticated principal and current tenant context.
 
-Important concurrency limit: tenant membership is revalidated at the start of
-each directory operation, but the tenancy journal and economy journal do not yet
-share one atomic transaction boundary. A membership revocation racing between
-the scope check and the economy append is therefore not ruled out. This is a
-known prototype limitation; a shared transactional authorization/write boundary
-is required before production.
+The event store now supports a multi-stream transaction that reads tenancy and
+economy snapshots under the same exclusive journal lock. The tenant-aware
+directory, task negotiation, delivery/dispute and simulated-ledger paths use it
+to revalidate membership at the same linearization point as private reads and
+protected writes. A revocation cannot be committed between that check and the
+protected operation on this single-host journal. This does not provide a
+distributed transaction guarantee or protect services that have not yet been
+wired to the multi-stream boundary.
 
 Task creation, provider offers and contract snapshots now support tenant scopes.
 Customer and provider tenant IDs are recorded separately so cross-tenant hiring
@@ -71,7 +73,8 @@ counterparty principal IDs and other tenants' internal account identifiers.
 
 Event-history filtering and MCP tenant selection are not yet tenant-scoped. The
 local MCP stdio adapter remains single-principal/local-only. Do not enable public
-multi-tenant service until every private operation in those services is enforced.
+multi-tenant service until those remaining private paths are enforced and an
+independent security review has validated the end-to-end authorization boundary.
 
 The local JSONL journal is single-host prototype storage, not a production
 multi-tenant database. The atomic membership transaction relies on that store's
