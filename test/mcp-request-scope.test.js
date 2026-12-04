@@ -238,3 +238,35 @@ test('MCP protocol sessions expose tools bound to their own authenticated princi
   assert.equal(calls[0].input.name, 'alice-agent');
   assert.equal(calls[1].input.name, 'bob-agent');
 });
+
+
+test('stops awaiting credential verification when the request is aborted', async () => {
+  const controller = new AbortController();
+  let verifierSignal;
+  const authenticator = {
+    authenticateAuthorizationHeader(_authorization, { signal }) {
+      verifierSignal = signal;
+      // Simulate a provider adapter that has not yet completed its I/O.
+      // The adapter receives the signal, but this test proves the factory
+      // itself does not remain stuck awaiting the provider promise.
+      return new Promise(() => {});
+    }
+  };
+  const pending = createRequestScopedMcpServer({
+    authorization: 'Bearer alice-account.signature',
+    authenticator,
+    registerTools: () => assert.fail('aborted authentication must not register tools'),
+    clock: () => new Date(now),
+    signal: controller.signal
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(verifierSignal, controller.signal);
+  controller.abort();
+  await assert.rejects(
+    Promise.race([
+      pending,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('abort_wait_timeout')), 50))
+    ]),
+    /mcp_request_aborted/
+  );
+});
