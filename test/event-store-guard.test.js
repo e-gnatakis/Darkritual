@@ -75,3 +75,33 @@ test('guard configuration and asynchronous guards fail closed without appending'
   }), /invalid_event_guard/);
   assert.equal(await store.streamVersion('economy:global'), 0);
 });
+
+
+test('read evaluates authorization against the same locked snapshot as returned data', async t => {
+  const store = await fixture(t);
+  await store.append(append('tenancy:global', 0, 'tenant.created', { status: 'active' }));
+  await store.append(append('economy:global', 0, 'task.private', { secret: 'private-value' }));
+  let observed = false;
+  const events = await store.read({
+    streamId: 'economy:global',
+    guardStreams: ['tenancy:global'],
+    guard: snapshot => {
+      observed = true;
+      assert.equal(snapshot['tenancy:global'][0].payload.status, 'active');
+    }
+  });
+  assert.equal(observed, true);
+  assert.equal(events.length, 1);
+  assert.equal(events[0].payload.secret, 'private-value');
+});
+
+test('read denies access and returns no private events when authorization fails', async t => {
+  const store = await fixture(t);
+  await store.append(append('economy:global', 0, 'task.private', { secret: 'private-value' }));
+  await assert.rejects(store.read({
+    streamId: 'economy:global',
+    guardStreams: ['tenancy:global'],
+    guard: () => { throw new Error('tenant_access_denied'); }
+  }), /tenant_access_denied/);
+});
+
