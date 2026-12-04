@@ -55,7 +55,8 @@ export class TenantAccessControl {
   #strict;
 
   constructor({ eventStore, clock = () => new Date(), requireAuthenticatedPrincipalContext = false } = {}) {
-    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function' ||
+        typeof eventStore.transact !== 'function') {
       throw new TypeError('event_store_required');
     }
     if (typeof clock !== 'function' || typeof requireAuthenticatedPrincipalContext !== 'boolean') {
@@ -109,50 +110,77 @@ export class TenantAccessControl {
         memberPrincipalId.length > 128 || !ROLES.includes(role)) {
       throw new Error('invalid_tenant_membership');
     }
-    const { tenants, memberships } = await this.#state();
-    if (!tenants.has(tenantIdValue)) throw new Error('tenant_not_found');
-    const members = memberships.get(tenantIdValue);
-    const actorMembership = members.get(actor.id);
-    if (!actorMembership || actorMembership.status !== 'active' ||
-        !['owner', 'admin'].includes(actorMembership.role)) {
-      throw new Error('tenant_membership_admin_required');
-    }
-    if (actorMembership.role === 'admin' && ROLE_RANK[role] >= ROLE_RANK.admin) {
-      throw new Error('tenant_owner_authorization_required');
-    }
-    const existing = members.get(memberPrincipalId);
-    if (existing?.status === 'active' && existing.role === 'owner' && role !== 'owner') {
-      throw new Error('tenant_owner_demotion_requires_transfer');
-    }
-    await this.#append('tenant.member_granted', actor, {
-      tenantId: tenantIdValue, memberPrincipalId, role
+
+    // Authorization and membership mutation share one journal lock. This prevents
+    // stale membership snapshots from authorizing concurrent role changes.
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'tenant.member_granted',
+      actor,
+      decide: events => {
+        const { tenants, memberships } = project(events);
+        if (!tenants.has(tenantIdValue)) throw new Error('tenant_not_found');
+        const members = memberships.get(tenantIdValue);
+        const actorMembership = members.get(actor.id);
+        if (!actorMembership || actorMembership.status !== 'active' ||
+            !['owner', 'admin'].includes(actorMembership.role)) {
+          throw new Error('tenant_membership_admin_required');
+        }
+        if (actorMembership.role === 'admin' && ROLE_RANK[role] >= ROLE_RANK.admin) {
+          throw new Error('tenant_owner_authorization_required');
+        }
+        const existing = members.get(memberPrincipalId);
+        if (existing?.status === 'active' && existing.role === 'owner' && role !== 'owner') {
+          throw new Error('tenant_owner_demotion_requires_transfer');
+        }
+        return {
+          append: true,
+          payload: { tenantId: tenantIdValue, memberPrincipalId, role },
+          value: { tenantId: tenantIdValue, principalId: memberPrincipalId, role, status: 'active' }
+        };
+      }
     });
-    return { tenantId: tenantIdValue, principalId: memberPrincipalId, role, status: 'active' };
   }
 
   async revokeMembership(context, tenantIdValue, memberPrincipalId) {
     const actor = this.#actor(context);
-    const { tenants, memberships } = await this.#state();
-    if (!tenants.has(tenantIdValue)) throw new Error('tenant_not_found');
-    const members = memberships.get(tenantIdValue);
-    const actorMembership = members.get(actor.id);
-    const target = members.get(memberPrincipalId);
-    if (!actorMembership || actorMembership.status !== 'active' ||
-        !['owner', 'admin'].includes(actorMembership.role)) {
-      throw new Error('tenant_membership_admin_required');
+    if (typeof tenantIdValue !== 'string' || !/^ten_[a-f0-9]{32}$/.test(tenantIdValue) ||
+        typeof memberPrincipalId !== 'string' || memberPrincipalId.trim().length < 3 ||
+        memberPrincipalId.length > 128) {
+      throw new Error('invalid_tenant_membership');
     }
-    if (!target || target.status !== 'active') throw new Error('tenant_member_not_found');
-    if (actorMembership.role === 'admin' && ROLE_RANK[target.role] >= ROLE_RANK.admin) {
-      throw new Error('tenant_owner_authorization_required');
-    }
-    if (target.role === 'owner' &&
-        [...members.values()].filter(item => item.status === 'active' && item.role === 'owner').length <= 1) {
-      throw new Error('cannot_revoke_last_tenant_owner');
-    }
-    await this.#append('tenant.member_revoked', actor, {
-      tenantId: tenantIdValue, memberPrincipalId
+
+    // The final-owner invariant is checked against the exact event snapshot
+    // that is appended, under the same exclusive transaction lock.
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'tenant.member_revoked',
+      actor,
+      decide: events => {
+        const { tenants, memberships } = project(events);
+        if (!tenants.has(tenantIdValue)) throw new Error('tenant_not_found');
+        const members = memberships.get(tenantIdValue);
+        const actorMembership = members.get(actor.id);
+        const target = members.get(memberPrincipalId);
+        if (!actorMembership || actorMembership.status !== 'active' ||
+            !['owner', 'admin'].includes(actorMembership.role)) {
+          throw new Error('tenant_membership_admin_required');
+        }
+        if (!target || target.status !== 'active') throw new Error('tenant_member_not_found');
+        if (actorMembership.role === 'admin' && ROLE_RANK[target.role] >= ROLE_RANK.admin) {
+          throw new Error('tenant_owner_authorization_required');
+        }
+        if (target.role === 'owner' &&
+            [...members.values()].filter(item => item.status === 'active' && item.role === 'owner').length <= 1) {
+          throw new Error('cannot_revoke_last_tenant_owner');
+        }
+        return {
+          append: true,
+          payload: { tenantId: tenantIdValue, memberPrincipalId },
+          value: { tenantId: tenantIdValue, principalId: memberPrincipalId, status: 'revoked' }
+        };
+      }
     });
-    return { tenantId: tenantIdValue, principalId: memberPrincipalId, status: 'revoked' };
   }
 
   async getTenantContext(context, tenantIdValue) {
