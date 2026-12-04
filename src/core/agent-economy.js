@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
 import { requirePrincipalContext } from './principal-context.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
+import { createTenantMutationGuard } from './tenant-access-control.js';
 
 const STREAM_ID = 'economy:global';
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
@@ -89,14 +90,18 @@ export class AgentEconomyDirectory {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #append(type, actor, payload) {
+  async #append(type, actor, payload, tenantContext = null) {
     const version = await this.#store.streamVersion(STREAM_ID);
+    const guard = tenantContext && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
     return this.#store.append({
       streamId: STREAM_ID,
       expectedVersion: version,
       type,
       actor,
-      payload
+      payload,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
     });
   }
 
@@ -135,7 +140,7 @@ export class AgentEconomyDirectory {
       status: 'pending',
       createdAt: this.#clock().toISOString()
     };
-    await this.#append('agent.registered', actor, { agent, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('agent.registered', actor, { agent, ...(idempotency ? { idempotency } : {}) }, tenantContext);
     return structuredClone(agent);
   }
 
@@ -149,7 +154,7 @@ export class AgentEconomyDirectory {
     if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'pending') throw new Error('agent_not_pending');
     if (this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
-    await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' });
+    await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' }, tenantContext);
     return { ...agent, status: 'active', activatedAt: this.#clock().toISOString() };
   }
 
@@ -162,7 +167,7 @@ export class AgentEconomyDirectory {
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
     if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'active' && status === 'suspended') throw new Error('agent_not_active');
-    await this.#append(status === 'suspended' ? 'agent.suspended' : 'agent.revoked', actor, { agentId });
+    await this.#append(status === 'suspended' ? 'agent.suspended' : 'agent.revoked', actor, { agentId }, tenantContext);
     return { ...agent, status };
   }
 
@@ -221,7 +226,7 @@ export class AgentEconomyDirectory {
       version: 1,
       createdAt: this.#clock().toISOString()
     };
-    await this.#append('listing.published', actor, { listing, ...(idempotency ? { idempotency } : {}) });
+    await this.#append('listing.published', actor, { listing, ...(idempotency ? { idempotency } : {}) }, tenantContext);
     return structuredClone(listing);
   }
 
@@ -238,7 +243,7 @@ export class AgentEconomyDirectory {
       const { agents } = await this.#state();
       if (agents.get(listing.providerAgentId)?.status !== 'active') throw new Error('agent_not_active');
     }
-    await this.#append('listing.status_changed', actor, { listingId, status });
+    await this.#append('listing.status_changed', actor, { listingId, status }, tenantContext);
     return { ...listing, status, version: listing.version + 1 };
   }
 
