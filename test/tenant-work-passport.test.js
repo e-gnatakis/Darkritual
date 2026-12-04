@@ -141,8 +141,8 @@ async function fixture(t) {
   });
 
   return {
-    access, customer, provider, customerScope, providerScope, unrelatedScope,
-    customerTenant, providerTenant, taskView, deliveryView, events, build
+    eventStore, access, customer, provider, customerScope, providerScope, unrelatedScope,
+    customerTenant, providerTenant, taskView, deliveryView, events, negotiation, delivery, build
   };
 }
 
@@ -198,4 +198,35 @@ test('revoked tenant membership invalidates an already-issued passport scope', a
     f.build(f.customer, memberScope),
     /tenant_access_denied/
   );
+});
+
+
+test('tenant passport denies history export when membership is revoked before its event snapshot', async t => {
+  const f = await fixture(t);
+  await f.access.grantMembership(f.provider, f.providerTenant.id, f.customer.id, 'member');
+  const memberScope = await f.access.getTenantContext(f.customer, f.providerTenant.id);
+  let revokedAtHistoryRead = false;
+  const guardedStore = {
+    read: async options => {
+      if (options.streamId === 'economy:global' && options.guard && !revokedAtHistoryRead) {
+        revokedAtHistoryRead = true;
+        await f.access.revokeMembership(f.provider, f.providerTenant.id, f.customer.id);
+      }
+      return f.eventStore.read(options);
+    }
+  };
+
+  await assert.rejects(
+    createTenantWorkPassport({
+      tenantAccessControl: f.access,
+      tenantContext: memberScope,
+      principalContext: f.customer,
+      taskId: f.taskView.id,
+      negotiation: f.negotiation,
+      delivery: f.delivery,
+      eventStore: guardedStore
+    }),
+    /tenant_access_denied/
+  );
+  assert.equal(revokedAtHistoryRead, true);
 });
