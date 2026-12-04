@@ -6,6 +6,37 @@ import { constants } from 'node:fs';
 import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
 
+function deepFreeze(value) {
+  if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
+  for (const child of Object.values(value)) deepFreeze(child);
+  return Object.freeze(value);
+}
+
+/**
+ * Run a trusted, synchronous authorization guard against only the requested
+ * streams from the journal snapshot already read under the exclusive lock.
+ * Guard callbacks must be pure and must never perform I/O or re-enter the store.
+ */
+function evaluateGuard(guard, guardStreams, allEvents) {
+  if (guard === undefined && guardStreams === undefined) return;
+  if (typeof guard !== 'function' || !Array.isArray(guardStreams) ||
+      guardStreams.length < 1 || guardStreams.length > 16 ||
+      guardStreams.some(stream => typeof stream !== 'string' ||
+        !stream.trim() || stream.length > 160) ||
+      new Set(guardStreams).size !== guardStreams.length) {
+    throw new TypeError('invalid_event_guard');
+  }
+  const snapshot = Object.create(null);
+  for (const streamId of guardStreams) {
+    snapshot[streamId] = allEvents
+      .filter(event => event.streamId === streamId)
+      .map(event => structuredClone(event));
+  }
+  const result = guard(deepFreeze(snapshot));
+  if (result && typeof result.then === 'function') throw new TypeError('invalid_event_guard');
+  if (result === false) throw new Error('event_guard_denied');
+}
+
 /**
  * Local append-only event store with per-stream optimistic versions.
  * All operations take a single-writer filesystem lock; this is not distributed
@@ -82,7 +113,7 @@ export class JsonlEventStore {
     return events;
   }
 
-  async append({ streamId, expectedVersion, type, actor, correlationId, causationId, payload }) {
+  async append({ streamId, expectedVersion, type, actor, correlationId, causationId, payload, guard, guardStreams }) {
     if (typeof streamId !== 'string' || !streamId.trim() || streamId.length > 160) throw new TypeError('invalid_stream_id');
     if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 0) throw new TypeError('invalid_expected_version');
     if (typeof type !== 'string' || !/^[a-z][a-z0-9_.-]{1,79}$/.test(type)) throw new TypeError('invalid_event_type');
@@ -93,6 +124,7 @@ export class JsonlEventStore {
 
     return this.#withLock(async () => {
       const events = await this.#readUnlocked();
+      evaluateGuard(guard, guardStreams, events);
       const actualVersion = events.reduce((version, item) => item.streamId === streamId ? item.version : version, 0);
       if (actualVersion !== expectedVersion) throw new Error('event_stream_version_conflict');
       const record = {
@@ -129,7 +161,7 @@ export class JsonlEventStore {
    * { append: true, payload, value } or { append: false, value }. It must not
    * perform I/O or call back into this store.
    */
-  async transact({ streamId, type, actor, correlationId, causationId, decide } = {}) {
+  async transact({ streamId, type, actor, correlationId, causationId, decide, guard, guardStreams } = {}) {
     if (typeof streamId !== 'string' || !streamId.trim() || streamId.length > 160) throw new TypeError('invalid_stream_id');
     if (typeof type !== 'string' || !/^[a-z][a-z0-9_.-]{1,79}$/.test(type)) throw new TypeError('invalid_event_type');
     if (!actor || typeof actor !== 'object' || typeof actor.type !== 'string' || typeof actor.id !== 'string') {
@@ -138,7 +170,9 @@ export class JsonlEventStore {
     if (typeof decide !== 'function') throw new TypeError('invalid_event_transaction_decider');
 
     return this.#withLock(async () => {
-      const events = (await this.#readUnlocked())
+      const allEvents = await this.#readUnlocked();
+      evaluateGuard(guard, guardStreams, allEvents);
+      const events = allEvents
         .filter(item => item.streamId === streamId)
         .map(item => structuredClone(item));
       const plan = decide(events);
