@@ -385,6 +385,70 @@ test('client disconnect during authentication aborts tool registration and relea
 
 
 
+
+test('rejects HTTP request bodies larger than the configured protocol limit', async t => {
+  let registrations = 0;
+  let toolCalls = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    registerTools: server => {
+      registrations += 1;
+      server.registerTool(
+        'bounded-input',
+        { description: 'Test request-size guard', inputSchema: {} },
+        async () => {
+          toolCalls += 1;
+          return { content: [{ type: 'text', text: 'unexpected execution' }] };
+        }
+      );
+    }
+  }));
+  const oversized = JSON.stringify({
+    jsonrpc: '2.0', id: 71, method: 'tools/list',
+    params: {}, padding: 'x'.repeat(300 * 1024)
+  });
+  const response = await rawPost(url, {
+    authorization: 'Bearer valid-oversized-request-test-token',
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'content-length': Buffer.byteLength(oversized)
+  }, oversized);
+  assert.equal(response.status, 413);
+  assert.equal(registrations, 1);
+  assert.equal(toolCalls, 0);
+});
+
+test('bounds tool argument object traversal before schema or handler execution', async t => {
+  let toolCalls = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    registerTools: server => {
+      server.registerTool(
+        'bounded-input',
+        { description: 'Test argument element guard', inputSchema: {} },
+        async () => {
+          toolCalls += 1;
+          return { content: [{ type: 'text', text: 'unexpected execution' }] };
+        }
+      );
+    }
+  }));
+  const args = Object.fromEntries(Array.from({ length: 1100 }, (_, index) => [
+    `field_${index}`, index
+  ]));
+  const response = await postMcp(url, 'valid-oversized-tool-input-test-token', {
+    jsonrpc: '2.0', id: 72, method: 'tools/call',
+    params: { name: 'bounded-input', arguments: args }
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.result.isError, true);
+  assert.equal(toolCalls, 0);
+});
+
+
 test('provider callback text cannot spoof authentication or tenant HTTP status classification', async t => {
   let registrations = 0;
   const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
