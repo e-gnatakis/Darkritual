@@ -254,5 +254,5 @@ test('keeps the public catalogue read-only and returns no-store unavailable stat
   assert.deepEqual(await response.json(), { state: 'unavailable', code: 'catalogue_not_configured', services: [] });
   const post = await fetch(base + '/api/catalogue', { method: 'POST' });
   assert.equal(post.status, 405);
-  assert.equal(post.headers.get('allow'), 'GET');
+  assert.equal(post.headers.get('allow'), 'GET, HEAD');
 });
