@@ -12,6 +12,22 @@ import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
 
+const tenantTaskInput = expiresAt => ({
+  title: 'Tenant delivery task',
+  description: 'Full private description for the contracted research task',
+  capability: 'research',
+  acceptanceCriteria: ['At least five credible sources'],
+  budgetMinor: 4000,
+  currency: 'USD',
+  expiresAt
+});
+
+const tenantOfferInput = (taskId, listingId, expiresAt) => ({
+  taskId, listingId, priceMinor: 2000, estimatedDurationHours: 4,
+  proposal: 'I will deliver a source-backed report',
+  deliverables: ['Research report'], expiresAt
+});
+
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-delivery-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -260,7 +276,7 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   });
 
   const task = await negotiation.createTask(
-    customerPrincipal, taskInput('2026-12-10T12:00:00.000Z'), customerScope
+    customerPrincipal, tenantTaskInput('2026-12-10T12:00:00.000Z'), customerScope
   );
   const privateBeforeContract = await negotiation.getTaskForPrincipal(
     customerPrincipal, task.id, customerScope
@@ -272,7 +288,7 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   );
   const offer = await negotiation.submitOffer(
     providerPrincipal,
-    offerInput(task.id, listing.id, '2026-12-05T12:00:00.000Z'),
+    tenantOfferInput(task.id, listing.id, '2026-12-05T12:00:00.000Z'),
     providerScope
   );
   const contract = await negotiation.acceptOffer(
@@ -327,11 +343,11 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   // A separate funded contract exercises dispute opening without conflating it
   // with the accepted delivery state above.
   const disputedTask = await negotiation.createTask(
-    customerPrincipal, taskInput('2026-12-10T12:00:00.000Z'), customerScope
+    customerPrincipal, tenantTaskInput('2026-12-10T12:00:00.000Z'), customerScope
   );
   const disputedOffer = await negotiation.submitOffer(
     providerPrincipal,
-    offerInput(disputedTask.id, listing.id, '2026-12-05T12:00:00.000Z'),
+    tenantOfferInput(disputedTask.id, listing.id, '2026-12-05T12:00:00.000Z'),
     providerScope
   );
   const disputedContract = await negotiation.acceptOffer(
