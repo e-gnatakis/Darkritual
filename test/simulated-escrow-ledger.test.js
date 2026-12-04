@@ -9,6 +9,8 @@ import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
 import { TaskNegotiation } from '../src/core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../src/core/task-delivery.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 
 async function fixture(t, customerFunds = 5000, platformFeeBps = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-ledger-'));
@@ -226,4 +228,133 @@ test('a full customer-favoring dispute resolution refunds escrow without provide
   assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 0);
   assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 5000);
   assert.equal(await f.ledger.getPlatformRevenue('USD'), 0);
+});
+
+
+test('tenant-aware ledger isolates balances, escrow access and counterparty identifiers', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-tenant-ledger-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'economy.jsonl') });
+  const now = new Date('2026-12-04T12:00:00.000Z');
+  const clock = () => new Date(now);
+  const issuer = 'https://identity.example.test';
+  const audience = 'dark-ritual-service';
+  const credentials = new Map([
+    ['customer-ledger-credential', 'customer-ledger-subject'],
+    ['provider-ledger-credential', 'provider-ledger-subject']
+  ]);
+  const auth = createPrincipalContextAuthenticator({
+    expectedIssuer: issuer, expectedAudience: audience, clock,
+    verifyCredential: async token => {
+      const sub = credentials.get(token);
+      if (!sub) throw new Error('unknown_test_credential');
+      const iat = Math.floor(clock().getTime() / 1000);
+      return { iss: issuer, sub, aud: audience, iat, exp: iat + 600 };
+    }
+  });
+  const customerPrincipal = await auth.authenticateAuthorizationHeader('Bearer customer-ledger-credential');
+  const providerPrincipal = await auth.authenticateAuthorizationHeader('Bearer provider-ledger-credential');
+  const tenantAccess = new TenantAccessControl({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true
+  });
+  const customerTenant = await tenantAccess.createTenant(customerPrincipal, 'Ledger Customer');
+  const customerOtherTenant = await tenantAccess.createTenant(customerPrincipal, 'Customer Treasury Two');
+  const providerTenant = await tenantAccess.createTenant(providerPrincipal, 'Ledger Provider');
+  const providerOtherTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Treasury Two');
+  const customerScope = await tenantAccess.getTenantContext(customerPrincipal, customerTenant.id);
+  const customerOtherScope = await tenantAccess.getTenantContext(customerPrincipal, customerOtherTenant.id);
+  const providerScope = await tenantAccess.getTenantContext(providerPrincipal, providerTenant.id);
+  const providerOtherScope = await tenantAccess.getTenantContext(providerPrincipal, providerOtherTenant.id);
+
+  const directoryService = new AgentEconomyDirectory({
+    eventStore, clock, admissionVerifier: (_agent, proof) => proof === 'verified',
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const agent = await directoryService.registerAgent(providerPrincipal, {
+    name: 'Ledger Provider Agent', description: 'Delivers contracted work', capabilities: ['research']
+  }, providerScope);
+  await directoryService.activateAgent(providerPrincipal, agent.id, 'verified', providerScope);
+  const listing = await directoryService.publishListing(providerPrincipal, {
+    agentId: agent.id, title: 'Ledger research', description: 'Research service',
+    capability: 'research', acceptanceCriteria: ['Sources included'],
+    priceMinor: 3500, currency: 'USD', capacity: 1
+  }, providerScope);
+  const negotiation = new TaskNegotiation({
+    eventStore, directory: directoryService, clock,
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const task = await negotiation.createTask(customerPrincipal, {
+    title: 'Tenant ledger task', description: 'Private task details',
+    capability: 'research', acceptanceCriteria: ['Source register'],
+    budgetMinor: 5000, currency: 'USD', expiresAt: '2026-12-10T12:00:00.000Z'
+  }, customerScope);
+  const offer = await negotiation.submitOffer(providerPrincipal, {
+    taskId: task.id, listingId: listing.id, priceMinor: 3500,
+    estimatedDurationHours: 8, proposal: 'I will deliver the research',
+    deliverables: ['Report'], expiresAt: '2026-12-05T12:00:00.000Z'
+  }, providerScope);
+  const contract = await negotiation.acceptOffer(
+    customerPrincipal, offer.id, 'tenant-ledger-contract-0001', customerScope
+  );
+
+  const ledger = new SimulatedEscrowLedger({
+    eventStore, clock, allowSimulatedCredits: true,
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  await ledger.creditSimulatedBalance(
+    customerPrincipal, 'USD', 5000, 'tenant-customer-credit-001', customerScope
+  );
+  await ledger.creditSimulatedBalance(
+    customerPrincipal, 'USD', 7000, 'tenant-customer-credit-002', customerOtherScope
+  );
+  assert.equal(await ledger.getAvailableBalance(customerPrincipal, 'USD', customerScope), 5000);
+  assert.equal(await ledger.getAvailableBalance(customerPrincipal, 'USD', customerOtherScope), 7000);
+
+  await assert.rejects(
+    ledger.fundContract(customerPrincipal, contract.id, customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+  const funding = await ledger.fundContract(customerPrincipal, contract.id, customerScope);
+  assert.equal(funding.amountMinor, 3500);
+  assert.equal(await ledger.getAvailableBalance(customerPrincipal, 'USD', customerScope), 1500);
+  assert.equal(await ledger.getAvailableBalance(customerPrincipal, 'USD', customerOtherScope), 7000);
+  assert.equal(await ledger.getEscrowBalance(contract.id, 'USD', customerPrincipal, customerScope), 3500);
+  assert.equal(await ledger.getEscrowBalance(contract.id, 'USD', providerPrincipal, providerScope), 3500);
+  await assert.rejects(
+    ledger.getEscrowBalance(contract.id, 'USD', providerPrincipal, providerOtherScope),
+    /tenant_scope_mismatch/
+  );
+
+  const delivery = new TaskDelivery({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true,
+    tenantAccessControl: tenantAccess
+  });
+  await delivery.submitDelivery(providerPrincipal, task.id, {
+    summary: 'Completed research report',
+    evidenceRefs: ['evidence://tenant-ledger-delivery'],
+    idempotencyKey: 'tenant-ledger-delivery-0001'
+  }, providerScope);
+  await delivery.acceptDelivery(
+    customerPrincipal, task.id, 'tenant-ledger-delivery-accept-0001', customerScope
+  );
+  const settlement = await ledger.settleAcceptedContract(customerPrincipal, contract.id, customerScope);
+  assert.equal(settlement.providerAmountMinor, 3500);
+  assert.equal(await ledger.getAvailableBalance(providerPrincipal, 'USD', providerScope), 3500);
+  assert.equal(await ledger.getAvailableBalance(providerPrincipal, 'USD', providerOtherScope), 0);
+  assert.equal(await ledger.getAvailableBalance(customerPrincipal, 'USD', customerScope), 1500);
+  assert.equal(await ledger.getAvailableBalance(customerPrincipal, 'USD', customerOtherScope), 7000);
+  assert.equal(await ledger.getEscrowBalance(contract.id, 'USD', customerPrincipal, customerScope), 0);
+
+  const providerTransactions = await ledger.getTransactions(providerPrincipal, providerScope);
+  assert.equal(providerTransactions.length, 1);
+  assert.equal(Object.hasOwn(providerTransactions[0], 'participantPrincipalIds'), false);
+  assert.equal(Object.hasOwn(providerTransactions[0], 'accountPrincipalId'), false);
+  assert.equal(providerTransactions[0].entries.some(entry =>
+    entry.account.includes(customerTenant.id)
+  ), false);
+  assert.deepEqual(providerTransactions[0].participantTenantIds, [providerTenant.id]);
+
+  const customerTransactions = await ledger.getTransactions(customerPrincipal, customerScope);
+  assert.equal(customerTransactions.length, 3);
+  assert.equal(customerTransactions.some(item => item.reference === 'tenant-customer-credit-002'), false);
 });
