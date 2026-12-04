@@ -242,16 +242,48 @@ export class AgentEconomyDirectory {
     return { ...listing, status, version: listing.version + 1 };
   }
 
+  /**
+   * Resolve a listing for an authenticated provider workflow. This internal
+   * lookup retains ownership fields but never replaces the public catalogue.
+   */
+  async getListingForPrincipal(principalContext, listingId, tenantContext) {
+    const actor = requirePrincipal(principalContext, {
+      authenticatedOnly: this.#requireAuthenticatedPrincipalContext,
+      clock: this.#clock
+    });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
+    if (!validateText(listingId, 80)) throw new Error('invalid_listing_id');
+    const { agents, listings } = await this.#state();
+    const listing = listings.get(listingId);
+    if (!listing || listing.status !== 'active' ||
+        agents.get(listing.providerAgentId)?.status !== 'active') {
+      return null;
+    }
+    if (tenantScope && listing.tenantId !== tenantScope.tenantId) {
+      throw new Error('tenant_scope_mismatch');
+    }
+    return structuredClone(listing);
+  }
+
   async listAgents({ capability, includeInactive = false, tenantContext, principalContext } = {}) {
     const tenantScope = includeInactive && this.#tenantAccessControl
       ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
       : null;
     const { agents } = await this.#state();
+    const managementView = Boolean(includeInactive && tenantScope);
     return [...agents.values()]
       .filter(agent => includeInactive || agent.status === 'active')
       .filter(agent => !tenantScope || agent.tenantId === tenantScope.tenantId)
       .filter(agent => !capability || agent.capabilities.includes(capability))
-      .map(agent => structuredClone(agent));
+      .map(agent => {
+        const view = structuredClone(agent);
+        // Public discovery must not expose operator identity or tenant membership.
+        if (!managementView) {
+          delete view.operatorPrincipalId;
+          delete view.tenantId;
+        }
+        return view;
+      });
   }
 
   async listListings({ capability, currency, maxPriceMinor, includePaused = false, tenantContext, principalContext } = {}) {
@@ -262,6 +294,7 @@ export class AgentEconomyDirectory {
       ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
       : null;
     const { agents, listings } = await this.#state();
+    const managementView = Boolean(includePaused && tenantScope);
     return [...listings.values()]
       .filter(listing => listing.status === 'active' || (includePaused && listing.status === 'paused'))
       .filter(listing => !tenantScope || listing.tenantId === tenantScope.tenantId)
@@ -269,6 +302,14 @@ export class AgentEconomyDirectory {
       .filter(listing => !currency || listing.currency === currency)
       .filter(listing => maxPriceMinor === undefined || listing.priceMinor <= maxPriceMinor)
       .filter(listing => agents.get(listing.providerAgentId)?.status === 'active')
-      .map(listing => structuredClone(listing));
+      .map(listing => {
+        const view = structuredClone(listing);
+        // Active listings are public, but operator and tenant identifiers are not.
+        if (!managementView) {
+          delete view.providerPrincipalId;
+          delete view.tenantId;
+        }
+        return view;
+      });
   }
 }

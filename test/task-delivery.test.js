@@ -228,7 +228,8 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   const audience = 'dark-ritual-service';
   const credentials = new Map([
     ['customer-delivery-credential', 'customer-delivery-subject'],
-    ['provider-delivery-credential', 'provider-delivery-subject']
+    ['provider-delivery-credential', 'provider-delivery-subject'],
+    ['team-member-delivery-credential', 'team-member-delivery-subject']
   ]);
   const auth = createPrincipalContextAuthenticator({
     expectedIssuer: issuer, expectedAudience: audience, clock,
@@ -241,6 +242,7 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   });
   const customerPrincipal = await auth.authenticateAuthorizationHeader('Bearer customer-delivery-credential');
   const providerPrincipal = await auth.authenticateAuthorizationHeader('Bearer provider-delivery-credential');
+  const teamMemberPrincipal = await auth.authenticateAuthorizationHeader('Bearer team-member-delivery-credential');
   const tenantAccess = new TenantAccessControl({
     eventStore, clock, requireAuthenticatedPrincipalContext: true
   });
@@ -248,6 +250,10 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   const customerOtherTenant = await tenantAccess.createTenant(customerPrincipal, 'Customer Other');
   const providerTenant = await tenantAccess.createTenant(providerPrincipal, 'Delivery Provider');
   const providerOtherTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Other');
+  await tenantAccess.grantMembership(providerPrincipal, providerTenant.id, teamMemberPrincipal.id, 'member');
+  await tenantAccess.grantMembership(customerPrincipal, customerTenant.id, teamMemberPrincipal.id, 'member');
+  const providerMemberScope = await tenantAccess.getTenantContext(teamMemberPrincipal, providerTenant.id);
+  const customerMemberScope = await tenantAccess.getTenantContext(teamMemberPrincipal, customerTenant.id);
   const customerScope = await tenantAccess.getTenantContext(customerPrincipal, customerTenant.id);
   const customerOtherScope = await tenantAccess.getTenantContext(customerPrincipal, customerOtherTenant.id);
   const providerScope = await tenantAccess.getTenantContext(providerPrincipal, providerTenant.id);
@@ -295,6 +301,30 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
     customerPrincipal, offer.id, 'delivery-accept-contract-0001', customerScope
   );
 
+  // A different authenticated principal with current tenant membership can
+  // read shared task/contract details without impersonating either party.
+  const customerMemberTask = await negotiation.getTaskForPrincipal(
+    teamMemberPrincipal, task.id, customerMemberScope
+  );
+  assert.equal(customerMemberTask.contract.id, contract.id);
+  assert.equal(customerMemberTask.offers.length, 1);
+  assert.equal(Object.hasOwn(customerMemberTask, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(customerMemberTask.contract, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(customerMemberTask.contract, 'providerPrincipalId'), false);
+  assert.equal(Object.hasOwn(customerMemberTask.offers[0], 'providerPrincipalId'), false);
+  const providerMemberTask = await negotiation.getTaskForPrincipal(
+    teamMemberPrincipal, task.id, providerMemberScope
+  );
+  assert.equal(providerMemberTask.contract.id, contract.id);
+  assert.equal(providerMemberTask.offers.length, 1);
+  assert.equal(Object.hasOwn(providerMemberTask, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberTask.contract, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberTask.contract, 'providerPrincipalId'), false);
+  await assert.rejects(
+    negotiation.getTaskForPrincipal(teamMemberPrincipal, task.id, customerOtherScope),
+    /tenant_principal_mismatch/
+  );
+
   const fundTaskForTest = async contractId => eventStore.append({
     streamId: 'economy:global',
     expectedVersion: await eventStore.streamVersion('economy:global'),
@@ -311,6 +341,21 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
       idempotencyKey: 'delivery-submit-tenant-0001'
     }, providerScope);
   assert.equal(firstDelivery.providerTenantId, providerTenant.id);
+  const providerMemberDelivery = await delivery.getTaskForPrincipal(
+    teamMemberPrincipal, task.id, providerMemberScope
+  );
+  assert.equal(providerMemberDelivery.delivery.id, firstDelivery.id);
+  assert.equal(Object.hasOwn(providerMemberDelivery, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberDelivery.contract, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberDelivery.contract, 'providerPrincipalId'), false);
+  const customerMemberDelivery = await delivery.getTaskForPrincipal(
+    teamMemberPrincipal, task.id, customerMemberScope
+  );
+  assert.equal(customerMemberDelivery.delivery.id, firstDelivery.id);
+  await assert.rejects(
+    delivery.getTaskForPrincipal(teamMemberPrincipal, task.id, customerOtherScope),
+    /tenant_principal_mismatch/
+  );
   await assert.rejects(
     delivery.submitDelivery(providerPrincipal, task.id, {
       summary: 'Wrong tenant submission',

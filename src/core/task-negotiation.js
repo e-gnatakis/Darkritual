@@ -246,8 +246,10 @@ export class TaskNegotiation {
     if (new Date(task.expiresAt).getTime() <= now.getTime()) throw new Error('task_expired');
     if (task.customerPrincipalId === actor.id) throw new Error('customer_cannot_bid_on_own_task');
 
-    const listings = await this.#directory.listListings();
-    const listing = listings.find(item => item.id === input.listingId);
+    const listing = typeof this.#directory.getListingForPrincipal === 'function'
+      ? await this.#directory.getListingForPrincipal(context, input.listingId, tenantContext)
+      : (await this.#directory.listListings())
+        .find(item => item.id === input.listingId && item.providerPrincipalId === actor.id);
     if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_or_inactive');
     if (tenantScope && listing.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (listing.capability !== task.capability || listing.currency !== task.currency) {
@@ -426,25 +428,43 @@ export class TaskNegotiation {
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
-    if (task.customerPrincipalId !== actor.id && contract?.providerPrincipalId !== actor.id) {
+
+    // Tenant members may read work shared with their tenant; the capability is
+    // revalidated above and its principal must match the authenticated caller.
+    const isCustomerTenant = Boolean(tenantScope && task.customerTenantId === tenantScope.tenantId);
+    const isProviderTenant = Boolean(tenantScope && contract?.providerTenantId === tenantScope.tenantId);
+    const isCustomerPrincipal = task.customerPrincipalId === actor.id;
+    const isProviderPrincipal = contract?.providerPrincipalId === actor.id;
+    if (tenantScope) {
+      if (!isCustomerTenant && !isProviderTenant) throw new Error('tenant_scope_mismatch');
+    } else if (!isCustomerPrincipal && !isProviderPrincipal) {
       throw new Error('task_access_denied');
     }
-    if (tenantScope) {
-      const expectedTenantId = task.customerPrincipalId === actor.id
-        ? task.customerTenantId
-        : contract?.providerTenantId;
-      if (expectedTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
+
+    const taskView = structuredClone(task);
+    const contractView = contract ? structuredClone(contract) : null;
+    const offerViews = [...offers.values()]
+      .filter(item => item.taskId === taskId)
+      .filter(item => tenantScope
+        ? (isCustomerTenant || item.providerTenantId === tenantScope.tenantId)
+        : (isCustomerPrincipal || item.providerPrincipalId === actor.id))
+      .map(item => structuredClone(item));
+
+    // Tenant teammates receive shared work context, not another member's identity.
+    if (tenantScope && !isCustomerPrincipal && !isProviderPrincipal) {
+      delete taskView.customerPrincipalId;
+      if (contractView) {
+        delete contractView.customerPrincipalId;
+        delete contractView.providerPrincipalId;
+      }
+      for (const offer of offerViews) delete offer.providerPrincipalId;
     }
     return {
-      ...structuredClone(task),
-      offers: [...offers.values()]
-        .filter(item => item.taskId === taskId)
-        .filter(item => actor.id === task.customerPrincipalId || item.providerPrincipalId === actor.id)
-        .map(item => structuredClone(item)),
-      contract: contract ? structuredClone(contract) : null
+      ...taskView,
+      offers: offerViews,
+      contract: contractView
     };
   }
-
   async listOpenTasks({ capability, currency, maxBudgetMinor } = {}) {
     if (maxBudgetMinor !== undefined && (!Number.isSafeInteger(maxBudgetMinor) || maxBudgetMinor < 0)) {
       throw new Error('invalid_max_budget');
