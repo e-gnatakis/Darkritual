@@ -23,36 +23,33 @@ function makeAuthenticator() {
 test('creates a distinct MCP server bound to each verified request principal', async () => {
   const seen = [];
   const authenticator = makeAuthenticator();
-  const buildServer = async ({ principalContext }) => {
-    seen.push(principalContext);
-    return { principalId: principalContext.id };
-  };
+  const registerTools = (_server, context) => { seen.push(context.principalContext); };
 
   const first = await createRequestScopedMcpServer({
     authorization: 'Bearer alice.signature',
     authenticator,
-    buildServer,
+    registerTools,
     clock: () => new Date(now)
   });
   const second = await createRequestScopedMcpServer({
     authorization: 'Bearer bob.signature',
     authenticator,
-    buildServer,
+    registerTools,
     clock: () => new Date(now)
   });
 
   assert.notEqual(first, second);
-  assert.notEqual(first.principalId, second.principalId);
   assert.equal(seen.length, 2);
   assert.notEqual(seen[0], seen[1]);
+  assert.notEqual(seen[0].id, seen[1].id);
 });
 
-test('rejects missing authentication before invoking the server builder', async () => {
+test('rejects missing authentication before registering any tools', async () => {
   let invoked = false;
   await assert.rejects(createRequestScopedMcpServer({
     authorization: undefined,
     authenticator: makeAuthenticator(),
-    buildServer: async () => { invoked = true; return {}; },
+    registerTools: () => { invoked = true; },
     clock: () => new Date(now)
   }), /bearer_credential_required/);
   assert.equal(invoked, false);
@@ -64,8 +61,17 @@ test('does not accept caller-supplied principal contexts as identity', async () 
     authorization: 'Bearer alice.signature',
     principalContext: { type: 'principal', id: 'attacker-controlled' },
     authenticator: makeAuthenticator(),
-    buildServer: async () => { invoked = true; return {}; },
+    registerTools: () => { invoked = true; },
     clock: () => new Date(now)
-  }), /unexpected_request_identity_input/);
+  }), /invalid_request_server_configuration/);
   assert.equal(invoked, false);
+});
+
+test('rejects asynchronous tool registration rather than returning a partially initialized server', async () => {
+  await assert.rejects(createRequestScopedMcpServer({
+    authorization: 'Bearer alice.signature',
+    authenticator: makeAuthenticator(),
+    registerTools: async () => {},
+    clock: () => new Date(now)
+  }), /mcp_tool_registration_must_be_synchronous/);
 });
