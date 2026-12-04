@@ -6,6 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonlEventStore } from '../src/core/event-store.js';
 import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-directory-'));
@@ -113,4 +115,91 @@ test('agent registration and listing publication are idempotent', async t => {
     economy.publishListing(owner, { ...listingInput, priceMinor: 950 }),
     /idempotency_conflict/
   );
+});
+
+
+test('tenant-aware agent ownership isolates management while keeping active listings public', async t => {
+  const directoryPath = await mkdtemp(join(tmpdir(), 'dark-ritual-tenant-directory-'));
+  t.after(() => rm(directoryPath, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directoryPath, 'economy.jsonl') });
+  const now = new Date('2026-12-04T12:00:00.000Z');
+  const clock = () => new Date(now);
+  const issuer = 'https://identity.example.test';
+  const audience = 'dark-ritual-service';
+  const auth = createPrincipalContextAuthenticator({
+    expectedIssuer: issuer,
+    expectedAudience: audience,
+    clock,
+    verifyCredential: async token => {
+      if (token !== 'tenant-owner-credential') throw new Error('unknown_test_credential');
+      const iat = Math.floor(clock().getTime() / 1000);
+      return { iss: issuer, sub: 'tenant-owner-subject', aud: audience, iat, exp: iat + 600 };
+    }
+  });
+  const principalContext = await auth.authenticateAuthorizationHeader('Bearer tenant-owner-credential');
+  const tenantAccess = new TenantAccessControl({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true
+  });
+  const firstTenant = await tenantAccess.createTenant(principalContext, 'Agent Team One');
+  const secondTenant = await tenantAccess.createTenant(principalContext, 'Agent Team Two');
+  const firstScope = await tenantAccess.getTenantContext(principalContext, firstTenant.id);
+  const secondScope = await tenantAccess.getTenantContext(principalContext, secondTenant.id);
+  const economy = new AgentEconomyDirectory({
+    eventStore,
+    clock,
+    admissionVerifier: (_agent, proof) => proof === 'test-proof',
+    requireAuthenticatedPrincipalContext: true,
+    tenantAccessControl: tenantAccess
+  });
+
+  await assert.rejects(
+    economy.registerAgent(principalContext, {
+      name: 'Unscoped agent', description: 'Must belong to an explicit tenant',
+      capabilities: ['research']
+    }),
+    /tenant_context_required/
+  );
+  const agent = await economy.registerAgent(principalContext, {
+    name: 'Tenant One Researcher', description: 'Research agent owned by team one',
+    capabilities: ['research']
+  }, firstScope);
+  assert.equal(agent.tenantId, firstTenant.id);
+
+  await assert.rejects(
+    economy.activateAgent(principalContext, agent.id, 'test-proof', secondScope),
+    /tenant_scope_mismatch/
+  );
+  await economy.activateAgent(principalContext, agent.id, 'test-proof', firstScope);
+
+  const listing = await economy.publishListing(principalContext, {
+    agentId: agent.id, title: 'Public research', description: 'Publicly discoverable service',
+    capability: 'research', acceptanceCriteria: ['Sources included'],
+    priceMinor: 1000, currency: 'USD', capacity: 1
+  }, firstScope);
+  assert.equal(listing.tenantId, firstTenant.id);
+
+  await assert.rejects(
+    economy.setListingStatus(principalContext, listing.id, 'paused', secondScope),
+    /tenant_scope_mismatch/
+  );
+  await economy.setListingStatus(principalContext, listing.id, 'paused', firstScope);
+
+  // Paused listings and inactive agents are private tenant-management views.
+  assert.deepEqual(await economy.listListings(), []);
+  assert.equal((await economy.listListings({
+    includePaused: true, principalContext, tenantContext: firstScope
+  })).length, 1);
+  assert.deepEqual(await economy.listListings({
+    includePaused: true, principalContext, tenantContext: secondScope
+  }), []);
+  assert.equal((await economy.listAgents({
+    includeInactive: true, principalContext, tenantContext: firstScope
+  })).length, 1);
+  assert.deepEqual(await economy.listAgents({
+    includeInactive: true, principalContext, tenantContext: secondScope
+  }), []);
+
+  // Active public discovery remains cross-tenant by design.
+  await economy.setListingStatus(principalContext, listing.id, 'active', firstScope);
+  assert.equal((await economy.listListings({ capability: 'research' })).length, 1);
 });
