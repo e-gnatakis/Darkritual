@@ -198,7 +198,7 @@ export class JsonlEventStore {
           constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | (constants.O_NOFOLLOW ?? 0), 0o600);
         if (!(await handle.stat()).isFile()) throw new Error('event_journal_not_regular_file');
         await handle.chmod(0o600);
-        await handle.writeFile(JSON.stringify(record) + '\\n', 'utf8');
+        await handle.writeFile(JSON.stringify(record) + '\n', 'utf8');
         await handle.sync();
       } catch (error) {
         if (error.code === 'ELOOP') throw new Error('event_journal_symlink_blocked');
