@@ -30,7 +30,8 @@ export function registerEconomyTools(server, {
   tenantAccessControl = null,
   clock = () => new Date(),
   localDevMode = false,
-  simulatedCreditsEnabled = false
+  simulatedCreditsEnabled = false,
+  localStdioAdapter = false
 } = {}) {
   if (!server || typeof server.registerTool !== 'function' ||
       !principalContext || typeof principalContext.id !== 'string' ||
@@ -39,15 +40,22 @@ export function registerEconomyTools(server, {
       typeof clock !== 'function') {
     throw new TypeError('economy_mcp_tool_dependencies_required');
   }
-  if (typeof localDevMode !== 'boolean' || typeof simulatedCreditsEnabled !== 'boolean') {
+  if (typeof localDevMode !== 'boolean' || typeof simulatedCreditsEnabled !== 'boolean' ||
+      typeof localStdioAdapter !== 'boolean') {
     throw new TypeError('invalid_mcp_tool_feature_flags');
+  }
+  const authenticatedPrincipal = isAuthenticatedPrincipalContext(principalContext);
+  if (!authenticatedPrincipal && !localStdioAdapter) {
+    throw new Error('authenticated_principal_context_required');
+  }
+  if (localStdioAdapter && authenticatedPrincipal) {
+    throw new Error('local_stdio_requires_local_principal');
+  }
+  if ((localDevMode || simulatedCreditsEnabled) && !localStdioAdapter) {
+    throw new Error('local_development_tools_forbidden_for_authenticated_sessions');
   }
   if (simulatedCreditsEnabled && !localDevMode) {
     throw new Error('simulated_credits_require_local_dev_mode');
-  }
-  if (isAuthenticatedPrincipalContext(principalContext) &&
-      (localDevMode || simulatedCreditsEnabled)) {
-    throw new Error('local_development_tools_forbidden_for_authenticated_sessions');
   }
   if (tenantContext) {
     assertAuthenticatedPrincipalContext(principalContext, { clock });
