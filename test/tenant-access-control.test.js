@@ -84,12 +84,17 @@ test('revocation invalidates future context issuance and cannot remove the last 
   const member = await f.authenticate('member-credential-000001');
   const tenant = await f.access.createTenant(owner, 'Operations');
   await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  const issuedScope = await f.access.getTenantContext(member, tenant.id);
   await assert.rejects(
     f.access.revokeMembership(owner, tenant.id, owner.id),
     /cannot_revoke_last_tenant_owner/
   );
   await f.access.revokeMembership(owner, tenant.id, member.id);
   await assert.rejects(f.access.getTenantContext(member, tenant.id), /tenant_access_denied/);
+  await assert.rejects(
+    f.access.assertCurrentTenantContext(issuedScope, { tenantId: tenant.id }),
+    /tenant_access_denied/
+  );
 });
 
 test('rejects reconstructed and cross-tenant contexts even when fields look valid', async t => {
@@ -140,4 +145,21 @@ test('concurrent owner revocations cannot remove every active owner', async t =>
   }
   assert.equal(accessResults.filter(result => result === 'active').length, 1);
   assert.equal(accessResults.filter(result => result === 'tenant_access_denied').length, 1);
+});
+
+
+test('role changes invalidate previously issued tenant contexts', async t => {
+  const f = await fixture(t);
+  const owner = await f.authenticate('owner-credential-000001');
+  const member = await f.authenticate('member-credential-000001');
+  const tenant = await f.access.createTenant(owner, 'Role Changes');
+  await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  const oldScope = await f.access.getTenantContext(member, tenant.id);
+  await f.access.grantMembership(owner, tenant.id, member.id, 'viewer');
+  await assert.rejects(
+    f.access.assertCurrentTenantContext(oldScope, { tenantId: tenant.id }),
+    /tenant_context_stale/
+  );
+  const newScope = await f.access.getTenantContext(member, tenant.id);
+  assert.equal(newScope.role, 'viewer');
 });
