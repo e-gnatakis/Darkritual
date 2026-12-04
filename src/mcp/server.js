@@ -53,7 +53,8 @@ registerEconomyTools(server, {
   delivery,
   eventStore,
   localDevMode,
-  simulatedCreditsEnabled
+  simulatedCreditsEnabled,
+  localStdioAdapter: true
 });
 
 const transport = new StdioServerTransport();
