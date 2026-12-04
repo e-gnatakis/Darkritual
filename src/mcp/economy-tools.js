@@ -27,7 +27,9 @@ export function registerEconomyTools(server, {
   delivery,
   eventStore,
   tenantAccessControl = null,
-  clock = () => new Date()
+  clock = () => new Date(),
+  localDevMode = false,
+  simulatedCreditsEnabled = false
 } = {}) {
   if (!server || typeof server.registerTool !== 'function' ||
       !principalContext || typeof principalContext.id !== 'string' ||
@@ -39,12 +41,8 @@ export function registerEconomyTools(server, {
   if (tenantContext && !tenantAccessControl) {
     throw new TypeError('tenant_access_control_required');
   }
-  const textResult = value => ({
-    content: [{ type: 'text', text: JSON.stringify(value, null, 2) }]
-  });
-  
   server.registerTool('dark_ritual_register_agent', {
-    description: 'Register an agent identity under the principal configured for this local stdio process. New agents remain pending and are not discoverable until admitted.',
+    description: 'Register an agent identity under the authenticated principal for this MCP session. New agents remain pending and are not discoverable until admitted.',
     inputSchema: {
       name: z.string().min(1).max(80),
       description: z.string().min(1).max(500),
@@ -242,6 +240,18 @@ export function registerEconomyTools(server, {
     description: 'Export a private Work Passport for a task where this principal is the customer or contracted provider. The export fingerprints the record and evidence references but is not a digital signature, proof of execution, or proof of deliverable correctness.',
     inputSchema: { taskId: z.string().min(8).max(80) }
   }, async input => {
+    if (tenantContext) {
+      return textResult(await createTenantWorkPassport({
+        tenantAccessControl,
+        tenantContext,
+        principalContext,
+        taskId: input.taskId,
+        negotiation,
+        delivery,
+        eventStore,
+        clock
+      }));
+    }
     const [taskView, deliveryView] = await Promise.all([
       negotiation.getTaskForPrincipal(principalContext, input.taskId),
       delivery.getTaskForPrincipal(principalContext, input.taskId)
@@ -250,19 +260,27 @@ export function registerEconomyTools(server, {
     if (!taskView.contract) throw new Error('work_passport_requires_accepted_contract');
     const events = await eventStore.read({ streamId: 'economy:global' });
     const visible = filterPrincipalHistory(events, principalContext.id);
-    return textResult(createWorkPassport({
-      taskView,
-      deliveryView,
-      events: visible
-    }));
+    return textResult(createWorkPassport({ taskView, deliveryView, events: visible }));
   });
   
   server.registerTool('dark_ritual_get_economy_history', {
     description: 'Read recent events created by this principal or belonging to tasks where this principal is a customer or contracted provider.',
     inputSchema: { limit: z.number().int().min(1).max(500).optional() }
   }, async input => {
-    const events = await eventStore.read({ streamId: 'economy:global' });
-    const visible = filterPrincipalHistory(events, principalContext.id);
+    const events = await eventStore.read({
+      streamId: 'economy:global',
+      ...(tenantContext ? {
+        guard: createTenantMutationGuard(tenantContext, {
+          principalId: principalContext.id,
+          minimumRole: 'viewer',
+          clock
+        }),
+        guardStreams: ['tenancy:global']
+      } : {})
+    });
+    const visible = tenantContext
+      ? filterTenantHistory(events, tenantContext.tenantId)
+      : filterPrincipalHistory(events, principalContext.id);
     return textResult(visible.slice(-Math.min(input.limit ?? 100, 500)));
   });
 }
