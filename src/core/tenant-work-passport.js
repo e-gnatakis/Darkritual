@@ -6,25 +6,36 @@
 import { filterTenantHistory } from './authorized-history.js';
 import { createWorkPassport } from './work-passport.js';
 
+const ECONOMY_STREAM = 'economy:global';
+
 /**
  * Create a private Work Passport for a task belonging to the active tenant.
  *
- * The supplied task and delivery views must already have been loaded through
- * tenant-aware service reads. This function independently revalidates the
- * opaque tenant capability, confirms that the tenant is a contract party, and
- * filters the event timeline before building the export.
+ * Task and delivery records are loaded through the existing authenticated,
+ * tenant-aware service boundaries. The event journal is read by this trusted
+ * service helper, then projected to the active tenant before export.
  */
 export async function createTenantWorkPassport({
   tenantAccessControl,
   tenantContext,
-  taskView,
-  deliveryView,
-  events,
+  principalContext,
+  taskId,
+  negotiation,
+  delivery,
+  eventStore,
   generatedAt
 } = {}) {
   if (!tenantAccessControl ||
       typeof tenantAccessControl.assertCurrentTenantContext !== 'function') {
     throw new Error('tenant_access_control_required');
+  }
+  if (!negotiation || typeof negotiation.getTaskForPrincipal !== 'function' ||
+      !delivery || typeof delivery.getTaskForPrincipal !== 'function' ||
+      !eventStore || typeof eventStore.read !== 'function') {
+    throw new Error('work_passport_services_required');
+  }
+  if (typeof taskId !== 'string' || taskId.trim().length < 8 || taskId.length > 80) {
+    throw new Error('invalid_work_passport_task_id');
   }
   if (!tenantContext || typeof tenantContext !== 'object') {
     throw new Error('tenant_context_required');
@@ -35,13 +46,20 @@ export async function createTenantWorkPassport({
     tenantId: tenantContext.tenantId,
     minimumRole: 'viewer'
   });
-  const contract = taskView?.contract;
-  const isCustomerTenant = contract?.customerTenantId === scope.tenantId;
-  const isProviderTenant = contract?.providerTenantId === scope.tenantId;
-  if (!isCustomerTenant && !isProviderTenant) {
+  const [taskView, deliveryView] = await Promise.all([
+    negotiation.getTaskForPrincipal(principalContext, taskId, tenantContext),
+    delivery.getTaskForPrincipal(principalContext, taskId, tenantContext)
+  ]);
+  if (!taskView || !taskView.contract) {
+    throw new Error('work_passport_requires_accepted_contract');
+  }
+  if (taskView.id !== taskId ||
+      (taskView.contract.customerTenantId !== scope.tenantId &&
+       taskView.contract.providerTenantId !== scope.tenantId)) {
     throw new Error('work_passport_tenant_access_denied');
   }
 
+  const events = await eventStore.read({ streamId: ECONOMY_STREAM });
   const visibleEvents = filterTenantHistory(events, scope.tenantId);
   return createWorkPassport({
     taskView,
