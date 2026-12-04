@@ -1,0 +1,111 @@
+/**
+ * DARK RITUAL MODULE
+ * Provider-neutral composition boundary for one authenticated MCP session.
+ *
+ * A transport adapter must extract the Authorization header and call this
+ * factory for each new request/session. It must never reuse the returned
+ * McpServer across principals. This module does not implement HTTP, OAuth,
+ * credential verification, or a public network listener.
+ */
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { assertAuthenticatedPrincipalContext } from '../core/principal-context.js';
+import { resolveMcpTenantContext } from './tenant-context.js';
+
+const ALLOWED_OPTIONS = new Set([
+  'authorization',
+  'authenticator',
+  'registerTools',
+  'serverInfo',
+  'clock',
+  'tenantSelection',
+  'tenantAccessControl'
+]);
+
+function readOptions(value) {
+  try {
+    if (!value || typeof value !== 'object' || Array.isArray(value)) {
+      throw new TypeError('invalid_request_server_configuration');
+    }
+    const prototype = Object.getPrototypeOf(value);
+    if (prototype !== Object.prototype && prototype !== null) {
+      throw new TypeError('invalid_request_server_configuration');
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(value);
+    if (Reflect.ownKeys(descriptors).some(key =>
+      typeof key !== 'string' || !ALLOWED_OPTIONS.has(key) ||
+      !Object.hasOwn(descriptors[key], 'value') || !descriptors[key].enumerable
+    )) {
+      throw new Error('unexpected_request_identity_input');
+    }
+    return Object.fromEntries(Object.entries(descriptors).map(([key, descriptor]) => [
+      key, descriptor.value
+    ]));
+  } catch (error) {
+    if (error instanceof TypeError && error.message === 'invalid_request_server_configuration') {
+      throw error;
+    }
+    throw new Error('invalid_request_server_configuration');
+  }
+}
+
+/**
+ * Authenticate one incoming MCP request/session and construct an isolated
+ * server. The credential verifier remains injected so the caller can select
+ * its identity provider without coupling this composition layer to it.
+ *
+ * registerTools is trusted application code and receives only the
+ * module-minted principal and, when selected, freshly resolved tenant scope.
+ */
+export async function createRequestScopedMcpServer(options) {
+  const config = readOptions(options);
+  const {
+    authorization,
+    authenticator,
+    registerTools,
+    serverInfo = { name: 'dark-ritual-economy', version: '0.2.0' },
+    clock = () => new Date(),
+    tenantSelection,
+    tenantAccessControl
+  } = config;
+
+  if (!authenticator || typeof authenticator.authenticateAuthorizationHeader !== 'function' ||
+      typeof registerTools !== 'function' || typeof clock !== 'function' ||
+      !serverInfo || typeof serverInfo !== 'object' || Array.isArray(serverInfo) ||
+      typeof serverInfo.name !== 'string' || !serverInfo.name.trim() ||
+      typeof serverInfo.version !== 'string' || !serverInfo.version.trim()) {
+    throw new TypeError('invalid_request_server_configuration');
+  }
+
+  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization);
+  assertAuthenticatedPrincipalContext(principalContext, { clock });
+
+  let tenantContext;
+  if (tenantSelection !== undefined) {
+    if (!tenantSelection || typeof tenantSelection !== 'object' ||
+        Array.isArray(tenantSelection) ||
+        Object.getPrototypeOf(tenantSelection) !== Object.prototype ||
+        Object.keys(tenantSelection).some(key =>
+          !['requestedTenantId', 'minimumRole'].includes(key)
+        ) ||
+        !Object.hasOwn(tenantSelection, 'requestedTenantId')) {
+      throw new Error('invalid_tenant_selection');
+    }
+    tenantContext = await resolveMcpTenantContext({
+      principalContext,
+      requestedTenantId: tenantSelection.requestedTenantId,
+      minimumRole: tenantSelection.minimumRole ?? 'member',
+      tenantAccessControl,
+      clock
+    });
+  }
+
+  // Construct here, not in the transport singleton: each authenticated
+  // session gets a new protocol server and an immutable trusted context.
+  const server = new McpServer(serverInfo);
+  const context = Object.freeze({ principalContext, tenantContext });
+  const registration = registerTools(server, context);
+  if (registration && typeof registration.then === 'function') {
+    throw new Error('mcp_tool_registration_must_be_synchronous');
+  }
+  return server;
+}
