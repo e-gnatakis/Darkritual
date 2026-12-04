@@ -1,6 +1,11 @@
 // DARK RITUAL TEST MODULE: Request-scoped authenticated MCP server isolation.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { JsonlEventStore } from '../src/core/event-store.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { createRequestScopedMcpServer } from '../src/mcp/create-server.js';
 
@@ -74,4 +79,42 @@ test('rejects asynchronous tool registration rather than returning a partially i
     registerTools: async () => {},
     clock: () => new Date(now)
   }), /mcp_tool_registration_must_be_synchronous/);
+});
+
+test('binds a selected tenant only after checking current authenticated membership', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-request-scope-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl') });
+  const authenticator = makeAuthenticator();
+  const clock = () => new Date(now);
+  const owner = await authenticator.authenticateAuthorizationHeader('Bearer alice.signature');
+  const outsider = await authenticator.authenticateAuthorizationHeader('Bearer bob.signature');
+  const access = new TenantAccessControl({
+    eventStore,
+    clock,
+    requireAuthenticatedPrincipalContext: true
+  });
+  const tenant = await access.createTenant(owner, 'Request scoped tenant');
+  let captured;
+  await createRequestScopedMcpServer({
+    authorization: 'Bearer alice.signature',
+    authenticator,
+    tenantSelection: { requestedTenantId: tenant.id, minimumRole: 'owner' },
+    tenantAccessControl: access,
+    registerTools: (_server, context) => { captured = context; },
+    clock
+  });
+  assert.equal(captured.principalContext.id, owner.id);
+  assert.equal(captured.tenantContext.tenantId, tenant.id);
+  assert.equal(captured.tenantContext.principalId, owner.id);
+
+  await assert.rejects(createRequestScopedMcpServer({
+    authorization: 'Bearer bob.signature',
+    authenticator,
+    tenantSelection: { requestedTenantId: tenant.id },
+    tenantAccessControl: access,
+    registerTools: () => assert.fail('outsider tools must not be registered'),
+    clock
+  }), /tenant_access_denied/);
+  assert.notEqual(outsider.id, owner.id);
 });
