@@ -121,16 +121,29 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
 
     let server;
     let transport;
-    let cleaned = false;
+    let serverClosed = false;
+    let transportClosed = false;
+    const controller = new AbortController();
+    const abortRequest = () => controller.abort();
     const cleanup = async () => {
-      if (cleaned) return;
-      cleaned = true;
-      try { await transport?.close(); } catch { /* cleanup must not mask request result */ }
-      try { await server?.close(); } catch { /* cleanup must not mask request result */ }
+      // Do not latch cleanup before resources exist: the client can disconnect
+      // while authentication is pending and the server may resolve afterward.
+      if (transport && !transportClosed) {
+        transportClosed = true;
+        try { await transport.close(); } catch { /* cleanup must not mask request result */ }
+      }
+      if (server && !serverClosed) {
+        serverClosed = true;
+        try { await server.close(); } catch { /* cleanup must not mask request result */ }
+      }
     };
 
+    request.once('aborted', abortRequest);
     response.once('finish', cleanup);
-    response.once('close', cleanup);
+    response.once('close', () => {
+      if (!response.writableEnded) abortRequest();
+      void cleanup();
+    });
 
     try {
       const authorization = request.headers?.authorization;
@@ -140,6 +153,7 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
         registerTools: trustedConfig.registerTools,
         ...(trustedConfig.serverInfo === undefined ? {} : { serverInfo: trustedConfig.serverInfo }),
         ...(trustedConfig.clock === undefined ? {} : { clock: trustedConfig.clock }),
+        signal: controller.signal,
         ...(trustedConfig.tenantSelectionForRequest === undefined
           ? {}
           : {
@@ -150,6 +164,10 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
           ? {}
           : { tenantAccessControl: trustedConfig.tenantAccessControl })
       });
+      if (controller.signal.aborted) {
+        await cleanup();
+        return;
+      }
 
       transport = new StreamableHTTPServerTransport({
         sessionIdGenerator: undefined,
@@ -161,6 +179,10 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
           : {})
       });
       await server.connect(transport);
+      if (controller.signal.aborted) {
+        await cleanup();
+        return;
+      }
       await transport.handleRequest(request, response);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
