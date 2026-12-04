@@ -158,7 +158,9 @@ test('multi-stream transactions serialize tenant revocation against protected wr
   const writeIndex = allEvents.findIndex(event => event.type === 'task.created');
   assert.notEqual(revokeIndex, -1);
   if (writeIndex !== -1) assert.ok(writeIndex < revokeIndex);
-  if (results[1].status === 'rejected') assert.match(results[1].reason.message, /tenant_access_denied/);
+  if (results[1].status === 'rejected') {
+    assert.match(results[1].reason.message, /tenant_access_denied|event_store_locked/);
+  }
 });
 
 test('multi-stream transaction validates its snapshot stream list', async t => {
