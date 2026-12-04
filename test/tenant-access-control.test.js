@@ -37,7 +37,7 @@ async function fixture(t) {
   const access = new TenantAccessControl({
     eventStore, clock, requireAuthenticatedPrincipalContext: true
   });
-  return { access, authenticate };
+  return { access, authenticate, clock };
 }
 
 test('creates tenant and issues scoped contexts only to active members', async t => {
@@ -70,9 +70,9 @@ test('enforces role hierarchy and prevents admins from granting admin or owner',
     /tenant_membership_admin_required/
   );
   const memberScope = await f.access.getTenantContext(member, tenant.id);
-  assertTenantContext(memberScope, { tenantId: tenant.id, minimumRole: 'member' });
+  assertTenantContext(memberScope, { tenantId: tenant.id, minimumRole: 'member', clock: f.clock });
   assert.throws(
-    () => assertTenantContext(memberScope, { tenantId: tenant.id, minimumRole: 'admin' }),
+    () => assertTenantContext(memberScope, { tenantId: tenant.id, minimumRole: 'admin', clock: f.clock }),
     /tenant_role_insufficient/
   );
 });
