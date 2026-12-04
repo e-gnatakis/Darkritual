@@ -86,6 +86,7 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
     registerTools,
     ...(serverInfo === undefined ? {} : { serverInfo }),
     ...(clock === undefined ? {} : { clock }),
+    ...(tenantSelectionForRequest === undefined ? {} : { tenantSelectionForRequest }),
     ...(tenantAccessControl === undefined ? {} : { tenantAccessControl }),
     allowedHosts: Object.freeze([...allowedHosts]),
     allowedOrigins: Object.freeze([...allowedOrigins])
