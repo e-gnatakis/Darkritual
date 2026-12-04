@@ -9,13 +9,14 @@ Tenant capabilities are revalidated inside the read lock for:
 - Private delivery and dispute views.
 - Tenant-owned agent and listing management reads, including internal listing lookup.
 - Tenant-scoped simulated balance, escrow and transaction statement reads.
+- Tenant Work Passport history exports.
 
 Public discovery reads remain public and do not receive private tenant data. The configured neutral dispute resolver remains a separately privileged path.
 
 ## Verification
 
 - Event-store tests prove the read guard receives the current snapshot and denies access without returning data.
-- A service-level race test revokes a member immediately before the private task snapshot is read; the read is denied.
+- Service-level race tests revoke a member immediately before a private task snapshot and a tenant Work Passport history snapshot; both reads are denied.
 - The same capability guard checks expiry, principal binding, tenant existence, active membership, role and membership version.
 
 ## Limitations
