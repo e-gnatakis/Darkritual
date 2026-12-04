@@ -271,3 +271,54 @@ test('rejects forged Host and unapproved Origin headers before tool registration
   assert.equal(forgedOrigin.status, 403);
   assert.equal(registrations, 0);
 });
+
+
+test('rechecks credential revocation independently on every HTTP request', async t => {
+  let revoked = false;
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: 'https://identity.example.test',
+    expectedAudience: 'dark-ritual-api',
+    clock: () => new Date(),
+    verifyCredential: async token => {
+      if (token !== 'valid-revocable-account-token' || revoked) {
+        throw new Error('credential_revoked_or_invalid');
+      }
+      const issuedAt = Math.floor(Date.now() / 1000);
+      return {
+        iss: 'https://identity.example.test',
+        sub: 'revocable-subject',
+        aud: 'dark-ritual-api',
+        iat: issuedAt,
+        exp: issuedAt + 600
+      };
+    }
+  });
+
+  let registrations = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator,
+    allowedHosts: [host],
+    registerTools: (server, context) => {
+      registrations += 1;
+      server.registerTool(
+        'revocation-check',
+        { description: 'Return the authenticated principal', inputSchema: {} },
+        async () => ({ content: [{ type: 'text', text: context.principalContext.id }] })
+      );
+    }
+  }));
+  const body = {
+    jsonrpc: '2.0', id: 31, method: 'tools/call',
+    params: { name: 'revocation-check', arguments: {} }
+  };
+
+  const beforeRevocation = await postMcp(url, 'valid-revocable-account-token', body);
+  assert.equal(beforeRevocation.status, 200);
+  assert.equal(registrations, 1);
+
+  revoked = true;
+  const afterRevocation = await postMcp(url, 'valid-revocable-account-token', body);
+  assert.equal(afterRevocation.status, 401);
+  assert.equal((await afterRevocation.json()).error.message, 'Authentication required');
+  assert.equal(registrations, 1);
+});
