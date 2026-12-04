@@ -201,5 +201,20 @@ test('tenant-aware agent ownership isolates management while keeping active list
 
   // Active public discovery remains cross-tenant by design.
   await economy.setListingStatus(principalContext, listing.id, 'active', firstScope);
-  assert.equal((await economy.listListings({ capability: 'research' })).length, 1);
+  const publicListings = await economy.listListings({ capability: 'research' });
+  assert.equal(publicListings.length, 1);
+  assert.equal(Object.hasOwn(publicListings[0], 'providerPrincipalId'), false);
+  assert.equal(Object.hasOwn(publicListings[0], 'tenantId'), false);
+
+  const publicAgents = await economy.listAgents({ capability: 'research' });
+  assert.equal(publicAgents.length, 1);
+  assert.equal(Object.hasOwn(publicAgents[0], 'operatorPrincipalId'), false);
+  assert.equal(Object.hasOwn(publicAgents[0], 'tenantId'), false);
+
+  // Authenticated tenant management views retain tenant-scoped metadata.
+  const privateAgents = await economy.listAgents({
+    includeInactive: true, principalContext, tenantContext: firstScope
+  });
+  assert.equal(privateAgents[0].tenantId, firstTenant.id);
+  assert.equal(privateAgents[0].operatorPrincipalId, principalContext.id);
 });
