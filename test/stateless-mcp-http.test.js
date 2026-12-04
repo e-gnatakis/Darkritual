@@ -382,3 +382,49 @@ test('client disconnect during authentication aborts tool registration and relea
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(registrations, 0);
 });
+
+
+test('overlapping HTTP requests cannot exchange authenticated principal context', async t => {
+  const arrivals = [];
+  let releaseBarrier;
+  const bothArrived = new Promise(resolve => { releaseBarrier = resolve; });
+  const authenticator = makeAuthenticator();
+  const expectedAlpha = (await authenticator.authenticateAuthorizationHeader('Bearer valid-alpha-concurrent-account-token')).id;
+  const expectedBeta = (await authenticator.authenticateAuthorizationHeader('Bearer valid-beta-concurrent-account-token')).id;
+
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator,
+    allowedHosts: [host],
+    registerTools: (server, context) => {
+      server.registerTool(
+        'concurrent-whoami',
+        { description: 'Return the principal bound to this overlapping request', inputSchema: {} },
+        async () => {
+          arrivals.push(context.principalContext.id);
+          if (arrivals.length === 2) releaseBarrier();
+          await bothArrived;
+          return { content: [{ type: 'text', text: context.principalContext.id }] };
+        }
+      );
+    }
+  }));
+
+  const invoke = async (token, id) => {
+    const response = await postMcp(url, token, {
+      jsonrpc: '2.0', id, method: 'tools/call',
+      params: { name: 'concurrent-whoami', arguments: {} }
+    });
+    assert.equal(response.status, 200);
+    const payload = await response.json();
+    return payload.result.content[0].text;
+  };
+  const [alpha, beta] = await Promise.all([
+    invoke('valid-alpha-concurrent-account-token', 51),
+    invoke('valid-beta-concurrent-account-token', 52)
+  ]);
+
+  assert.equal(arrivals.length, 2);
+  assert.notEqual(arrivals[0], arrivals[1]);
+  assert.equal(alpha, expectedAlpha);
+  assert.equal(beta, expectedBeta);
+});
