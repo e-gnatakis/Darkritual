@@ -26,12 +26,15 @@ const MIME = new Map([
  * Create a local preview HTTP server with static-root confinement and safe defaults.
  * The caller controls the listening interface; the executable entry point binds only to loopback.
  */
-export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null } = {}) {
+export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null, taskReader = null } = {}) {
   if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
     throw new TypeError('invalid_ritual_read_only_client');
   }
   if (catalogueReader !== null && typeof catalogueReader !== 'function') {
     throw new TypeError('invalid_public_catalogue_reader');
+  }
+  if (taskReader !== null && typeof taskReader !== 'function') {
+    throw new TypeError('invalid_public_task_reader');
   }
   // Resolve once and convert setup failure into a controlled unavailable response.
   const rootPromise = realpath(rootDir).catch(() => null);
@@ -51,6 +54,67 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
+
+
+    if (pathname === '/api/tasks') {
+      if (request.method !== 'GET') {
+        response.writeHead(405, { 'Allow': 'GET', 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+      if (!taskReader) {
+        const body = JSON.stringify({ state: 'unavailable', code: 'task_reader_not_configured', tasks: [] });
+        response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(body);
+        return;
+      }
+      try {
+        const params = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
+        const filters = {};
+        const capability = params.get('capability');
+        const currency = params.get('currency');
+        const maxBudgetRaw = params.get('maxBudgetMinor');
+        if (capability !== null) {
+          if (!/^[a-z][a-z0-9-]{1,63}$/.test(capability)) throw new Error('invalid_task_filter');
+          filters.capability = capability;
+        }
+        if (currency !== null) {
+          if (!/^[A-Z][A-Z0-9._-]{1,15}$/.test(currency)) throw new Error('invalid_task_filter');
+          filters.currency = currency;
+        }
+        if (maxBudgetRaw !== null) {
+          const maxBudgetMinor = Number(maxBudgetRaw);
+          if (!Number.isSafeInteger(maxBudgetMinor) || maxBudgetMinor < 0) throw new Error('invalid_task_filter');
+          filters.maxBudgetMinor = maxBudgetMinor;
+        }
+        const records = await taskReader(Object.freeze(filters));
+        if (!Array.isArray(records)) throw new Error('invalid_task_result');
+        const tasks = records.slice(0, 100).map(task => ({
+          id: task.id, title: task.title, description: task.description,
+          capability: task.capability, acceptanceCriteria: task.acceptanceCriteria,
+          budgetMinor: task.budgetMinor, currency: task.currency, status: task.status,
+          expiresAt: task.expiresAt, createdAt: task.createdAt
+        }));
+        const body = JSON.stringify({ state: 'available', source: 'persisted_event_store', tasks, truncated: records.length > tasks.length });
+        response.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+          'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin',
+          'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+          'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"
+        });
+        response.end(body);
+      } catch (error) {
+        const invalidFilter = error instanceof Error && error.message === 'invalid_task_filter';
+        const body = JSON.stringify({ state: 'unavailable', code: invalidFilter ? 'invalid_task_filter' : 'task_read_failed', tasks: [] });
+        response.writeHead(invalidFilter ? 400 : 503, {
+          'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'
+        });
+        response.end(body);
+      }
+      return;
+    }
 
     if (pathname === '/api/catalogue') {
       if (request.method !== 'GET') {
@@ -220,7 +284,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
     const services = createAuthenticatedEconomyServices({ eventStore });
     const catalogueReader = filters => services.directory.listListings(filters);
-    const server = createWebServer({ ritualReadOnlyClient, catalogueReader });
+    const taskReader = filters => services.negotiation.listOpenTasks(filters);
+    const server = createWebServer({ ritualReadOnlyClient, catalogueReader, taskReader });
     server.listen(port, '127.0.0.1', () => {
       process.stdout.write(`DARK RITUAL local workbench listening on http://127.0.0.1:${port}\\n`);
     });
