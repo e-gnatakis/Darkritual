@@ -145,8 +145,14 @@ export class TaskNegotiation {
     return scope;
   }
 
-  async #state() {
-    return project(await this.#store.read({ streamId: STREAM_ID }));
+  async #state(tenantContext = null, actor = null) {
+    const guard = tenantContext && actor && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return project(await this.#store.read({
+      streamId: STREAM_ID,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    }));
   }
 
   async #append(type, actor, payload, tenantContext = null) {
@@ -435,7 +441,7 @@ export class TaskNegotiation {
   async getTaskForPrincipal(context, taskId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { tasks, offers, contracts } = await this.#state();
+    const { tasks, offers, contracts } = await this.#state(tenantScope ? tenantContext : null, actor);
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
