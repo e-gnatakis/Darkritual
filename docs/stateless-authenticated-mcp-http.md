@@ -16,7 +16,7 @@ This adapter composes the existing request-scoped authenticated MCP server with 
 - No MCP session ID or server/transport instance is reused between HTTP requests.
 - Every tool-list and tool-call request must carry a valid bearer credential; expiry and verifier-side revocation are checked again by the injected verifier on every request.
 - Tenant selection, if configured, is supplied through a trusted host callback and is resolved against current membership by the existing tenant-context resolver. A tenant selector is not authority.
-- DNS-rebinding protection is mandatory. The host must configure the exact allowed hostnames for the deployment. Do not use wildcard or attacker-controlled host values.
+- DNS-rebinding protection is mandatory. In the pinned v1 SDK transport, `allowedHosts` is compared against the complete incoming `Host` header literally (including a non-default port), not just the hostname. Configure the exact host-header values the reverse proxy will pass through; do not use wildcard or attacker-controlled host values. The loopback test binds first, then configures the exact ephemeral `127.0.0.1:<port>` value.
 - The adapter does not enable CORS by default. Configure allowed origins only when the intended browser client requires them.
 - Authentication failures return a generic 401; internal errors return a generic 500. Credentials, claims and stack traces are not written to responses.
 - The host remains responsible for TLS, request rate limiting, reverse-proxy trust, network ingress policy, monitoring, and credential issuance/revocation. Do not expose this handler publicly until those controls and a security review exist.
