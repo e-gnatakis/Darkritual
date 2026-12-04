@@ -427,7 +427,6 @@ export class TaskNegotiation {
           },
           value: contract
         };
-      }
     }, tenantScope);
   }
 
