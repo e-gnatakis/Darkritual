@@ -214,3 +214,41 @@ test('HTTP tenant selection resolves current membership and rejects cross-tenant
   assert.equal((await outsiderResponse.json()).error.message, 'Tenant access denied');
   assert.equal(registrations, 1);
 });
+
+
+test('rejects forged Host and unapproved Origin headers before tool registration', async t => {
+  let registrations = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    allowedOrigins: ['https://trusted.example.test'],
+    registerTools: () => { registrations += 1; }
+  }));
+  const body = JSON.stringify({
+    jsonrpc: '2.0', id: 21, method: 'tools/list', params: {}
+  });
+  const forgedHost = await fetch(url, {
+    method: 'POST',
+    headers: {
+      host: 'attacker.example.test',
+      authorization: 'Bearer valid-member-account-token',
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream'
+    },
+    body
+  });
+  assert.equal(forgedHost.status, 403);
+
+  const forgedOrigin = await fetch(url, {
+    method: 'POST',
+    headers: {
+      authorization: 'Bearer valid-member-account-token',
+      origin: 'https://attacker.example.test',
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream'
+    },
+    body
+  });
+  assert.equal(forgedOrigin.status, 403);
+  assert.equal(registrations, 0);
+});
