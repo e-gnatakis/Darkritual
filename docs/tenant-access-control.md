@@ -42,6 +42,13 @@ tenant ID. Public active-agent and active-listing discovery remains cross-tenant
 Paused listings and inactive-agent views are filtered to the caller's tenant
 and require both its authenticated principal and current tenant context.
 
+Important concurrency limit: tenant membership is revalidated at the start of
+each directory operation, but the tenancy journal and economy journal do not yet
+share one atomic transaction boundary. A membership revocation racing between
+the scope check and the economy append is therefore not ruled out. This is a
+known prototype limitation; a shared transactional authorization/write boundary
+is required before production.
+
 Task negotiation, contracts, delivery, disputes and ledger records are not yet
 tenant-scoped. The local MCP stdio adapter is still single-principal/local-only
 and does not expose a tenant-selection workflow. Do not enable public multi-tenant
