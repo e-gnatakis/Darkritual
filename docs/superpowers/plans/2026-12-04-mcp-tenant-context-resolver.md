@@ -39,12 +39,12 @@
 - Produces: `resolveMcpTenantContext({ principalContext, requestedTenantId, tenantAccessControl, minimumRole = 'member', clock }) -> Promise<TenantContext>`.
 - `requestedTenantId` is a public selection hint only. The returned object must be minted by TenantAccessControl and current membership must be checked before return.
 
-- [ ] **Step 1: Write failing tests** for valid member resolution, forged principal rejection, expired context rejection, missing/malformed tenant selector rejection, cross-tenant selector rejection, and revocation after initial membership.
-- [ ] **Step 2: Run focused test** with `node --test test/mcp-tenant-context.test.js`; expect failure because the module is not present.
-- [ ] **Step 3: Implement the resolver** with strict principal validation, bounded tenant ID validation, membership-backed capability minting, current-context revalidation, and principal binding.
-- [ ] **Step 4: Run focused test** and verify all resolver tests pass.
-- [ ] **Step 5: Run full suite and syntax checks** with `npm test` and `npm run check`.
-- [ ] **Step 6: Commit** the resolver and its tests.
+- [x] **Step 1: Write failing tests** for valid member resolution, forged principal rejection, expired context rejection, missing/malformed tenant selector rejection, cross-tenant selector rejection, and revocation after initial membership.
+- [x] **Step 2: Verify RED** with GitHub Actions run 47389022449: `npm test` failed 139/140 because `src/mcp/tenant-context.js` did not exist; the failure was the expected missing-module failure.
+- [x] **Step 3: Implement the resolver** with strict principal validation, bounded tenant ID validation, membership-backed capability minting, current-context revalidation, and principal binding.
+- [x] **Step 4: Verify GREEN**: final full-suite run 47389237762 included all resolver tests and passed 146/146.
+- [x] **Step 5: Run full suite and syntax checks**: run 47389237762 passed `npm test` (146/146), `npm run check`, and production dependency audit.
+- [x] **Step 6: Commit** the resolver and its tests in the branch history.
 
 ### Task 2: Document the adapter boundary and remaining limitations
 
@@ -52,15 +52,13 @@
 - Create: `docs/mcp-tenant-context.md`
 - Modify: `docs/principal-authentication.md`
 
-- [ ] **Step 1: Document** that the tenant selector is not authorization and the resolver requires a verified request-scoped principal.
-- [ ] **Step 2: Document** that the current stdio server is intentionally not wired to this helper because it has only a process-configured local principal.
-- [ ] **Step 3: Document** the requirements for future authenticated MCP transport integration: verified identity per request, current membership revalidation, tenant capability passed only to services, and no caller-provided capability.
-- [ ] **Step 4: Run** `npm test` and `npm run check`; inspect the final diff for unrelated changes.
-- [ ] **Step 5: Commit** the documentation.
+- [x] **Step 1: Document** that the tenant selector is not authorization and the resolver requires a verified request-scoped principal.
+- [x] **Step 2: Document** that the current stdio server is intentionally not wired to this helper because it has only a process-configured local principal.
+- [x] **Step 3: Document** the requirements for future authenticated MCP transport integration: verified identity per request, current membership revalidation, tenant capability passed only to services, and no caller-provided capability.
+- [x] **Step 4: Verify** with run 47389237762: `npm test` 146/146, `npm run check`, and production dependency audit passed.
+- [x] **Step 5: Commit** the documentation in the branch history.
 
 ## Verification
-- `node --test test/mcp-tenant-context.test.js`
-- `npm test`
-- `npm run check`
-- GitHub Actions CI on the draft PR, including production dependency audit.
-
+- GitHub Actions run 47389022449: expected RED, 139/140 passed because the resolver module was absent.
+- GitHub Actions run 47389237762 on final head `a5ba2fb6cd25f0d0d71fa49ecc31f71ac5080cb1`: 146/146 tests passed, syntax checks passed, production dependency audit passed.
+- CI is not an independent penetration test or external security review.
