@@ -88,6 +88,7 @@ export function createAuthenticatedEconomyServices(options) {
   });
 
   return Object.freeze({
+    eventStore: config.eventStore,
     tenantAccessControl,
     directory,
     negotiation,
