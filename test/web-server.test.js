@@ -190,3 +190,69 @@ test('rejects malformed percent-encoding without exposing filesystem details', a
   assert.equal((await response.text()).length, 0);
 });
 
+
+
+test('serves only persisted public listings through a bounded read-only catalogue endpoint', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-catalogue-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const seenFilters = [];
+  const server = createWebServer({
+    rootDir: root,
+    catalogueReader: async filters => {
+      seenFilters.push(filters);
+      return [{
+        id: 'drl_public_001', title: 'Repository diagnostics',
+        description: 'Reproduce a bounded software issue.', capability: 'engineering',
+        acceptanceCriteria: ['Reproduction steps', 'Verified test output'],
+        priceMinor: 12500, currency: 'USD', capacity: 2, status: 'active',
+        version: 1, createdAt: '2026-12-05T00:00:00.000Z',
+        providerPrincipalId: 'must-not-leak', tenantId: 'must-not-leak'
+      }];
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(base + '/api/catalogue?capability=engineering&currency=USD&maxPriceMinor=15000');
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.json();
+  assert.equal(body.state, 'available');
+  assert.equal(body.source, 'persisted_event_store');
+  assert.equal(body.services.length, 1);
+  assert.equal(body.services[0].title, 'Repository diagnostics');
+  assert.equal(Object.hasOwn(body.services[0], 'providerPrincipalId'), false);
+  assert.equal(Object.hasOwn(body.services[0], 'tenantId'), false);
+  assert.deepEqual(seenFilters[0], { capability: 'engineering', currency: 'USD', maxPriceMinor: 15000 });
+});
+
+test('rejects invalid public catalogue filters and never invokes the reader', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-catalogue-filter-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  let reads = 0;
+  const server = createWebServer({ rootDir: root, catalogueReader: async () => { reads++; return []; } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/catalogue?capability=../private`);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { state: 'unavailable', code: 'invalid_catalogue_filter', services: [] });
+  assert.equal(reads, 0);
+});
+
+test('keeps the public catalogue read-only and returns no-store unavailable state when unconfigured', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-catalogue-disabled-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const server = createWebServer({ rootDir: root });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(base + '/api/catalogue');
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { state: 'unavailable', code: 'catalogue_not_configured', services: [] });
+  const post = await fetch(base + '/api/catalogue', { method: 'POST' });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('allow'), 'GET');
+});
