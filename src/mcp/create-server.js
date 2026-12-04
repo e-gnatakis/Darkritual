@@ -109,7 +109,11 @@ export async function createRequestScopedMcpServer(options) {
     if (signal?.aborted) throw new Error('mcp_request_aborted');
   };
   assertRequestActive();
-  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization, { signal });
+  // Stop awaiting provider verification immediately when the client disconnects.
+  // The verifier still receives the signal and must honor it to cancel its own I/O.
+  const principalContext = await awaitWithAbort(
+    authenticator.authenticateAuthorizationHeader(authorization, { signal }), signal
+  );
   assertRequestActive();
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
