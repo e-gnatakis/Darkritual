@@ -75,7 +75,12 @@ export class AgentEconomyDirectory {
 
   async #tenantScope(actor, tenantContext, minimumRole = 'member') {
     if (!this.#tenantAccessControl) return null;
-    const scope = await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, { minimumRole });
+    // The expected tenant ID is read only from the branded capability itself;
+    // caller-supplied request fields never select or prove tenant membership.
+    const scope = await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, {
+      tenantId: tenantContext?.tenantId,
+      minimumRole
+    });
     if (scope.principalId !== actor.id) throw new Error('tenant_principal_mismatch');
     return scope;
   }
