@@ -330,7 +330,7 @@ export class TaskDelivery {
       status: 'open',
       openedAt: this.#clock().toISOString()
     };
-    await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency });
+    await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency }, tenantScope);
     return structuredClone(dispute);
   }
 
