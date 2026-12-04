@@ -123,6 +123,12 @@ export function filterTenantHistory(events, tenantId) {
         data.transaction?.tenantId === tenantId ||
         transactionTenants.includes(tenantId)) return true;
 
+    if (event.type === 'task.created') {
+      // The original task event may contain customer-only details. Providers
+      // receive a public discovery projection until a contract is formed.
+      return data.task?.customerTenantId === tenantId || data.task?.tenantId === tenantId;
+    }
+
     if (event.type === 'offer.submitted' || event.type === 'offer.withdrawn' ||
         event.type === 'offer.rejected') {
       if (typeof taskId === 'string' && customerTaskIds.has(taskId)) return true;
