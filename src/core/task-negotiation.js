@@ -439,15 +439,28 @@ export class TaskNegotiation {
       throw new Error('task_access_denied');
     }
 
+    const taskView = structuredClone(task);
+    const contractView = contract ? structuredClone(contract) : null;
+    const offerViews = [...offers.values()]
+      .filter(item => item.taskId === taskId)
+      .filter(item => tenantScope
+        ? (isCustomerTenant || item.providerTenantId === tenantScope.tenantId)
+        : (isCustomerPrincipal || item.providerPrincipalId === actor.id))
+      .map(item => structuredClone(item));
+
+    // Tenant teammates receive shared work context, not another member's identity.
+    if (tenantScope && !isCustomerPrincipal && !isProviderPrincipal) {
+      delete taskView.customerPrincipalId;
+      if (contractView) {
+        delete contractView.customerPrincipalId;
+        delete contractView.providerPrincipalId;
+      }
+      for (const offer of offerViews) delete offer.providerPrincipalId;
+    }
     return {
-      ...structuredClone(task),
-      offers: [...offers.values()]
-        .filter(item => item.taskId === taskId)
-        .filter(item => tenantScope
-          ? (isCustomerTenant || item.providerTenantId === tenantScope.tenantId)
-          : (isCustomerPrincipal || item.providerPrincipalId === actor.id))
-        .map(item => structuredClone(item)),
-      contract: contract ? structuredClone(contract) : null
+      ...taskView,
+      offers: offerViews,
+      contract: contractView
     };
   }
   async listOpenTasks({ capability, currency, maxBudgetMinor } = {}) {
