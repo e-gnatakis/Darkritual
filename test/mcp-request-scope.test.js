@@ -31,13 +31,13 @@ test('creates a distinct MCP server bound to each verified request principal', a
   const registerTools = (_server, context) => { seen.push(context.principalContext); };
 
   const first = await createRequestScopedMcpServer({
-    authorization: 'Bearer alice.signature',
+    authorization: 'Bearer alice-account.signature',
     authenticator,
     registerTools,
     clock: () => new Date(now)
   });
   const second = await createRequestScopedMcpServer({
-    authorization: 'Bearer bob.signature',
+    authorization: 'Bearer bob-account.signature',
     authenticator,
     registerTools,
     clock: () => new Date(now)
@@ -63,7 +63,7 @@ test('rejects missing authentication before registering any tools', async () => 
 test('does not accept caller-supplied principal contexts as identity', async () => {
   let invoked = false;
   await assert.rejects(createRequestScopedMcpServer({
-    authorization: 'Bearer alice.signature',
+    authorization: 'Bearer alice-account.signature',
     principalContext: { type: 'principal', id: 'attacker-controlled' },
     authenticator: makeAuthenticator(),
     registerTools: () => { invoked = true; },
@@ -74,7 +74,7 @@ test('does not accept caller-supplied principal contexts as identity', async () 
 
 test('rejects asynchronous tool registration rather than returning a partially initialized server', async () => {
   await assert.rejects(createRequestScopedMcpServer({
-    authorization: 'Bearer alice.signature',
+    authorization: 'Bearer alice-account.signature',
     authenticator: makeAuthenticator(),
     registerTools: async () => {},
     clock: () => new Date(now)
@@ -87,8 +87,8 @@ test('binds a selected tenant only after checking current authenticated membersh
   const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl') });
   const authenticator = makeAuthenticator();
   const clock = () => new Date(now);
-  const owner = await authenticator.authenticateAuthorizationHeader('Bearer alice.signature');
-  const outsider = await authenticator.authenticateAuthorizationHeader('Bearer bob.signature');
+  const owner = await authenticator.authenticateAuthorizationHeader('Bearer alice-account.signature');
+  const outsider = await authenticator.authenticateAuthorizationHeader('Bearer bob-account.signature');
   const access = new TenantAccessControl({
     eventStore,
     clock,
@@ -97,7 +97,7 @@ test('binds a selected tenant only after checking current authenticated membersh
   const tenant = await access.createTenant(owner, 'Request scoped tenant');
   let captured;
   await createRequestScopedMcpServer({
-    authorization: 'Bearer alice.signature',
+    authorization: 'Bearer alice-account.signature',
     authenticator,
     tenantSelection: { requestedTenantId: tenant.id, minimumRole: 'owner' },
     tenantAccessControl: access,
@@ -109,7 +109,7 @@ test('binds a selected tenant only after checking current authenticated membersh
   assert.equal(captured.tenantContext.principalId, owner.id);
 
   await assert.rejects(createRequestScopedMcpServer({
-    authorization: 'Bearer bob.signature',
+    authorization: 'Bearer bob-account.signature',
     authenticator,
     tenantSelection: { requestedTenantId: tenant.id },
     tenantAccessControl: access,
