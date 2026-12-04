@@ -7,8 +7,26 @@ import { join } from 'node:path';
 import { JsonlEventStore } from '../src/core/event-store.js';
 import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
 import { TaskNegotiation } from '../src/core/task-negotiation.js';
-import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../src/core/task-delivery.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
+import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
+
+const tenantTaskInput = expiresAt => ({
+  title: 'Tenant delivery task',
+  description: 'Full private description for the contracted research task',
+  capability: 'research',
+  acceptanceCriteria: ['At least five credible sources'],
+  budgetMinor: 4000,
+  currency: 'USD',
+  expiresAt
+});
+
+const tenantOfferInput = (taskId, listingId, expiresAt) => ({
+  taskId, listingId, priceMinor: 2000, estimatedDurationHours: 4,
+  proposal: 'I will deliver a source-backed report',
+  deliverables: ['Research report'], expiresAt
+});
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-delivery-'));
@@ -197,4 +215,170 @@ test('idempotency keys are mandatory for delivery and dispute mutations', async 
   await assert.rejects(f.delivery.requestRevision(f.customer, f.task.id, 'No key'), /invalid_idempotency_metadata/);
   await assert.rejects(f.delivery.acceptDelivery(f.customer, f.task.id), /invalid_idempotency_metadata/);
   await assert.rejects(f.delivery.openDispute(f.customer, f.task.id, 'No key'), /invalid_idempotency_metadata/);
+});
+
+
+test('tenant-aware delivery and dispute actions require the correct contract-party scope', async t => {
+  const directoryPath = await mkdtemp(join(tmpdir(), 'dark-ritual-tenant-delivery-'));
+  t.after(() => rm(directoryPath, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directoryPath, 'economy.jsonl') });
+  const now = new Date('2026-12-04T12:00:00.000Z');
+  const clock = () => new Date(now);
+  const issuer = 'https://identity.example.test';
+  const audience = 'dark-ritual-service';
+  const credentials = new Map([
+    ['customer-delivery-credential', 'customer-delivery-subject'],
+    ['provider-delivery-credential', 'provider-delivery-subject']
+  ]);
+  const auth = createPrincipalContextAuthenticator({
+    expectedIssuer: issuer, expectedAudience: audience, clock,
+    verifyCredential: async token => {
+      const sub = credentials.get(token);
+      if (!sub) throw new Error('unknown_test_credential');
+      const iat = Math.floor(clock().getTime() / 1000);
+      return { iss: issuer, sub, aud: audience, iat, exp: iat + 600 };
+    }
+  });
+  const customerPrincipal = await auth.authenticateAuthorizationHeader('Bearer customer-delivery-credential');
+  const providerPrincipal = await auth.authenticateAuthorizationHeader('Bearer provider-delivery-credential');
+  const tenantAccess = new TenantAccessControl({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true
+  });
+  const customerTenant = await tenantAccess.createTenant(customerPrincipal, 'Delivery Customer');
+  const customerOtherTenant = await tenantAccess.createTenant(customerPrincipal, 'Customer Other');
+  const providerTenant = await tenantAccess.createTenant(providerPrincipal, 'Delivery Provider');
+  const providerOtherTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Other');
+  const customerScope = await tenantAccess.getTenantContext(customerPrincipal, customerTenant.id);
+  const customerOtherScope = await tenantAccess.getTenantContext(customerPrincipal, customerOtherTenant.id);
+  const providerScope = await tenantAccess.getTenantContext(providerPrincipal, providerTenant.id);
+  const providerOtherScope = await tenantAccess.getTenantContext(providerPrincipal, providerOtherTenant.id);
+
+  const directoryService = new AgentEconomyDirectory({
+    eventStore, clock, admissionVerifier: (_agent, proof) => proof === 'verified',
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const agent = await directoryService.registerAgent(providerPrincipal, {
+    name: 'Delivery Agent', description: 'Completes delivery tasks', capabilities: ['research']
+  }, providerScope);
+  await directoryService.activateAgent(providerPrincipal, agent.id, 'verified', providerScope);
+  const listing = await directoryService.publishListing(providerPrincipal, {
+    agentId: agent.id, title: 'Research delivery', description: 'Evidence-backed research',
+    capability: 'research', acceptanceCriteria: ['Sources cited'],
+    priceMinor: 2000, currency: 'USD', capacity: 2
+  }, providerScope);
+  const negotiation = new TaskNegotiation({
+    eventStore, directory: directoryService, clock,
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const delivery = new TaskDelivery({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true,
+    tenantAccessControl: tenantAccess
+  });
+
+  const task = await negotiation.createTask(
+    customerPrincipal, tenantTaskInput('2026-12-10T12:00:00.000Z'), customerScope
+  );
+  const privateBeforeContract = await negotiation.getTaskForPrincipal(
+    customerPrincipal, task.id, customerScope
+  );
+  assert.equal(privateBeforeContract.description, task.description);
+  await assert.rejects(
+    negotiation.getTaskForPrincipal(customerPrincipal, task.id, customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+  const offer = await negotiation.submitOffer(
+    providerPrincipal,
+    tenantOfferInput(task.id, listing.id, '2026-12-05T12:00:00.000Z'),
+    providerScope
+  );
+  const contract = await negotiation.acceptOffer(
+    customerPrincipal, offer.id, 'delivery-accept-contract-0001', customerScope
+  );
+
+  const fundTaskForTest = async contractId => eventStore.append({
+    streamId: 'economy:global',
+    expectedVersion: await eventStore.streamVersion('economy:global'),
+    type: 'escrow.funded',
+    actor: customerPrincipal,
+    payload: { contractId }
+  });
+  await fundTaskForTest(contract.id);
+
+  const firstDelivery = await delivery.submitDelivery(providerPrincipal,
+    task.id, {
+      summary: 'Initial report draft',
+      evidenceRefs: ['evidence://report-v1'],
+      idempotencyKey: 'delivery-submit-tenant-0001'
+    }, providerScope);
+  assert.equal(firstDelivery.providerTenantId, providerTenant.id);
+  await assert.rejects(
+    delivery.submitDelivery(providerPrincipal, task.id, {
+      summary: 'Wrong tenant submission',
+      evidenceRefs: ['evidence://wrong-tenant'],
+      idempotencyKey: 'delivery-submit-wrong-tenant-0001'
+    }, providerOtherScope),
+    /tenant_scope_mismatch/
+  );
+
+  await assert.rejects(
+    delivery.requestRevision(customerPrincipal, task.id, 'Wrong tenant scope', 'revision-wrong-tenant-0001', customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+  await delivery.requestRevision(
+    customerPrincipal, task.id, 'Add a source comparison', 'revision-tenant-0001', customerScope
+  );
+  const secondDelivery = await delivery.submitDelivery(providerPrincipal, task.id, {
+    summary: 'Revised report with source comparison',
+    evidenceRefs: ['evidence://report-v2'],
+    idempotencyKey: 'delivery-submit-tenant-0002'
+  }, providerScope);
+  assert.equal(secondDelivery.revision, 2);
+
+  await assert.rejects(
+    delivery.acceptDelivery(customerPrincipal, task.id, 'delivery-accept-wrong-tenant-0001', customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+  await delivery.acceptDelivery(customerPrincipal, task.id, 'delivery-accept-tenant-0001', customerScope);
+
+  // A separate funded contract exercises dispute opening without conflating it
+  // with the accepted delivery state above.
+  const disputedTask = await negotiation.createTask(
+    customerPrincipal, tenantTaskInput('2026-12-10T12:00:00.000Z'), customerScope
+  );
+  const disputedOffer = await negotiation.submitOffer(
+    providerPrincipal,
+    tenantOfferInput(disputedTask.id, listing.id, '2026-12-05T12:00:00.000Z'),
+    providerScope
+  );
+  const disputedContract = await negotiation.acceptOffer(
+    customerPrincipal, disputedOffer.id, 'dispute-accept-contract-0001', customerScope
+  );
+  await fundTaskForTest(disputedContract.id);
+  await delivery.submitDelivery(providerPrincipal, disputedTask.id, {
+    summary: 'Delivery for dispute test',
+    evidenceRefs: ['evidence://dispute-report'],
+    idempotencyKey: 'delivery-dispute-submit-0001'
+  }, providerScope);
+  await assert.rejects(
+    delivery.openDispute(
+      providerPrincipal, disputedTask.id, 'Wrong tenant dispute',
+      ['evidence://dispute'], 'dispute-wrong-tenant-0001', providerOtherScope
+    ),
+    /tenant_scope_mismatch/
+  );
+  const dispute = await delivery.openDispute(
+    providerPrincipal, disputedTask.id, 'The acceptance criteria were not met',
+    ['evidence://dispute'], 'dispute-tenant-0001', providerScope
+  );
+  assert.equal(dispute.openedByTenantId, providerTenant.id);
+  assert.equal(dispute.customerTenantId, customerTenant.id);
+  assert.equal(dispute.providerTenantId, providerTenant.id);
+
+  await assert.rejects(
+    delivery.getTaskForPrincipal(customerPrincipal, disputedTask.id, customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+  assert.equal((await delivery.getTaskForPrincipal(
+    customerPrincipal, disputedTask.id, customerScope
+  )).dispute.id, dispute.id);
 });
