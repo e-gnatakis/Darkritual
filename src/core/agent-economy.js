@@ -255,8 +255,7 @@ export class AgentEconomyDirectory {
     if (!validateText(listingId, 80)) throw new Error('invalid_listing_id');
     const { agents, listings } = await this.#state();
     const listing = listings.get(listingId);
-    if (!listing || listing.providerPrincipalId !== actor.id ||
-        listing.status !== 'active' ||
+    if (!listing || listing.status !== 'active' ||
         agents.get(listing.providerAgentId)?.status !== 'active') {
       return null;
     }
