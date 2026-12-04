@@ -186,6 +186,10 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
       await transport.handleRequest(request, response);
     } catch (error) {
       const message = error instanceof Error ? error.message : '';
+      if (controller.signal.aborted || message === 'mcp_request_aborted') {
+        await cleanup();
+        return;
+      }
       if (message.includes('bearer_credential_required') ||
           message.includes('invalid_bearer_authorization') ||
           message.includes('credential_verification_failed') ||
