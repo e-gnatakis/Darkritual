@@ -88,8 +88,9 @@ export class SimulatedEscrowLedger {
   #clock;
   #allowSimulatedCredits;
   #requireAuthenticatedPrincipalContext;
+  #tenantAccessControl;
 
-  constructor({ eventStore, clock = () => new Date(), allowSimulatedCredits = false, requireAuthenticatedPrincipalContext = false } = {}) {
+  constructor({ eventStore, clock = () => new Date(), allowSimulatedCredits = false, requireAuthenticatedPrincipalContext = false, tenantAccessControl = null } = {}) {
     if (!eventStore || typeof eventStore.transact !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
@@ -97,10 +98,31 @@ export class SimulatedEscrowLedger {
         typeof requireAuthenticatedPrincipalContext !== 'boolean') {
       throw new TypeError('invalid_ledger_configuration');
     }
+    if (tenantAccessControl !== null && (typeof tenantAccessControl.assertCurrentTenantContext !== 'function' ||
+        requireAuthenticatedPrincipalContext !== true)) {
+      throw new TypeError('tenant_access_requires_authenticated_principals');
+    }
     this.#store = eventStore;
     this.#clock = clock;
     this.#allowSimulatedCredits = allowSimulatedCredits;
     this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
+    this.#tenantAccessControl = tenantAccessControl;
+  }
+
+  async #tenantScope(actor, tenantContext, minimumRole = 'member') {
+    if (!this.#tenantAccessControl) return null;
+    const scope = await this.#tenantAccessControl.assertCurrentTenantContext(tenantContext, {
+      tenantId: tenantContext?.tenantId,
+      minimumRole
+    });
+    if (scope.principalId !== actor.id) throw new Error('tenant_principal_mismatch');
+    return scope;
+  }
+
+  #assertCustomerTenant(scope, contract) {
+    if (scope && (!contract.customerTenantId || contract.customerTenantId !== scope.tenantId)) {
+      throw new Error('tenant_scope_mismatch');
+    }
   }
 
   async #state() {
@@ -111,9 +133,10 @@ export class SimulatedEscrowLedger {
     return this.#store.transact({ streamId: STREAM_ID, type, actor, decide });
   }
 
-  async creditSimulatedBalance(context, currency, amountMinor, reference) {
+  async creditSimulatedBalance(context, currency, amountMinor, reference, tenantContext) {
     if (!this.#allowSimulatedCredits) throw new Error('simulated_credit_disabled');
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency) ||
         !validAmount(amountMinor) || typeof reference !== 'string' ||
         reference.trim().length < 3 || reference.length > 120) {
@@ -124,8 +147,8 @@ export class SimulatedEscrowLedger {
       const { transactions } = project(events);
       const existing = transactions.find(item => item.reference === reference);
       if (existing) {
-        if (existing.accountPrincipalId !== actor.id || existing.currency !== currency ||
-            existing.amountMinor !== amountMinor) throw new Error('idempotency_conflict');
+        if (existing.accountPrincipalId !== actor.id || (existing.accountTenantId ?? null) !== (tenantScope?.tenantId ?? null) ||
+            existing.currency !== currency || existing.amountMinor !== amountMinor) throw new Error('idempotency_conflict');
         return { append: false, value: existing };
       }
 
@@ -134,11 +157,12 @@ export class SimulatedEscrowLedger {
         type: 'simulated_credit',
         reference,
         accountPrincipalId: actor.id,
+        ...(tenantScope ? { accountTenantId: tenantScope.tenantId } : {}),
         currency,
         amountMinor,
         entries: [
           { account: 'system:simulated_issuance', direction: 'debit', amountMinor },
-          { account: 'principal:' + actor.id + ':available', direction: 'credit', amountMinor }
+          { account: tenantScope ? 'tenant:' + tenantScope.tenantId + ':available' : 'principal:' + actor.id + ':available', direction: 'credit', amountMinor }
         ],
         createdAt: this.#clock().toISOString()
       };
@@ -147,8 +171,9 @@ export class SimulatedEscrowLedger {
     });
   }
 
-  async fundContract(context, contractId) {
+  async fundContract(context, contractId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (typeof contractId !== 'string' || contractId.length > 100) throw new Error('invalid_contract_id');
 
     return this.#transact('escrow.funded', actor, events => {
@@ -156,6 +181,7 @@ export class SimulatedEscrowLedger {
       const contract = contracts.get(contractId);
       if (!contract) throw new Error('contract_not_found');
       if (contract.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+      this.#assertCustomerTenant(tenantScope, contract);
       const existingFunding = funding.get(contractId);
       if (existingFunding) return { append: false, value: existingFunding.payload.transaction };
       if (contract.status !== 'accepted_pending_funding') throw new Error('contract_not_fundable');
@@ -164,7 +190,10 @@ export class SimulatedEscrowLedger {
       if (!validAmount(priceMinor) || typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) {
         throw new Error('invalid_contract_economics');
       }
-      const available = accountBalance(transactions, 'principal:' + actor.id + ':available', currency);
+      const customerAccount = tenantScope
+        ? 'tenant:' + tenantScope.tenantId + ':available'
+        : 'principal:' + actor.id + ':available';
+      const available = accountBalance(transactions, customerAccount, currency);
       if (available < priceMinor) throw new Error('insufficient_available_balance');
 
       const transaction = {
@@ -173,10 +202,11 @@ export class SimulatedEscrowLedger {
         reference: 'contract:' + contractId,
         contractId,
         accountPrincipalId: actor.id,
+        ...(tenantScope ? { accountTenantId: tenantScope.tenantId } : {}),
         currency,
         amountMinor: priceMinor,
         entries: [
-          { account: 'principal:' + actor.id + ':available', direction: 'debit', amountMinor: priceMinor },
+          { account: customerAccount, direction: 'debit', amountMinor: priceMinor },
           { account: 'escrow:' + contractId, direction: 'credit', amountMinor: priceMinor }
         ],
         createdAt: this.#clock().toISOString()
@@ -186,8 +216,9 @@ export class SimulatedEscrowLedger {
     });
   }
 
-  async settleAcceptedContract(context, contractId) {
+  async settleAcceptedContract(context, contractId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (typeof contractId !== 'string' || contractId.length > 100) throw new Error('invalid_contract_id');
 
     return this.#transact('escrow.settled', actor, events => {
@@ -195,6 +226,7 @@ export class SimulatedEscrowLedger {
       const contract = contracts.get(contractId);
       if (!contract) throw new Error('contract_not_found');
       if (contract.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+      this.#assertCustomerTenant(tenantScope, contract);
       const existing = settlements.get(contractId);
       if (existing) return { append: false, value: existing.payload.transaction };
       if (!funding.has(contractId)) throw new Error('contract_not_funded');
@@ -223,12 +255,19 @@ export class SimulatedEscrowLedger {
       const feeMinor = Number((BigInt(providerAwardMinor) * BigInt(feeBps)) / 10000n);
       const providerNetMinor = providerAwardMinor - feeMinor;
       const customerRefundMinor = priceMinor - providerAwardMinor;
+      if (tenantScope && !contract.providerTenantId) throw new Error('contract_provider_tenant_missing');
+      const providerAccount = tenantScope
+        ? 'tenant:' + contract.providerTenantId + ':available'
+        : 'principal:' + contract.providerPrincipalId + ':available';
+      const customerAccount = tenantScope
+        ? 'tenant:' + tenantScope.tenantId + ':available'
+        : 'principal:' + actor.id + ':available';
       const entries = [
         { account: 'escrow:' + contractId, direction: 'debit', amountMinor: priceMinor }
       ];
       if (providerNetMinor > 0) {
         entries.push({
-          account: 'principal:' + contract.providerPrincipalId + ':available',
+          account: providerAccount,
           direction: 'credit',
           amountMinor: providerNetMinor
         });
@@ -236,7 +275,7 @@ export class SimulatedEscrowLedger {
       if (feeMinor > 0) entries.push({ account: 'platform:revenue', direction: 'credit', amountMinor: feeMinor });
       if (customerRefundMinor > 0) {
         entries.push({
-          account: 'principal:' + actor.id + ':available',
+          account: customerAccount,
           direction: 'credit',
           amountMinor: customerRefundMinor
         });
@@ -249,6 +288,10 @@ export class SimulatedEscrowLedger {
         contractId,
         outcome,
         accountPrincipalId: actor.id,
+        ...(tenantScope ? {
+          accountTenantId: tenantScope.tenantId,
+          participantTenantIds: [tenantScope.tenantId, contract.providerTenantId]
+        } : {}),
         participantPrincipalIds: [actor.id, contract.providerPrincipalId],
         currency,
         amountMinor: priceMinor,
@@ -265,16 +308,34 @@ export class SimulatedEscrowLedger {
     });
   }
 
-  async getAvailableBalance(context, currency) {
+  async getAvailableBalance(context, currency, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) throw new Error('invalid_currency');
     const { transactions } = await this.#state();
-    return accountBalance(transactions, 'principal:' + actor.id + ':available', currency);
+    const account = tenantScope
+      ? 'tenant:' + tenantScope.tenantId + ':available'
+      : 'principal:' + actor.id + ':available';
+    return accountBalance(transactions, account, currency);
   }
 
-  async getEscrowBalance(contractId, currency) {
+  async getEscrowBalance(contractId, currency, context, tenantContext) {
     if (typeof contractId !== 'string' || typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) {
       throw new Error('invalid_escrow_query');
+    }
+    if (this.#tenantAccessControl) {
+      const actor = principal(context, { authenticatedOnly: true, clock: this.#clock });
+      const tenantScope = await this.#tenantScope(actor, tenantContext);
+      const { contracts, transactions } = await this.#state();
+      const contract = contracts.get(contractId);
+      if (!contract || ![contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id)) {
+        throw new Error('contract_access_denied');
+      }
+      const expectedTenantId = actor.id === contract.customerPrincipalId
+        ? contract.customerTenantId
+        : contract.providerTenantId;
+      if (expectedTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
+      return accountBalance(transactions, 'escrow:' + contractId, currency);
     }
     const { transactions } = await this.#state();
     return accountBalance(transactions, 'escrow:' + contractId, currency);
@@ -286,11 +347,32 @@ export class SimulatedEscrowLedger {
     return accountBalance(transactions, 'platform:revenue', currency);
   }
 
-  async getTransactions(context) {
+  async getTransactions(context, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
     const { transactions } = await this.#state();
     return transactions
-      .filter(item => item.accountPrincipalId === actor.id || item.participantPrincipalIds?.includes(actor.id))
-      .map(item => structuredClone(item));
+      .filter(item => tenantScope
+        ? item.accountTenantId === tenantScope.tenantId || item.participantTenantIds?.includes(tenantScope.tenantId)
+        : item.accountPrincipalId === actor.id || item.participantPrincipalIds?.includes(actor.id))
+      .map(item => {
+        const copy = structuredClone(item);
+        if (!tenantScope) return copy;
+
+        // A tenant may inspect its own accounting activity without receiving
+        // another party's principal ID or the other tenant's internal account.
+        delete copy.accountPrincipalId;
+        delete copy.participantPrincipalIds;
+        if (copy.accountTenantId !== tenantScope.tenantId) delete copy.accountTenantId;
+        copy.participantTenantIds = [tenantScope.tenantId];
+        copy.entries = copy.entries.map(entry => ({
+          ...entry,
+          account: entry.account.startsWith('tenant:') &&
+            !entry.account.startsWith('tenant:' + tenantScope.tenantId + ':')
+            ? 'tenant:counterparty:available'
+            : entry.account
+        }));
+        return copy;
+      });
   }
 }
