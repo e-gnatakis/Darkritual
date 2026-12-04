@@ -130,9 +130,14 @@ test('concurrent owner revocations cannot remove every active owner', async t =>
     f.access.revokeMembership(secondOwner, tenant.id, firstOwner.id)
   ]);
 
-  const accessResults = await Promise.allSettled([
-    f.access.getTenantContext(firstOwner, tenant.id),
-    f.access.getTenantContext(secondOwner, tenant.id)
-  ]);
-  assert.equal(accessResults.filter(result => result.status === 'fulfilled').length, 1);
+  // Read sequentially: the prototype event store intentionally rejects
+  // simultaneous readers while its single-host lock is held.
+  const accessResults = [];
+  for (const owner of [firstOwner, secondOwner]) {
+    accessResults.push(await Promise.resolve()
+      .then(() => f.access.getTenantContext(owner, tenant.id))
+      .then(() => 'active', error => error.message));
+  }
+  assert.equal(accessResults.filter(result => result === 'active').length, 1);
+  assert.equal(accessResults.filter(result => result === 'tenant_access_denied').length, 1);
 });
