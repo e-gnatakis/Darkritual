@@ -370,16 +370,19 @@ test('rechecks credential revocation independently on every HTTP request', async
 test('client disconnect during authentication aborts tool registration and releases request resources', async t => {
   let releaseVerification;
   let markVerificationStarted;
+  let markVerificationAborted;
   let markServerResponseClosed;
   const verificationGate = new Promise(resolve => { releaseVerification = resolve; });
   const verificationStarted = new Promise(resolve => { markVerificationStarted = resolve; });
+  const verificationAborted = new Promise(resolve => { markVerificationAborted = resolve; });
   const serverResponseClosed = new Promise(resolve => { markServerResponseClosed = resolve; });
   const authenticator = createPrincipalContextAuthenticator({
     expectedIssuer: 'https://identity.example.test',
     expectedAudience: 'dark-ritual-api',
     clock: () => new Date(),
-    verifyCredential: async token => {
+    verifyCredential: async (token, { signal }) => {
       markVerificationStarted();
+      signal.addEventListener('abort', markVerificationAborted, { once: true });
       await verificationGate;
       return {
         iss: 'https://identity.example.test',
@@ -417,9 +420,13 @@ test('client disconnect during authentication aborts tool registration and relea
   await verificationStarted;
   clientRequest.destroy();
   await serverResponseClosed;
-  releaseVerification();
+  await verificationAborted;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(registrations, 0);
+  // The verifier is deliberately released after the request handler has
+  // already rejected the aborted operation; late completion must be harmless.
+  releaseVerification();
+  await new Promise(resolve => setImmediate(resolve));
 });
 
 
