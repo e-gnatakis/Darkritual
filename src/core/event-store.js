@@ -130,6 +130,7 @@ export class JsonlEventStore {
    * perform I/O or call back into this store.
    */
   async transact({ streamId, type, actor, correlationId, causationId, decide } = {}) {
+    if (typeof decide !== 'function') throw new TypeError('invalid_event_transaction_decider');
     return this.transactWithStreams({
       streamId, type, actor, correlationId, causationId,
       readStreamIds: [streamId],
