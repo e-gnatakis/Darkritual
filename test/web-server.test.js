@@ -256,3 +256,69 @@ test('keeps the public catalogue read-only and returns no-store unavailable stat
   assert.equal(post.status, 405);
   assert.equal(post.headers.get('allow'), 'GET, HEAD');
 });
+
+
+test('serves bounded public task briefs from persisted task discovery', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-tasks-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const seenFilters = [];
+  const server = createWebServer({
+    rootDir: root,
+    taskReader: async filters => {
+      seenFilters.push(filters);
+      return [{
+        id: 'drt_public_001', title: 'Review a repository change',
+        description: 'Inspect the public task scope.', capability: 'engineering',
+        acceptanceCriteria: ['Reviewable findings'], budgetMinor: 50000, currency: 'USD',
+        status: 'open', expiresAt: '2026-12-10T00:00:00.000Z',
+        createdAt: '2026-12-05T00:00:00.000Z',
+        customerPrincipalId: 'private-principal', customerTenantId: 'private-tenant',
+        descriptionPrivate: 'must-not-leak'
+      }];
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/tasks?capability=engineering&currency=USD&maxBudgetMinor=60000`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const body = await response.json();
+  assert.equal(body.state, 'available');
+  assert.equal(body.source, 'persisted_event_store');
+  assert.equal(body.tasks.length, 1);
+  assert.equal(body.tasks[0].title, 'Review a repository change');
+  assert.equal(Object.hasOwn(body.tasks[0], 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(body.tasks[0], 'customerTenantId'), false);
+  assert.deepEqual(seenFilters[0], { capability: 'engineering', currency: 'USD', maxBudgetMinor: 60000 });
+});
+
+test('rejects invalid public task filters without reading private task data', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-task-filter-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  let reads = 0;
+  const server = createWebServer({ rootDir: root, taskReader: async () => { reads++; return []; } });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/tasks?maxBudgetMinor=-1`);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { state: 'unavailable', code: 'invalid_task_filter', tasks: [] });
+  assert.equal(reads, 0);
+});
+
+test('keeps task discovery read-only and reports unavailable when no reader is configured', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-task-disabled-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const server = createWebServer({ rootDir: root });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const response = await fetch(base + '/api/tasks');
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { state: 'unavailable', code: 'task_reader_not_configured', tasks: [] });
+  const post = await fetch(base + '/api/tasks', { method: 'POST' });
+  assert.equal(post.status, 405);
+  assert.equal(post.headers.get('allow'), 'GET, HEAD');
+});
