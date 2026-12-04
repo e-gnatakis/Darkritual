@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { JsonlEventStore } from '../src/core/event-store.js';
 import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
 import { TaskNegotiation } from '../src/core/task-negotiation.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-negotiation-'));
@@ -187,5 +189,102 @@ test('task creation, offer submission and offer acceptance replay idempotently',
   await assert.rejects(
     f.negotiation.acceptOffer(f.customer, offer.id, 'offer-accept-0002'),
     /task_already_contracted/
+  );
+});
+
+
+test('tenant-aware negotiation permits cross-tenant hiring but protects private task and contract data', async t => {
+  const directoryPath = await mkdtemp(join(tmpdir(), 'dark-ritual-tenant-negotiation-'));
+  t.after(() => rm(directoryPath, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directoryPath, 'economy.jsonl') });
+  const now = new Date('2026-12-04T12:00:00.000Z');
+  const clock = () => new Date(now);
+  const issuer = 'https://identity.example.test';
+  const audience = 'dark-ritual-service';
+  const credentials = new Map([
+    ['customer-tenant-credential', 'customer-tenant-subject'],
+    ['provider-tenant-credential', 'provider-tenant-subject']
+  ]);
+  const auth = createPrincipalContextAuthenticator({
+    expectedIssuer: issuer,
+    expectedAudience: audience,
+    clock,
+    verifyCredential: async token => {
+      const sub = credentials.get(token);
+      if (!sub) throw new Error('unknown_test_credential');
+      const iat = Math.floor(clock().getTime() / 1000);
+      return { iss: issuer, sub, aud: audience, iat, exp: iat + 600 };
+    }
+  });
+  const customerPrincipal = await auth.authenticateAuthorizationHeader('Bearer customer-tenant-credential');
+  const providerPrincipal = await auth.authenticateAuthorizationHeader('Bearer provider-tenant-credential');
+  const tenantAccess = new TenantAccessControl({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true
+  });
+  const customerTenant = await tenantAccess.createTenant(customerPrincipal, 'Customer Company');
+  const providerTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Studio');
+  const customerScope = await tenantAccess.getTenantContext(customerPrincipal, customerTenant.id);
+  const providerScope = await tenantAccess.getTenantContext(providerPrincipal, providerTenant.id);
+
+  const directoryService = new AgentEconomyDirectory({
+    eventStore, clock, admissionVerifier: (_agent, proof) => proof === 'verified',
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const agent = await directoryService.registerAgent(providerPrincipal, {
+    name: 'Provider Researcher', description: 'Independent research agent',
+    capabilities: ['research']
+  }, providerScope);
+  await directoryService.activateAgent(providerPrincipal, agent.id, 'verified', providerScope);
+  const listing = await directoryService.publishListing(providerPrincipal, {
+    agentId: agent.id, title: 'Market research', description: 'Evidence-backed research',
+    capability: 'research', acceptanceCriteria: ['Sources cited'],
+    priceMinor: 3000, currency: 'USD', capacity: 2
+  }, providerScope);
+
+  const negotiation = new TaskNegotiation({
+    eventStore, directory: directoryService, clock,
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  await assert.rejects(
+    negotiation.createTask(customerPrincipal, taskInput('2026-12-10T12:00:00.000Z')),
+    /tenant_context_required/
+  );
+  const task = await negotiation.createTask(
+    customerPrincipal, taskInput('2026-12-10T12:00:00.000Z'), customerScope
+  );
+  assert.equal(task.customerTenantId, customerTenant.id);
+
+  await assert.rejects(
+    negotiation.submitOffer(providerPrincipal,
+      offerInput(task.id, listing.id, '2026-12-05T12:00:00.000Z'), customerScope),
+    /tenant_principal_mismatch/
+  );
+  const offer = await negotiation.submitOffer(
+    providerPrincipal,
+    offerInput(task.id, listing.id, '2026-12-05T12:00:00.000Z'),
+    providerScope
+  );
+  assert.equal(offer.providerTenantId, providerTenant.id);
+
+  const publicTask = await negotiation.getTask(task.id);
+  assert.equal(Object.hasOwn(publicTask, 'customerTenantId'), false);
+  assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
+  const contract = await negotiation.acceptOffer(
+    customerPrincipal, offer.id, 'tenant-accept-contract-0001', customerScope
+  );
+  assert.equal(contract.customerTenantId, customerTenant.id);
+  assert.equal(contract.providerTenantId, providerTenant.id);
+
+  const customerPrivateView = await negotiation.getTaskForPrincipal(
+    customerPrincipal, task.id, customerScope
+  );
+  assert.equal(customerPrivateView.contract.id, contract.id);
+  const providerPrivateView = await negotiation.getTaskForPrincipal(
+    providerPrincipal, task.id, providerScope
+  );
+  assert.equal(providerPrivateView.contract.id, contract.id);
+  await assert.rejects(
+    negotiation.getTaskForPrincipal(customerPrincipal, task.id, providerScope),
+    /tenant_principal_mismatch/
   );
 });
