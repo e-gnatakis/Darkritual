@@ -86,8 +86,14 @@ export class AgentEconomyDirectory {
     return scope;
   }
 
-  async #state() {
-    return project(await this.#store.read({ streamId: STREAM_ID }));
+  async #state(tenantContext = null, actor = null) {
+    const guard = tenantContext && actor && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return project(await this.#store.read({
+      streamId: STREAM_ID,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    }));
   }
 
   async #append(type, actor, payload, tenantContext = null) {
@@ -258,7 +264,7 @@ export class AgentEconomyDirectory {
     });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (!validateText(listingId, 80)) throw new Error('invalid_listing_id');
-    const { agents, listings } = await this.#state();
+    const { agents, listings } = await this.#state(tenantContext, actor);
     const listing = listings.get(listingId);
     if (!listing || listing.status !== 'active' ||
         agents.get(listing.providerAgentId)?.status !== 'active') {
@@ -271,10 +277,11 @@ export class AgentEconomyDirectory {
   }
 
   async listAgents({ capability, includeInactive = false, tenantContext, principalContext } = {}) {
-    const tenantScope = includeInactive && this.#tenantAccessControl
-      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
+    const actor = includeInactive && this.#tenantAccessControl
+      ? requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock })
       : null;
-    const { agents } = await this.#state();
+    const tenantScope = actor ? await this.#tenantScope(actor, tenantContext) : null;
+    const { agents } = await this.#state(tenantScope ? tenantContext : null, actor);
     const managementView = Boolean(includeInactive && tenantScope);
     return [...agents.values()]
       .filter(agent => includeInactive || agent.status === 'active')
@@ -295,10 +302,11 @@ export class AgentEconomyDirectory {
     if (maxPriceMinor !== undefined && (!Number.isSafeInteger(maxPriceMinor) || maxPriceMinor < 0)) {
       throw new Error('invalid_max_price');
     }
-    const tenantScope = includePaused && this.#tenantAccessControl
-      ? await this.#tenantScope(requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock }), tenantContext)
+    const actor = includePaused && this.#tenantAccessControl
+      ? requirePrincipal(principalContext, { authenticatedOnly: true, clock: this.#clock })
       : null;
-    const { agents, listings } = await this.#state();
+    const tenantScope = actor ? await this.#tenantScope(actor, tenantContext) : null;
+    const { agents, listings } = await this.#state(tenantScope ? tenantContext : null, actor);
     const managementView = Boolean(includePaused && tenantScope);
     return [...listings.values()]
       .filter(listing => listing.status === 'active' || (includePaused && listing.status === 'paused'))
