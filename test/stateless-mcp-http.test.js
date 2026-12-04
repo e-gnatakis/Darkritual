@@ -25,7 +25,8 @@ function makeAuthenticator() {
   });
 }
 
-async function withHttpHandler(t, handler) {
+async function withHttpHandler(t, createHandler) {
+  let handler;
   const httpServer = createServer((request, response) => {
     void handler(request, response);
   });
@@ -34,6 +35,8 @@ async function withHttpHandler(t, handler) {
     httpServer.listen(0, '127.0.0.1', resolve);
   });
   const address = httpServer.address();
+  // SDK v1 transport compares the complete Host header, including the port.
+  handler = createHandler(`127.0.0.1:${address.port}`);
   const url = `http://127.0.0.1:${address.port}/mcp`;
   t.after(() => new Promise(resolve => httpServer.close(resolve)));
   return url;
@@ -53,9 +56,9 @@ async function postMcp(url, token, body) {
 
 test('each HTTP JSON-RPC request authenticates independently and binds tools to that principal', async t => {
   const seen = [];
-  const handler = createStatelessAuthenticatedMcpHttpHandler({
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
     authenticator: makeAuthenticator(),
-    allowedHosts: ['127.0.0.1'],
+    allowedHosts: [host],
     registerTools: (server, context) => {
       seen.push(context.principalContext.id);
       server.registerTool(
@@ -66,8 +69,7 @@ test('each HTTP JSON-RPC request authenticates independently and binds tools to 
         })
       );
     }
-  });
-  const url = await withHttpHandler(t, handler);
+  }));
 
   const alice = await postMcp(url, 'valid-alice-account-token', {
     jsonrpc: '2.0', id: 1, method: 'tools/call',
@@ -93,12 +95,11 @@ test('each HTTP JSON-RPC request authenticates independently and binds tools to 
 
 test('rejects missing and invalid bearer credentials before tool registration', async t => {
   let registrations = 0;
-  const handler = createStatelessAuthenticatedMcpHttpHandler({
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
     authenticator: makeAuthenticator(),
-    allowedHosts: ['127.0.0.1'],
+    allowedHosts: [host],
     registerTools: () => { registrations += 1; }
-  });
-  const url = await withHttpHandler(t, handler);
+  }));
   const body = {
     jsonrpc: '2.0', id: 1, method: 'tools/list', params: {}
   };
@@ -118,12 +119,11 @@ test('rejects missing and invalid bearer credentials before tool registration', 
 });
 
 test('rejects non-POST methods and invalid host configuration', async t => {
-  const handler = createStatelessAuthenticatedMcpHttpHandler({
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
     authenticator: makeAuthenticator(),
-    allowedHosts: ['127.0.0.1'],
+    allowedHosts: [host],
     registerTools: () => {}
-  });
-  const url = await withHttpHandler(t, handler);
+  }));
   const response = await fetch(url, { method: 'GET' });
   assert.equal(response.status, 405);
   assert.equal(response.headers.get('allow'), 'POST');
