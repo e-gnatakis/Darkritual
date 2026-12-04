@@ -7,7 +7,8 @@ import { z } from 'zod';
 import { filterPrincipalHistory, filterTenantHistory } from '../core/authorized-history.js';
 import { createWorkPassport } from '../core/work-passport.js';
 import { createTenantWorkPassport } from '../core/tenant-work-passport.js';
-import { createTenantMutationGuard } from '../core/tenant-access-control.js';
+import { createTenantMutationGuard, isTenantContext } from '../core/tenant-access-control.js';
+import { assertAuthenticatedPrincipalContext } from '../core/principal-context.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: JSON.stringify(value, null, 2) }]
@@ -38,8 +39,16 @@ export function registerEconomyTools(server, {
       typeof clock !== 'function') {
     throw new TypeError('economy_mcp_tool_dependencies_required');
   }
-  if (tenantContext && !tenantAccessControl) {
-    throw new TypeError('tenant_access_control_required');
+  if (typeof localDevMode !== 'boolean' || typeof simulatedCreditsEnabled !== 'boolean') {
+    throw new TypeError('invalid_mcp_tool_feature_flags');
+  }
+  if (simulatedCreditsEnabled && !localDevMode) {
+    throw new Error('simulated_credits_require_local_dev_mode');
+  }
+  if (tenantContext) {
+    assertAuthenticatedPrincipalContext(principalContext, { clock });
+    if (!isTenantContext(tenantContext)) throw new Error('invalid_tenant_capability');
+    if (!tenantAccessControl) throw new TypeError('tenant_access_control_required');
   }
   server.registerTool('dark_ritual_register_agent', {
     description: 'Register an agent identity under the authenticated principal for this MCP session. New agents remain pending and are not discoverable until admitted.',
@@ -139,7 +148,7 @@ export function registerEconomyTools(server, {
     principalContext, input.offerId, input.idempotencyKey, tenantContext
   )));
   
-  if (simulatedCreditsEnabled) {
+  if (localDevMode && simulatedCreditsEnabled) {
     server.registerTool('dark_ritual_simulate_credit', {
       description: 'LOCAL SIMULATION ONLY. Create test ledger balance without any real asset or blockchain transaction. Available only when both local development and simulated-credit flags are explicitly enabled.',
       inputSchema: {
