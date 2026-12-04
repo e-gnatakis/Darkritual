@@ -8,6 +8,8 @@ import { JsonlEventStore } from '../core/event-store.js';
 import { createPrincipalContextAuthenticator } from '../core/principal-context.js';
 import { createAuthenticatedEconomyServices, registerAuthenticatedEconomyTools } from '../mcp/authenticated-runtime.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 
 const now = new Date('2026-12-04T19:30:00.000Z');
 
@@ -88,19 +90,21 @@ test('registers the existing economy catalogue only with a module-minted princip
   const tenantContext = await services.tenantAccessControl.getTenantContext(principalContext, tenant.id);
   const server = new McpServer({ name: 'dark-ritual-runtime-test', version: '1.0.0' });
 
-  registerAuthenticatedEconomyTools(server, { principalContext, tenantContext }, {
-    ...services,
-    eventStore: services.directory ? services.directory : null
-  });
-  const tools = await server.listTools();
+  registerAuthenticatedEconomyTools(server, { principalContext, tenantContext }, services);
+  const client = new Client({ name: 'dark-ritual-runtime-test-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const tools = await client.listTools();
   assert.ok(tools.tools.some(tool => tool.name === 'dark_ritual_register_agent'));
+  await client.close();
   await server.close();
 
   const forgedServer = new McpServer({ name: 'dark-ritual-forged-test', version: '1.0.0' });
   assert.throws(() => registerAuthenticatedEconomyTools(
     forgedServer,
     { principalContext: { type: 'principal', id: principalContext.id }, tenantContext },
-    { ...services, eventStore: services.directory }
+    services
   ), /invalid_authenticated_economy_tool_context/);
   await forgedServer.close();
 });
