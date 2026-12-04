@@ -53,9 +53,6 @@ test('creates a task, receives an offer and forms an immutable contract', async 
   assert.equal(publicTask.description, task.title);
   assert.deepEqual(publicTask.acceptanceCriteria, []);
   assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
-  const publicListEntry = (await negotiation.listOpenTasks()).find(item => item.id === task.id);
-  assert.equal(Object.hasOwn(publicListEntry, 'customerTenantId'), false);
-  assert.equal(Object.hasOwn(publicListEntry, 'customerPrincipalId'), false);
   const offer = await f.negotiation.submitOffer(f.owner,
     offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
   const publicTaskWithOffer = await f.negotiation.getTask(task.id);
@@ -280,6 +277,9 @@ test('tenant-aware negotiation permits cross-tenant hiring but protects private 
   const publicTask = await negotiation.getTask(task.id);
   assert.equal(Object.hasOwn(publicTask, 'customerTenantId'), false);
   assert.equal(Object.hasOwn(publicTask, 'customerPrincipalId'), false);
+  const publicListEntry = (await negotiation.listOpenTasks()).find(item => item.id === task.id);
+  assert.equal(Object.hasOwn(publicListEntry, 'customerTenantId'), false);
+  assert.equal(Object.hasOwn(publicListEntry, 'customerPrincipalId'), false);
   await assert.rejects(
     negotiation.acceptOffer(customerPrincipal, offer.id, 'tenant-accept-wrong-scope-0001', customerOtherScope),
     /tenant_scope_mismatch/
