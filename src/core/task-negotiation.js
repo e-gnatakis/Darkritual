@@ -3,15 +3,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
+import { requirePrincipalContext } from './principal-context.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
 
 const STREAM_ID = 'economy:global';
 
-function principal(context) {
-  if (!context || context.type !== 'principal' || typeof context.id !== 'string' || context.id.trim().length < 3) {
-    throw new Error('authenticated_principal_required');
-  }
-  return { type: 'principal', id: context.id };
+function principal(context, options) {
+  return requirePrincipalContext(context, options);
 }
 
 function futureDate(value, now, maxLengthMs) {
@@ -111,19 +109,22 @@ export class TaskNegotiation {
   #directory;
   #clock;
   #platformFeeBps;
+  #requireAuthenticatedPrincipalContext;
 
-  constructor({ eventStore, directory, clock = () => new Date(), platformFeeBps = 0 } = {}) {
+  constructor({ eventStore, directory, clock = () => new Date(), platformFeeBps = 0, requireAuthenticatedPrincipalContext = false } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function' ||
         typeof eventStore.transact !== 'function') {
       throw new TypeError('event_store_required');
     }
     if (!directory || typeof directory.listListings !== 'function') throw new TypeError('agent_directory_required');
-    if (typeof clock !== 'function' || !Number.isSafeInteger(platformFeeBps) ||
+    if (typeof clock !== 'function' || typeof requireAuthenticatedPrincipalContext !== 'boolean' ||
+        !Number.isSafeInteger(platformFeeBps) ||
         platformFeeBps < 0 || platformFeeBps > 1000) throw new TypeError('invalid_negotiation_configuration');
     this.#store = eventStore;
     this.#directory = directory;
     this.#clock = clock;
     this.#platformFeeBps = platformFeeBps;
+    this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
   }
 
   async #state() {
@@ -136,7 +137,7 @@ export class TaskNegotiation {
   }
 
   async createTask(context, input) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const now = this.#clock();
     if (!input || !validateText(input.title, 120) || !validateText(input.description, 4000) ||
         !validateText(input.capability, 64) || !/^[a-z][a-z0-9-]{1,63}$/.test(input.capability)) {
@@ -193,7 +194,7 @@ export class TaskNegotiation {
   }
 
   async submitOffer(context, input) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!input || !validateText(input.taskId, 80) || !validateText(input.listingId, 80) ||
         !validateText(input.proposal, 2000)) throw new Error('invalid_offer');
     if (!Number.isSafeInteger(input.priceMinor) || input.priceMinor <= 0 ||
@@ -261,7 +262,7 @@ export class TaskNegotiation {
   }
 
   async withdrawOffer(context, offerId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const { offers, tasks } = await this.#state();
     const offer = offers.get(offerId);
     if (!offer || offer.providerPrincipalId !== actor.id) throw new Error('offer_not_owned_by_principal');
@@ -272,7 +273,7 @@ export class TaskNegotiation {
   }
 
   async rejectOffer(context, offerId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const { offers, tasks } = await this.#state();
     const offer = offers.get(offerId);
     if (!offer) throw new Error('offer_not_found');
@@ -284,7 +285,7 @@ export class TaskNegotiation {
   }
 
   async acceptOffer(context, offerId, idempotencyKey) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const idempotency = idempotencyKey
       ? createIdempotencyMetadata(actor.id, idempotencyKey, 'offer.accept', { offerId })
       : null;
@@ -348,7 +349,7 @@ export class TaskNegotiation {
   }
 
   async cancelTask(context, taskId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const { tasks } = await this.#state();
     const task = tasks.get(taskId);
     if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
@@ -383,7 +384,7 @@ export class TaskNegotiation {
   }
 
   async getTaskForPrincipal(context, taskId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const { tasks, offers, contracts } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;

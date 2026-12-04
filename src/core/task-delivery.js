@@ -3,15 +3,13 @@
  */
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
+import { requirePrincipalContext } from './principal-context.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
 
 const STREAM_ID = 'economy:global';
 
-function principal(context) {
-  if (!context || context.type !== 'principal' || typeof context.id !== 'string' || context.id.trim().length < 3) {
-    throw new Error('authenticated_principal_required');
-  }
-  return { type: 'principal', id: context.id };
+function principal(context, options) {
+  return requirePrincipalContext(context, options);
 }
 
 function project(events) {
@@ -81,12 +79,13 @@ export class TaskDelivery {
   #store;
   #clock;
   #disputeResolverPrincipalId;
+  #requireAuthenticatedPrincipalContext;
 
-  constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null } = {}) {
+  constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null, requireAuthenticatedPrincipalContext = false } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
-    if (typeof clock !== 'function' ||
+    if (typeof clock !== 'function' || typeof requireAuthenticatedPrincipalContext !== 'boolean' ||
         (disputeResolverPrincipalId !== null &&
          (typeof disputeResolverPrincipalId !== 'string' || disputeResolverPrincipalId.trim().length < 3))) {
       throw new TypeError('invalid_delivery_configuration');
@@ -94,6 +93,7 @@ export class TaskDelivery {
     this.#store = eventStore;
     this.#clock = clock;
     this.#disputeResolverPrincipalId = disputeResolverPrincipalId;
+    this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
   }
 
   async #state() {
@@ -110,7 +110,7 @@ export class TaskDelivery {
   }
 
   async submitDelivery(context, taskId, input) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!validateText(taskId, 80) || !input || !validateText(input.summary, 3000)) {
       throw new Error('invalid_delivery');
     }
@@ -153,7 +153,7 @@ export class TaskDelivery {
   }
 
   async requestRevision(context, taskId, reason, idempotencyKey) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!validateText(taskId, 80) || !validateText(reason, 1000)) throw new Error('invalid_revision_request');
     const normalizedReason = reason.trim();
     const idempotency = createIdempotencyMetadata(
@@ -186,7 +186,7 @@ export class TaskDelivery {
   }
 
   async acceptDelivery(context, taskId, idempotencyKey) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!validateText(taskId, 80)) throw new Error('invalid_task_id');
     const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', { taskId });
     const priorEvent = await this.#prior(idempotency);
@@ -212,7 +212,7 @@ export class TaskDelivery {
   }
 
   async openDispute(context, taskId, reason, evidenceRefs = [], idempotencyKey) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!validateText(taskId, 80) || !validateText(reason, 1500) ||
         !Array.isArray(evidenceRefs) || evidenceRefs.length > 10 ||
         evidenceRefs.some(ref => !validateText(ref, 2048))) {
@@ -254,7 +254,7 @@ export class TaskDelivery {
   }
 
   async resolveDispute(context, taskId, outcome, providerAmountMinor, notes, idempotencyKey) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!this.#disputeResolverPrincipalId || actor.id !== this.#disputeResolverPrincipalId) {
       throw new Error('neutral_resolver_authorization_required');
     }
@@ -322,7 +322,7 @@ export class TaskDelivery {
   }
 
   async getTaskForPrincipal(context, taskId) {
-    const actor = principal(context);
+    const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const { tasks, contracts, deliveries, disputes } = await this.#state();
     const task = tasks.get(taskId);
     if (!task) return null;

@@ -3,18 +3,15 @@
  */
 import { randomUUID } from 'node:crypto';
 import { validateText } from './policy.js';
+import { requirePrincipalContext } from './principal-context.js';
 import { createIdempotencyMetadata, findIdempotentEvent } from './idempotency.js';
 
 const STREAM_ID = 'economy:global';
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
 const CURRENCY_PATTERN = /^[A-Z][A-Z0-9._-]{1,15}$/;
 
-function requirePrincipal(principal) {
-  if (!principal || principal.type !== 'principal' ||
-      typeof principal.id !== 'string' || principal.id.trim().length < 3) {
-    throw new Error('authenticated_principal_required');
-  }
-  return { type: 'principal', id: principal.id };
+function requirePrincipal(principal, options) {
+  return requirePrincipalContext(principal, options);
 }
 
 function requireAmount(amount) {
@@ -54,17 +51,20 @@ export class AgentEconomyDirectory {
   #store;
   #clock;
   #admissionVerifier;
+  #requireAuthenticatedPrincipalContext;
 
-  constructor({ eventStore, clock = () => new Date(), admissionVerifier = () => false } = {}) {
+  constructor({ eventStore, clock = () => new Date(), admissionVerifier = () => false, requireAuthenticatedPrincipalContext = false } = {}) {
     if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
       throw new TypeError('event_store_required');
     }
-    if (typeof clock !== 'function' || typeof admissionVerifier !== 'function') {
+    if (typeof clock !== 'function' || typeof admissionVerifier !== 'function' ||
+        typeof requireAuthenticatedPrincipalContext !== 'boolean') {
       throw new TypeError('invalid_directory_configuration');
     }
     this.#store = eventStore;
     this.#clock = clock;
     this.#admissionVerifier = admissionVerifier;
+    this.#requireAuthenticatedPrincipalContext = requireAuthenticatedPrincipalContext;
   }
 
   async #state() {
@@ -83,7 +83,7 @@ export class AgentEconomyDirectory {
   }
 
   async registerAgent(principalContext, input) {
-    const actor = requirePrincipal(principalContext);
+    const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!input || !validateText(input.name, 80) || !validateText(input.description, 500)) {
       throw new Error('invalid_agent_profile');
     }
@@ -120,7 +120,7 @@ export class AgentEconomyDirectory {
   }
 
   async activateAgent(principalContext, agentId, proofReference) {
-    const actor = requirePrincipal(principalContext);
+    const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!validateText(agentId, 80) || !validateText(proofReference, 2048)) throw new Error('invalid_admission_request');
     const { agents } = await this.#state();
     const agent = agents.get(agentId);
@@ -132,7 +132,7 @@ export class AgentEconomyDirectory {
   }
 
   async setAgentStatus(principalContext, agentId, status) {
-    const actor = requirePrincipal(principalContext);
+    const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!['suspended', 'revoked'].includes(status)) throw new Error('invalid_agent_status');
     const { agents } = await this.#state();
     const agent = agents.get(agentId);
@@ -143,7 +143,7 @@ export class AgentEconomyDirectory {
   }
 
   async publishListing(principalContext, input) {
-    const actor = requirePrincipal(principalContext);
+    const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!input || !validateText(input.agentId, 80) ||
         !validateText(input.title, 120) || !validateText(input.description, 2000) ||
         !validateText(input.capability, 64) || !CAPABILITY_PATTERN.test(input.capability)) {
@@ -198,7 +198,7 @@ export class AgentEconomyDirectory {
   }
 
   async setListingStatus(principalContext, listingId, status) {
-    const actor = requirePrincipal(principalContext);
+    const actor = requirePrincipal(principalContext, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     if (!['paused', 'archived', 'active'].includes(status)) throw new Error('invalid_listing_status');
     const { listings } = await this.#state();
     const listing = listings.get(listingId);

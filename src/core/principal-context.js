@@ -153,3 +153,21 @@ export function isAuthenticatedPrincipalContext(context) {
   return Boolean(context && typeof context === 'object' &&
     AUTHENTICATED_CONTEXTS.has(context));
 }
+
+
+/**
+ * Resolve a service actor from a principal context. Local prototype mode
+ * accepts legacy structural principals; remotely exposed services must enable
+ * authenticatedOnly so caller-created objects cannot impersonate a principal.
+ */
+export function requirePrincipalContext(context, {
+  authenticatedOnly = false,
+  clock = () => new Date()
+} = {}) {
+  if (authenticatedOnly) assertAuthenticatedPrincipalContext(context, { clock });
+  if (!context || context.type !== 'principal' ||
+      typeof context.id !== 'string' || context.id.trim().length < 3) {
+    throw new Error('authenticated_principal_required');
+  }
+  return { type: 'principal', id: context.id };
+}
