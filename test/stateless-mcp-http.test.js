@@ -30,9 +30,10 @@ function makeAuthenticator() {
   });
 }
 
-async function withHttpHandler(t, createHandler) {
+async function withHttpHandler(t, createHandler, onResponseClose = () => {}) {
   let handler;
   const httpServer = createServer((request, response) => {
+    response.once('close', onResponseClose);
     void handler(request, response);
   });
   await new Promise((resolve, reject) => {
@@ -330,8 +331,10 @@ test('rechecks credential revocation independently on every HTTP request', async
 test('client disconnect during authentication aborts tool registration and releases request resources', async t => {
   let releaseVerification;
   let markVerificationStarted;
+  let markServerResponseClosed;
   const verificationGate = new Promise(resolve => { releaseVerification = resolve; });
   const verificationStarted = new Promise(resolve => { markVerificationStarted = resolve; });
+  const serverResponseClosed = new Promise(resolve => { markServerResponseClosed = resolve; });
   const authenticator = createPrincipalContextAuthenticator({
     expectedIssuer: 'https://identity.example.test',
     expectedAudience: 'dark-ritual-api',
@@ -354,25 +357,28 @@ test('client disconnect during authentication aborts tool registration and relea
     authenticator,
     allowedHosts: [host],
     registerTools: () => { registrations += 1; }
-  }));
-  const controller = new AbortController();
-  const pendingRequest = fetch(url, {
+  }), markServerResponseClosed);
+  const target = new URL(url);
+  const clientRequest = httpRequest({
+    hostname: target.hostname,
+    port: target.port,
+    path: target.pathname,
     method: 'POST',
-    signal: controller.signal,
     headers: {
       authorization: 'Bearer valid-disconnect-test-account-token',
       'content-type': 'application/json',
       accept: 'application/json, text/event-stream'
-    },
-    body: JSON.stringify({
-      jsonrpc: '2.0', id: 41, method: 'tools/list', params: {}
-    })
+    }
   });
+  clientRequest.on('error', () => {});
+  clientRequest.end(JSON.stringify({
+    jsonrpc: '2.0', id: 41, method: 'tools/list', params: {}
+  }));
 
   await verificationStarted;
-  controller.abort();
+  clientRequest.destroy();
+  await serverResponseClosed;
   releaseVerification();
-  await assert.rejects(pendingRequest, error => error?.name === 'AbortError');
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(registrations, 0);
 });
