@@ -1,6 +1,12 @@
 // DARK RITUAL TEST MODULE: Economy MCP handlers are bound to trusted request context.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { JsonlEventStore } from '../src/core/event-store.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { registerEconomyTools } from '../src/mcp/economy-tools.js';
 
 function fixture(overrides = {}) {
@@ -65,13 +71,35 @@ test('registers existing economy tools and binds identity from trusted closure, 
   assert.equal(call[3], null);
 });
 
-test('passes the request tenant capability to tenant-aware economy services', async () => {
-  const f = fixture();
-  const principalContext = Object.freeze({ type: 'principal', id: 'principal-alice' });
-  const tenantContext = Object.freeze({ tenantId: 'ten_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' });
-  const tenantAccessControl = { assertCurrentTenantContext: async () => tenantContext };
+test('passes only a genuine authenticated tenant capability to tenant-aware services', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-mcp-tools-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const now = new Date('2026-12-04T18:00:00.000Z');
+  const clock = () => new Date(now);
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl') });
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: 'https://identity.example.test',
+    expectedAudience: 'dark-ritual-api',
+    clock,
+    verifyCredential: async () => ({
+      iss: 'https://identity.example.test',
+      sub: 'alice',
+      aud: 'dark-ritual-api',
+      iat: Math.floor(now.getTime() / 1000),
+      exp: Math.floor(now.getTime() / 1000) + 600
+    })
+  });
+  const principalContext = await authenticator.authenticateAuthorizationHeader(
+    'Bearer alice-account.signature'
+  );
+  const tenantAccessControl = new TenantAccessControl({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true
+  });
+  const tenant = await tenantAccessControl.createTenant(principalContext, 'MCP tool test');
+  const tenantContext = await tenantAccessControl.getTenantContext(principalContext, tenant.id);
+  const f = fixture({ eventStore });
   registerEconomyTools(f.server, {
-    principalContext, tenantContext, tenantAccessControl, ...f.services
+    principalContext, tenantContext, tenantAccessControl, clock, ...f.services
   });
   await f.handlers.get('dark_ritual_create_task')({
     title: 'task', description: 'details', capability: 'research',
