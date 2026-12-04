@@ -93,9 +93,16 @@ export async function createRequestScopedMcpServer(options) {
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
   // Resolve request-derived tenant hints only after authenticating the bearer.
-  const selectedTenant = tenantSelectionForRequest
-    ? await tenantSelectionForRequest(principalContext)
-    : tenantSelection;
+  // Callback failures are application/integration failures, not proof of an
+  // authorization denial. Do not let callback text impersonate protocol errors.
+  let selectedTenant = tenantSelection;
+  if (tenantSelectionForRequest) {
+    try {
+      selectedTenant = await tenantSelectionForRequest(principalContext);
+    } catch {
+      throw new Error('tenant_selection_callback_failed');
+    }
+  }
   assertRequestActive();
 
   let tenantContext;
