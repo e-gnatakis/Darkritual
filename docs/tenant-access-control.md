@@ -28,7 +28,7 @@ a future explicit ownership-transfer operation.
 - Role checks and tenant-scope checks fail closed.
 - Membership grants/revocations evaluate authorization and append the event in one local event-store transaction, preventing stale-read races such as concurrent removal of the final owners.
 - Strict mode requires a context minted by the principal authenticator.
-- `assertCurrentTenantContext` rechecks membership and role against the journal; services must await it on every private operation so revocation and role changes invalidate previously issued scopes immediately within this process.
+- `assertCurrentTenantContext` rechecks membership, role and membership generation against the journal; services must await it on every private operation so revocation, regrant and role changes invalidate previously issued scopes immediately within this process.
 
 ## Important limits
 
