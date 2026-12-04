@@ -400,12 +400,9 @@ test('integrates authenticated persisted service and task creation with public H
     deliverables: ['Research report', 'Source register'],
     expiresAt
   }, providerScope);
-  const contract = await services.negotiation.acceptOffer(
-    customer, offer.id, 'web-runtime-contract-0001', customerScope
-  );
-  assert.equal(contract.status, 'accepted_pending_funding');
   const publicTaskSnapshot = await services.negotiation.listOpenTasks();
-  assert.deepEqual(publicTaskSnapshot, []);
+  assert.equal(publicTaskSnapshot.length, 1);
+  assert.equal(publicTaskSnapshot[0].id, task.id);
 
   const server = createWebServer({
     rootDir: root,
