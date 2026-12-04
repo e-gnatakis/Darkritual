@@ -46,6 +46,13 @@ export async function createTenantWorkPassport({
     tenantId: tenantContext.tenantId,
     minimumRole: 'viewer'
   });
+  // Bind the requested principal to the authenticated identity carried by
+  // the opaque tenant capability before any service is allowed to read data.
+  if (!principalContext || typeof principalContext.id !== 'string' ||
+      principalContext.id !== scope.principalId) {
+    throw new Error('tenant_principal_mismatch');
+  }
+
   const [taskView, deliveryView] = await Promise.all([
     negotiation.getTaskForPrincipal(principalContext, taskId, tenantContext),
     delivery.getTaskForPrincipal(principalContext, taskId, tenantContext)
