@@ -325,3 +325,54 @@ test('rechecks credential revocation independently on every HTTP request', async
   assert.equal((await afterRevocation.json()).error.message, 'Authentication required');
   assert.equal(registrations, 1);
 });
+
+
+test('client disconnect during authentication aborts tool registration and releases request resources', async t => {
+  let releaseVerification;
+  let markVerificationStarted;
+  const verificationGate = new Promise(resolve => { releaseVerification = resolve; });
+  const verificationStarted = new Promise(resolve => { markVerificationStarted = resolve; });
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: 'https://identity.example.test',
+    expectedAudience: 'dark-ritual-api',
+    clock: () => new Date(),
+    verifyCredential: async token => {
+      markVerificationStarted();
+      await verificationGate;
+      return {
+        iss: 'https://identity.example.test',
+        sub: 'disconnect-test-principal',
+        aud: 'dark-ritual-api',
+        iat: Math.floor(Date.now() / 1000),
+        exp: Math.floor(Date.now() / 1000) + 600
+      };
+    }
+  });
+
+  let registrations = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator,
+    allowedHosts: [host],
+    registerTools: () => { registrations += 1; }
+  }));
+  const controller = new AbortController();
+  const pendingRequest = fetch(url, {
+    method: 'POST',
+    signal: controller.signal,
+    headers: {
+      authorization: 'Bearer valid-disconnect-test-account-token',
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream'
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 41, method: 'tools/list', params: {}
+    })
+  });
+
+  await verificationStarted;
+  controller.abort();
+  releaseVerification();
+  await assert.rejects(pendingRequest, error => error?.name === 'AbortError');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(registrations, 0);
+});
