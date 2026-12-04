@@ -110,7 +110,7 @@ async function fixture(t) {
     }
   ];
   return {
-    access, customerScope, providerScope, unrelatedScope,
+    access, customer, provider, customerScope, providerScope, unrelatedScope,
     customerTenant, providerTenant, taskView, deliveryView, events
   };
 }
@@ -157,29 +157,14 @@ test('same principal cannot export a contract through an unrelated tenant scope'
 
 test('revoked tenant membership invalidates an already-issued passport scope', async t => {
   const f = await fixture(t);
-  const provider = await createPrincipalContextAuthenticator({
-    expectedIssuer: ISSUER,
-    expectedAudience: AUDIENCE,
-    verifyCredential: async () => {
-      const now = Math.floor(Date.now() / 1000);
-      return { iss: ISSUER, sub: 'provider-principal', aud: AUDIENCE, iat: now, exp: now + 600 };
-    }
-  }).authenticateAuthorizationHeader('Bearer provider-credential-0001');
-  const customer = await createPrincipalContextAuthenticator({
-    expectedIssuer: ISSUER,
-    expectedAudience: AUDIENCE,
-    verifyCredential: async () => {
-      const now = Math.floor(Date.now() / 1000);
-      return { iss: ISSUER, sub: 'customer-principal', aud: AUDIENCE, iat: now, exp: now + 600 };
-    }
-  }).authenticateAuthorizationHeader('Bearer customer-credential-0001');
-  const member = await f.access.getTenantContext(provider, f.providerTenant.id);
-  await f.access.grantMembership(customer, f.providerTenant.id, provider.id, 'member');
-  await f.access.revokeMembership(customer, f.providerTenant.id, provider.id);
+  await f.access.grantMembership(f.provider, f.providerTenant.id, f.customer.id, 'member');
+  const memberScope = await f.access.getTenantContext(f.customer, f.providerTenant.id);
+  await f.access.revokeMembership(f.provider, f.providerTenant.id, f.customer.id);
+
   await assert.rejects(
     createTenantWorkPassport({
       tenantAccessControl: f.access,
-      tenantContext: member,
+      tenantContext: memberScope,
       taskView: f.taskView,
       deliveryView: f.deliveryView,
       events: f.events
