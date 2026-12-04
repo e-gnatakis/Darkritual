@@ -109,3 +109,65 @@ test('fails closed when a stale exclusive lock exists', async t => {
   await assert.rejects(store.append(makeEvent(0)), /event_store_locked/);
 });
 
+
+
+test('multi-stream transactions serialize tenant revocation against protected writes', async t => {
+  const { store } = await fixture(t);
+  await store.append({
+    streamId: 'tenancy:global',
+    expectedVersion: 0,
+    type: 'tenant.member_granted',
+    actor: { type: 'principal', id: 'tenant-owner' },
+    payload: { tenantId: 'ten_' + 'a'.repeat(32), memberPrincipalId: 'member-1', role: 'member' }
+  });
+
+  // Race a membership revocation with an economy operation. The shared journal
+  // lock must linearize them: the protected write may precede revocation, but
+  // it must never be appended after the revocation has become durable.
+  const revocation = store.transact({
+    streamId: 'tenancy:global',
+    type: 'tenant.member_revoked',
+    actor: { type: 'principal', id: 'tenant-owner' },
+    decide: events => ({
+      append: true,
+      payload: { tenantId: 'ten_' + 'a'.repeat(32), memberPrincipalId: 'member-1' },
+      value: events.length
+    })
+  });
+  const protectedWrite = store.transactWithStreams({
+    streamId: 'economy:global',
+    readStreamIds: ['tenancy:global'],
+    type: 'task.created',
+    actor: { type: 'principal', id: 'member-1' },
+    decide: streams => {
+      const currentMembership = streams['tenancy:global'].at(-1);
+      if (currentMembership?.type === 'tenant.member_revoked') {
+        throw new Error('tenant_access_denied');
+      }
+      return {
+        append: true,
+        payload: { tenantId: 'ten_' + 'a'.repeat(32), action: 'create_task' },
+        value: 'created'
+      };
+    }
+  });
+
+  const results = await Promise.allSettled([revocation, protectedWrite]);
+  const allEvents = await store.read();
+  const revokeIndex = allEvents.findIndex(event => event.type === 'tenant.member_revoked');
+  const writeIndex = allEvents.findIndex(event => event.type === 'task.created');
+  assert.notEqual(revokeIndex, -1);
+  if (writeIndex !== -1) assert.ok(writeIndex < revokeIndex);
+  if (results[1].status === 'rejected') assert.match(results[1].reason.message, /tenant_access_denied/);
+});
+
+test('multi-stream transaction validates its snapshot stream list', async t => {
+  const { store } = await fixture(t);
+  await assert.rejects(store.transactWithStreams({
+    streamId: 'economy:global',
+    readStreamIds: 'tenancy:global',
+    type: 'task.created',
+    actor: { type: 'principal', id: 'member-1' },
+    decide: () => ({ append: false, value: null })
+  }), /invalid_read_stream_ids/);
+});
