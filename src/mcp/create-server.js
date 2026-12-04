@@ -18,6 +18,7 @@ const ALLOWED_OPTIONS = new Set([
   'serverInfo',
   'clock',
   'tenantSelection',
+  'tenantSelectionForRequest',
   'tenantAccessControl'
 ]);
 
@@ -65,11 +66,14 @@ export async function createRequestScopedMcpServer(options) {
     serverInfo = { name: 'dark-ritual-economy', version: '0.2.0' },
     clock = () => new Date(),
     tenantSelection,
+    tenantSelectionForRequest,
     tenantAccessControl
   } = config;
 
   if (!authenticator || typeof authenticator.authenticateAuthorizationHeader !== 'function' ||
       typeof registerTools !== 'function' || typeof clock !== 'function' ||
+      (tenantSelectionForRequest !== undefined && typeof tenantSelectionForRequest !== 'function') ||
+      (tenantSelection !== undefined && tenantSelectionForRequest !== undefined) ||
       !serverInfo || typeof serverInfo !== 'object' || Array.isArray(serverInfo) ||
       typeof serverInfo.name !== 'string' || !serverInfo.name.trim() ||
       typeof serverInfo.version !== 'string' || !serverInfo.version.trim()) {
@@ -79,21 +83,26 @@ export async function createRequestScopedMcpServer(options) {
   const principalContext = await authenticator.authenticateAuthorizationHeader(authorization);
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
+  // Resolve request-derived tenant hints only after authenticating the bearer.
+  const selectedTenant = tenantSelectionForRequest
+    ? await tenantSelectionForRequest(principalContext)
+    : tenantSelection;
+
   let tenantContext;
-  if (tenantSelection !== undefined) {
-    if (!tenantSelection || typeof tenantSelection !== 'object' ||
-        Array.isArray(tenantSelection) ||
-        Object.getPrototypeOf(tenantSelection) !== Object.prototype ||
-        Object.keys(tenantSelection).some(key =>
+  if (selectedTenant !== undefined) {
+    if (!selectedTenant || typeof selectedTenant !== 'object' ||
+        Array.isArray(selectedTenant) ||
+        Object.getPrototypeOf(selectedTenant) !== Object.prototype ||
+        Object.keys(selectedTenant).some(key =>
           !['requestedTenantId', 'minimumRole'].includes(key)
         ) ||
-        !Object.hasOwn(tenantSelection, 'requestedTenantId')) {
+        !Object.hasOwn(selectedTenant, 'requestedTenantId')) {
       throw new Error('invalid_tenant_selection');
     }
     tenantContext = await resolveMcpTenantContext({
       principalContext,
-      requestedTenantId: tenantSelection.requestedTenantId,
-      minimumRole: tenantSelection.minimumRole ?? 'member',
+      requestedTenantId: selectedTenant.requestedTenantId,
+      minimumRole: selectedTenant.minimumRole ?? 'member',
       tenantAccessControl,
       clock
     });
