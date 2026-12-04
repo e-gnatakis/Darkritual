@@ -126,8 +126,14 @@ export class TaskDelivery {
     }
   }
 
-  async #state() {
-    return project(await this.#store.read({ streamId: STREAM_ID }));
+  async #state(tenantContext = null, actor = null) {
+    const guard = tenantContext && actor && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return project(await this.#store.read({
+      streamId: STREAM_ID,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    }));
   }
 
   async #append(type, actor, payload, tenantContext = null) {
@@ -380,7 +386,7 @@ export class TaskDelivery {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const isResolverPrincipal = this.#disputeResolverPrincipalId === actor.id;
     const tenantScope = isResolverPrincipal ? null : await this.#tenantScope(actor, tenantContext);
-    const { tasks, contracts, deliveries, disputes } = await this.#state();
+    const { tasks, contracts, deliveries, disputes } = await this.#state(tenantScope ? tenantContext : null, actor);
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
