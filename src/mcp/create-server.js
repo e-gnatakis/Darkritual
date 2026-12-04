@@ -11,6 +11,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { assertAuthenticatedPrincipalContext } from '../core/principal-context.js';
 import { resolveMcpTenantContext } from './tenant-context.js';
 
+// Economy tool schemas accept small, bounded payloads; keep protocol-level
+// argument traversal bounded even if a future schema becomes more permissive.
+const MAX_TOOL_INPUT_ELEMENTS = 1024;
+
 const ALLOWED_OPTIONS = new Set([
   'authorization',
   'authenticator',
@@ -129,7 +133,7 @@ export async function createRequestScopedMcpServer(options) {
   // Construct here, not in the transport singleton: each authenticated
   // session gets a new protocol server and an immutable trusted context.
   assertRequestActive();
-  const server = new McpServer(serverInfo);
+  const server = new McpServer(serverInfo, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
   const context = Object.freeze({ principalContext, tenantContext });
   try {
     const registration = registerTools(server, context);
