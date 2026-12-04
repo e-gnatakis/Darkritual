@@ -74,7 +74,7 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
       (tenantSelectionForRequest !== undefined && typeof tenantSelectionForRequest !== 'function') ||
       !Array.isArray(allowedHosts) || allowedHosts.length < 1 ||
       allowedHosts.length > MAX_ALLOWED_HOSTS ||
-      allowedHosts.some(host => typeof host !== 'string' || !host.trim() || host.length > 255) ||
+      allowedHosts.some(host => typeof host !== 'string' || !host.trim() || host.length > 255 || host === '*') ||
       new Set(allowedHosts).size !== allowedHosts.length ||
       !Array.isArray(allowedOrigins) ||
       allowedOrigins.some(origin => typeof origin !== 'string' || !origin.trim() || origin.length > 512)) {
@@ -98,6 +98,24 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
     if (request.method !== 'POST') {
       response.setHeader('allow', 'POST');
       writeJsonError(response, 405, -32000, 'Method not allowed');
+      return;
+    }
+
+    // Enforce Host/Origin at the Node HTTP boundary as defense in depth.
+    // The pinned SDK transport's legacy Node adapter does not consistently
+    // apply its Web Request header checks to IncomingMessage requests.
+    const hostHeader = request.headers?.host;
+    const allowedHosts = trustedConfig.allowedHosts.map(host => host.toLowerCase());
+    if (typeof hostHeader !== 'string' ||
+        !allowedHosts.includes(hostHeader.toLowerCase())) {
+      writeJsonError(response, 403, -32003, 'Request host not allowed');
+      return;
+    }
+    const originHeader = request.headers?.origin;
+    if (originHeader !== undefined &&
+        (typeof originHeader !== 'string' ||
+         !trustedConfig.allowedOrigins.includes(originHeader))) {
+      writeJsonError(response, 403, -32003, 'Request origin not allowed');
       return;
     }
 
