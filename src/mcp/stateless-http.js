@@ -102,8 +102,7 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
     }
 
     // Enforce Host/Origin at the Node HTTP boundary as defense in depth.
-    // The pinned SDK transport's legacy Node adapter does not consistently
-    // apply its Web Request header checks to IncomingMessage requests.
+    // Do not rely solely on transport-level checks after request adaptation.
     const hostHeader = request.headers?.host;
     const allowedHosts = trustedConfig.allowedHosts.map(host => host.toLowerCase());
     if (typeof hostHeader !== 'string' ||
