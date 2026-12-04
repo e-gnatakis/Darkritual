@@ -129,9 +129,42 @@ export class TaskDelivery {
     return project(await this.#store.read({ streamId: STREAM_ID }));
   }
 
-  async #append(type, actor, payload) {
+  async #append(type, actor, payload, tenantScope = null) {
+    if (tenantScope && this.#tenantAccessControl) {
+      return this.#store.transactWithStreams({
+        streamId: STREAM_ID,
+        readStreamIds: ['tenancy:global'],
+        type,
+        actor,
+        decide: streams => {
+          this.#tenantAccessControl.assertTenantContextInEvents(
+            tenantScope, streams['tenancy:global'], {
+              tenantId: tenantScope.tenantId, minimumRole: 'member'
+            }
+          );
+          return { append: true, payload, value: null, returnRecord: true };
+        }
+      });
+    }
     const version = await this.#store.streamVersion(STREAM_ID);
     return this.#store.append({ streamId: STREAM_ID, expectedVersion: version, type, actor, payload });
+  }
+
+  async #tenantRead(actor, tenantScope, read) {
+    return this.#store.transactWithStreams({
+      streamId: STREAM_ID,
+      readStreamIds: ['tenancy:global'],
+      type: 'tenant.scope_read',
+      actor,
+      decide: streams => {
+        this.#tenantAccessControl.assertTenantContextInEvents(
+          tenantScope, streams['tenancy:global'], {
+            tenantId: tenantScope.tenantId, minimumRole: 'member'
+          }
+        );
+        return { append: false, value: read(streams[STREAM_ID]) };
+      }
+    });
   }
 
   async #prior(metadata) {
@@ -182,7 +215,7 @@ export class TaskDelivery {
       submittedAt: this.#clock().toISOString()
     };
     if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
-    await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency });
+    await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency }, tenantScope);
     return structuredClone(delivery);
   }
 
@@ -219,7 +252,7 @@ export class TaskDelivery {
       reason: normalizedReason,
       revisionCount: revisionCount + 1,
       idempotency
-    });
+    }, tenantScope);
     return { taskId, status: 'in_progress', revisionCount: revisionCount + 1 };
   }
 
@@ -249,7 +282,7 @@ export class TaskDelivery {
       contractId: contract.id,
       deliveryId: delivery.id,
       idempotency
-    });
+    }, tenantScope);
     return { ...delivery, status: 'accepted', acceptedAt: acceptedEvent.at };
   }
 
@@ -350,7 +383,7 @@ export class TaskDelivery {
       disputeId: dispute.id,
       resolution,
       idempotency
-    });
+    }, tenantScope);
     return structuredClone(resolution);
   }
 
@@ -373,7 +406,10 @@ export class TaskDelivery {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const isResolverPrincipal = this.#disputeResolverPrincipalId === actor.id;
     const tenantScope = isResolverPrincipal ? null : await this.#tenantScope(actor, tenantContext);
-    const { tasks, contracts, deliveries, disputes } = await this.#state();
+    const state = tenantScope
+      ? await this.#tenantRead(actor, tenantScope, events => project(events))
+      : await this.#state();
+    const { tasks, contracts, deliveries, disputes } = state;
     const task = tasks.get(taskId);
     if (!task) return null;
     const contract = task.contractId ? contracts.get(task.contractId) : null;
