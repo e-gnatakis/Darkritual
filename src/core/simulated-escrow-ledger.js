@@ -169,7 +169,7 @@ export class SimulatedEscrowLedger {
   async creditSimulatedBalance(context, currency, amountMinor, reference, tenantContext) {
     if (!this.#allowSimulatedCredits) throw new Error('simulated_credit_disabled');
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
-    const tenantScope = await this.#tenantScope(actor, tenantContext);
+    const tenantScope = await this.#tenantScope(actor, tenantContext, 'admin');
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency) ||
         !validAmount(amountMinor) || typeof reference !== 'string' ||
         reference.trim().length < 3 || reference.length > 120) {
