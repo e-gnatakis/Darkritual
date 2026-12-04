@@ -132,8 +132,14 @@ export class SimulatedEscrowLedger {
       : 'principal:' + actor.id + ':available';
   }
 
-  async #state() {
-    return project(await this.#store.read({ streamId: STREAM_ID }));
+  async #state(tenantContext = null, actor = null) {
+    const guard = tenantContext && actor && this.#tenantAccessControl
+      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
+      : undefined;
+    return project(await this.#store.read({
+      streamId: STREAM_ID,
+      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
+    }));
   }
 
   async #transact(type, actor, decide, tenantContext = null) {
@@ -328,7 +334,7 @@ export class SimulatedEscrowLedger {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
     if (typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) throw new Error('invalid_currency');
-    const { transactions } = await this.#state();
+    const { transactions } = await this.#state(tenantScope ? tenantContext : null, actor);
     return accountBalance(transactions, this.#availableAccount(actor, tenantScope), currency);
   }
 
@@ -341,7 +347,7 @@ export class SimulatedEscrowLedger {
     if (typeof contractId !== 'string' || typeof currency !== 'string' || !CURRENCY_PATTERN.test(currency)) {
       throw new Error('invalid_escrow_query');
     }
-    const { contracts, transactions } = await this.#state();
+    const { contracts, transactions } = await this.#state(tenantScope ? tenantContext : null, this.#tenantAccessControl ? principal(context, { authenticatedOnly: true, clock: this.#clock }) : null);
     if (tenantScope) {
       const contract = contracts.get(contractId);
       if (!contract) throw new Error('contract_not_found');
@@ -359,7 +365,7 @@ export class SimulatedEscrowLedger {
   async getTransactions(context, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { transactions } = await this.#state();
+    const { transactions } = await this.#state(tenantScope ? tenantContext : null, actor);
     return transactions
       .filter(item => tenantScope
         ? item.tenantId === tenantScope.tenantId || item.participantTenantIds?.includes(tenantScope.tenantId)
