@@ -94,6 +94,28 @@ test('rejects asynchronous tool registration and observes its rejected promise',
   await new Promise(resolve => setImmediate(resolve));
 });
 
+
+test('aborts pending trusted tenant selection when the request signal is cancelled', async () => {
+  const controller = new AbortController();
+  let callbackSignal;
+  const pending = createRequestScopedMcpServer({
+    authorization: 'Bearer alice-account.signature',
+    authenticator: makeAuthenticator(),
+    tenantSelectionForRequest: (_principal, { signal }) => {
+      callbackSignal = signal;
+      return new Promise(() => {});
+    },
+    registerTools: () => assert.fail('aborted tenant selection must not register tools'),
+    clock: () => new Date(now),
+    signal: controller.signal
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(callbackSignal, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, /mcp_request_aborted/);
+});
+
+
 test('binds a selected tenant only after checking current authenticated membership', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-request-scope-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
