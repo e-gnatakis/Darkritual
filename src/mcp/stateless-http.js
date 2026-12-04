@@ -10,6 +10,9 @@ import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/
 import { createRequestScopedMcpServer } from './create-server.js';
 
 const MAX_ALLOWED_HOSTS = 32;
+// Current tool schemas need far less than this; 256 KiB leaves room for
+// legitimate evidence references while limiting per-request memory pressure.
+const MAX_HTTP_REQUEST_BODY_BYTES = 256 * 1024;
 
 function readConfiguration(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value) ||
@@ -173,6 +176,7 @@ export function createStatelessAuthenticatedMcpHttpHandler(options) {
         sessionIdGenerator: undefined,
         enableJsonResponse: true,
         enableDnsRebindingProtection: true,
+        maxRequestBodySize: MAX_HTTP_REQUEST_BODY_BYTES,
         allowedHosts: [...trustedConfig.allowedHosts],
         ...(trustedConfig.allowedOrigins.length
           ? { allowedOrigins: [...trustedConfig.allowedOrigins] }
