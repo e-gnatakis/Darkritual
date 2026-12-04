@@ -9,6 +9,8 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { createStatelessAuthenticatedMcpHttpHandler } from '../src/mcp/stateless-http.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const now = new Date('2026-12-04T19:00:00.000Z');
 
@@ -82,6 +84,43 @@ async function postMcp(url, token, body) {
     body: JSON.stringify(body)
   });
 }
+
+
+test('official MCP HTTP client completes handshake and uses independent stateless requests', async t => {
+  const registeredPrincipals = [];
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    registerTools: (server, context) => {
+      registeredPrincipals.push(context.principalContext.id);
+      server.registerTool(
+        'authenticated-identity',
+        { description: 'Return the principal bound to this HTTP request', inputSchema: {} },
+        async () => ({
+          content: [{ type: 'text', text: context.principalContext.id }]
+        })
+      );
+    }
+  }));
+
+  const client = new Client({ name: 'dark-ritual-http-compatibility-test', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { authorization: 'Bearer valid-official-client-test-token' } }
+  });
+  try {
+    await client.connect(transport);
+    assert.equal(transport.sessionId, undefined);
+    const tools = await client.listTools();
+    assert.ok(tools.tools.some(tool => tool.name === 'authenticated-identity'));
+    const result = await client.callTool({ name: 'authenticated-identity', arguments: {} });
+    assert.equal(result.content[0].text, registeredPrincipals.at(-1));
+    assert.ok(registeredPrincipals.length >= 3, 'initialize, tools/list and tools/call each create a fresh request-scoped server');
+    assert.equal(new Set(registeredPrincipals).size, 1);
+  } finally {
+    await client.close();
+  }
+});
+
 
 test('each HTTP JSON-RPC request authenticates independently and binds tools to that principal', async t => {
   const seen = [];
