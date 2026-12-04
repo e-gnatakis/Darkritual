@@ -308,11 +308,18 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   );
   assert.equal(customerMemberTask.contract.id, contract.id);
   assert.equal(customerMemberTask.offers.length, 1);
+  assert.equal(Object.hasOwn(customerMemberTask, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(customerMemberTask.contract, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(customerMemberTask.contract, 'providerPrincipalId'), false);
+  assert.equal(Object.hasOwn(customerMemberTask.offers[0], 'providerPrincipalId'), false);
   const providerMemberTask = await negotiation.getTaskForPrincipal(
     teamMemberPrincipal, task.id, providerMemberScope
   );
   assert.equal(providerMemberTask.contract.id, contract.id);
   assert.equal(providerMemberTask.offers.length, 1);
+  assert.equal(Object.hasOwn(providerMemberTask, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberTask.contract, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberTask.contract, 'providerPrincipalId'), false);
   await assert.rejects(
     negotiation.getTaskForPrincipal(teamMemberPrincipal, task.id, customerOtherScope),
     /tenant_principal_mismatch/
@@ -338,6 +345,9 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
     teamMemberPrincipal, task.id, providerMemberScope
   );
   assert.equal(providerMemberDelivery.delivery.id, firstDelivery.id);
+  assert.equal(Object.hasOwn(providerMemberDelivery, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberDelivery.contract, 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerMemberDelivery.contract, 'providerPrincipalId'), false);
   const customerMemberDelivery = await delivery.getTaskForPrincipal(
     teamMemberPrincipal, task.id, customerMemberScope
   );
