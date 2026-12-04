@@ -1,0 +1,217 @@
+/**
+ * DARK RITUAL MODULE
+ * Event-sourced tenant membership and role authorization.
+ *
+ * Tenant contexts are opaque process-local capabilities. Never accept tenant
+ * IDs or role claims from request bodies as proof of membership.
+ */
+import { requirePrincipalContext } from './principal-context.js';
+
+const STREAM_ID = 'tenancy:global';
+const TENANT_CONTEXTS = new WeakSet();
+const ROLES = Object.freeze(['viewer', 'member', 'admin', 'owner']);
+const ROLE_RANK = Object.freeze({ viewer: 0, member: 1, admin: 2, owner: 3 });
+
+function project(events) {
+  const tenants = new Map();
+  const memberships = new Map();
+  for (const event of events) {
+    const data = event.payload;
+    if (event.type === 'tenant.created') {
+      tenants.set(data.tenant.id, data.tenant);
+      memberships.set(data.tenant.id, new Map([[data.ownerPrincipalId, {
+        principalId: data.ownerPrincipalId, role: 'owner', status: 'active'
+      }]]));
+    } else if (event.type === 'tenant.member_granted') {
+      const members = memberships.get(data.tenantId);
+      if (members) members.set(data.memberPrincipalId, {
+        principalId: data.memberPrincipalId, role: data.role, status: 'active'
+      });
+    } else if (event.type === 'tenant.member_revoked') {
+      const members = memberships.get(data.tenantId);
+      const member = members?.get(data.memberPrincipalId);
+      if (member) members.set(data.memberPrincipalId, { ...member, status: 'revoked' });
+    }
+  }
+  return { tenants, memberships };
+}
+
+function validName(value) {
+  return typeof value === 'string' && value.trim().length >= 2 &&
+    value.trim().length <= 100 && !/[\u0000-\u001f\u007f]/.test(value);
+}
+
+function tenantId() {
+  return 'ten_' + globalThis.crypto.randomUUID().replaceAll('-', '');
+}
+
+/**
+ * Tenant membership service. In strict mode every operation requires a
+ * cryptographically authenticated principal context from the auth module.
+ */
+export class TenantAccessControl {
+  #store;
+  #clock;
+  #strict;
+
+  constructor({ eventStore, clock = () => new Date(), requireAuthenticatedPrincipalContext = false } = {}) {
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
+      throw new TypeError('event_store_required');
+    }
+    if (typeof clock !== 'function' || typeof requireAuthenticatedPrincipalContext !== 'boolean') {
+      throw new TypeError('invalid_tenant_access_configuration');
+    }
+    this.#store = eventStore;
+    this.#clock = clock;
+    this.#strict = requireAuthenticatedPrincipalContext;
+  }
+
+  #actor(context) {
+    return requirePrincipalContext(context, {
+      authenticatedOnly: this.#strict,
+      clock: this.#clock
+    });
+  }
+
+  async #state() {
+    return project(await this.#store.read({ streamId: STREAM_ID }));
+  }
+
+  async #append(type, actor, payload) {
+    const events = await this.#store.read({ streamId: STREAM_ID });
+    return this.#store.append({
+      streamId: STREAM_ID,
+      expectedVersion: events.at(-1)?.version ?? 0,
+      type,
+      actor,
+      payload
+    });
+  }
+
+  async createTenant(context, name) {
+    const actor = this.#actor(context);
+    if (!validName(name)) throw new Error('invalid_tenant_name');
+    const tenant = Object.freeze({
+      id: tenantId(),
+      name: name.trim(),
+      createdAt: this.#clock().toISOString()
+    });
+    await this.#append('tenant.created', actor, {
+      tenant, ownerPrincipalId: actor.id
+    });
+    return structuredClone(tenant);
+  }
+
+  async grantMembership(context, tenantIdValue, memberPrincipalId, role) {
+    const actor = this.#actor(context);
+    if (typeof tenantIdValue !== 'string' || !/^ten_[a-f0-9]{32}$/.test(tenantIdValue) ||
+        typeof memberPrincipalId !== 'string' || memberPrincipalId.trim().length < 3 ||
+        memberPrincipalId.length > 128 || !ROLES.includes(role)) {
+      throw new Error('invalid_tenant_membership');
+    }
+    const { tenants, memberships } = await this.#state();
+    if (!tenants.has(tenantIdValue)) throw new Error('tenant_not_found');
+    const members = memberships.get(tenantIdValue);
+    const actorMembership = members.get(actor.id);
+    if (!actorMembership || actorMembership.status !== 'active' ||
+        !['owner', 'admin'].includes(actorMembership.role)) {
+      throw new Error('tenant_membership_admin_required');
+    }
+    if (actorMembership.role === 'admin' && ROLE_RANK[role] >= ROLE_RANK.admin) {
+      throw new Error('tenant_owner_authorization_required');
+    }
+    const existing = members.get(memberPrincipalId);
+    if (existing?.status === 'active' && existing.role === 'owner' && role !== 'owner') {
+      throw new Error('tenant_owner_demotion_requires_transfer');
+    }
+    await this.#append('tenant.member_granted', actor, {
+      tenantId: tenantIdValue, memberPrincipalId, role
+    });
+    return { tenantId: tenantIdValue, principalId: memberPrincipalId, role, status: 'active' };
+  }
+
+  async revokeMembership(context, tenantIdValue, memberPrincipalId) {
+    const actor = this.#actor(context);
+    const { tenants, memberships } = await this.#state();
+    if (!tenants.has(tenantIdValue)) throw new Error('tenant_not_found');
+    const members = memberships.get(tenantIdValue);
+    const actorMembership = members.get(actor.id);
+    const target = members.get(memberPrincipalId);
+    if (!actorMembership || actorMembership.status !== 'active' ||
+        !['owner', 'admin'].includes(actorMembership.role)) {
+      throw new Error('tenant_membership_admin_required');
+    }
+    if (!target || target.status !== 'active') throw new Error('tenant_member_not_found');
+    if (actorMembership.role === 'admin' && ROLE_RANK[target.role] >= ROLE_RANK.admin) {
+      throw new Error('tenant_owner_authorization_required');
+    }
+    if (target.role === 'owner' &&
+        [...members.values()].filter(item => item.status === 'active' && item.role === 'owner').length <= 1) {
+      throw new Error('cannot_revoke_last_tenant_owner');
+    }
+    await this.#append('tenant.member_revoked', actor, {
+      tenantId: tenantIdValue, memberPrincipalId
+    });
+    return { tenantId: tenantIdValue, principalId: memberPrincipalId, status: 'revoked' };
+  }
+
+  async getTenantContext(context, tenantIdValue) {
+    const actor = this.#actor(context);
+    const { tenants, memberships } = await this.#state();
+    const tenant = tenants.get(tenantIdValue);
+    const membership = memberships.get(tenantIdValue)?.get(actor.id);
+    if (!tenant || !membership || membership.status !== 'active') {
+      throw new Error('tenant_access_denied');
+    }
+    const scoped = Object.freeze({
+      type: 'tenant_principal',
+      principalId: actor.id,
+      tenantId: tenant.id,
+      role: membership.role,
+      expiresAt: context.expiresAt ?? null
+    });
+    TENANT_CONTEXTS.add(scoped);
+    return scoped;
+  }
+
+  async listTenants(context) {
+    const actor = this.#actor(context);
+    const { tenants, memberships } = await this.#state();
+    return [...tenants.values()]
+      .filter(tenant => memberships.get(tenant.id)?.get(actor.id)?.status === 'active')
+      .map(tenant => structuredClone(tenant));
+  }
+}
+
+/**
+ * Enforce a tenant-scoped capability at a service boundary. The capability
+ * must be minted by TenantAccessControl; caller-supplied tenantId/role fields
+ * are never sufficient. Minimum role is checked on every use.
+ */
+export function assertTenantContext(context, {
+  tenantId: expectedTenantId,
+  minimumRole = 'viewer',
+  clock = () => new Date()
+} = {}) {
+  if (!context || typeof context !== 'object' || !TENANT_CONTEXTS.has(context)) {
+    throw new Error('tenant_context_required');
+  }
+  if (!ROLES.includes(minimumRole)) throw new Error('invalid_tenant_role');
+  if (context.tenantId !== expectedTenantId) throw new Error('tenant_scope_mismatch');
+  if (context.expiresAt !== null) {
+    const expiresAt = Date.parse(context.expiresAt);
+    const now = clock();
+    if (!Number.isFinite(expiresAt) || !(now instanceof Date) ||
+        !Number.isFinite(now.getTime()) || now.getTime() >= expiresAt) {
+      throw new Error('tenant_context_expired');
+    }
+  }
+  if (ROLE_RANK[context.role] < ROLE_RANK[minimumRole]) {
+    throw new Error('tenant_role_insufficient');
+  }
+  return context;
+}
+
+export function isTenantContext(context) {
+  return Boolean(context && typeof context === 'object' && TENANT_CONTEXTS.has(context));
+}
