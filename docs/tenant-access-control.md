@@ -28,7 +28,7 @@ a future explicit ownership-transfer operation.
 - Role checks and tenant-scope checks fail closed.
 - Membership grants/revocations evaluate authorization and append the event in one local event-store transaction, preventing stale-read races such as concurrent removal of the final owners.
 - Strict mode requires a context minted by the principal authenticator.
-- Membership revocation prevents future tenant contexts from being issued.
+- `assertCurrentTenantContext` rechecks membership and role against the journal; services must await it on every private operation so revocation and role changes invalidate previously issued scopes immediately within this process.
 
 ## Important limits
 
@@ -44,3 +44,5 @@ multi-tenant database. The atomic membership transaction relies on that store's
 single-host exclusive lock; it is not a distributed transaction guarantee. Membership events are not independently tamper-proof.
 There is no invite acceptance, SSO, distributed session propagation, database
 row-level security, production revocation cache, or external identity provider.
+The current-context check is a helper only until every service boundary calls it;
+it does not by itself complete marketplace tenant isolation.
