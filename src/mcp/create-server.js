@@ -11,6 +11,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { assertAuthenticatedPrincipalContext } from '../core/principal-context.js';
 import { resolveMcpTenantContext } from './tenant-context.js';
 
+// Economy tool schemas accept small, bounded payloads; keep protocol-level
+// argument traversal bounded even if a future schema becomes more permissive.
+const MAX_TOOL_INPUT_ELEMENTS = 1024;
+
 const ALLOWED_OPTIONS = new Set([
   'authorization',
   'authenticator',
@@ -18,8 +22,27 @@ const ALLOWED_OPTIONS = new Set([
   'serverInfo',
   'clock',
   'tenantSelection',
-  'tenantAccessControl'
+  'tenantSelectionForRequest',
+  'tenantAccessControl',
+  'signal'
 ]);
+
+function awaitWithAbort(promise, signal) {
+  if (!signal) return Promise.resolve(promise);
+  if (signal.aborted) return Promise.reject(new Error('mcp_request_aborted'));
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(new Error('mcp_request_aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      value => { cleanup(); resolve(value); },
+      error => { cleanup(); reject(error); }
+    );
+  });
+}
 
 function readOptions(value) {
   try {
@@ -65,47 +88,88 @@ export async function createRequestScopedMcpServer(options) {
     serverInfo = { name: 'dark-ritual-economy', version: '0.2.0' },
     clock = () => new Date(),
     tenantSelection,
-    tenantAccessControl
+    tenantSelectionForRequest,
+    tenantAccessControl,
+    signal
   } = config;
 
   if (!authenticator || typeof authenticator.authenticateAuthorizationHeader !== 'function' ||
       typeof registerTools !== 'function' || typeof clock !== 'function' ||
+      (tenantSelectionForRequest !== undefined && typeof tenantSelectionForRequest !== 'function') ||
+      (tenantSelection !== undefined && tenantSelectionForRequest !== undefined) ||
+      (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' ||
+        typeof signal.addEventListener !== 'function')) ||
       !serverInfo || typeof serverInfo !== 'object' || Array.isArray(serverInfo) ||
       typeof serverInfo.name !== 'string' || !serverInfo.name.trim() ||
       typeof serverInfo.version !== 'string' || !serverInfo.version.trim()) {
     throw new TypeError('invalid_request_server_configuration');
   }
 
-  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization);
+  const assertRequestActive = () => {
+    if (signal?.aborted) throw new Error('mcp_request_aborted');
+  };
+  assertRequestActive();
+  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization, { signal });
+  assertRequestActive();
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
+  // Resolve request-derived tenant hints only after authenticating the bearer.
+  // Callback failures are application/integration failures, not proof of an
+  // authorization denial. Do not let callback text impersonate protocol errors.
+  let selectedTenant = tenantSelection;
+  if (tenantSelectionForRequest) {
+    try {
+      selectedTenant = await awaitWithAbort(
+        tenantSelectionForRequest(principalContext, { signal }), signal
+      );
+    } catch (error) {
+      if (signal?.aborted || error?.message === 'mcp_request_aborted') {
+        throw new Error('mcp_request_aborted');
+      }
+      throw new Error('tenant_selection_callback_failed');
+    }
+  }
+  assertRequestActive();
+
   let tenantContext;
-  if (tenantSelection !== undefined) {
-    if (!tenantSelection || typeof tenantSelection !== 'object' ||
-        Array.isArray(tenantSelection) ||
-        Object.getPrototypeOf(tenantSelection) !== Object.prototype ||
-        Object.keys(tenantSelection).some(key =>
+  if (selectedTenant !== undefined) {
+    if (!selectedTenant || typeof selectedTenant !== 'object' ||
+        Array.isArray(selectedTenant) ||
+        Object.getPrototypeOf(selectedTenant) !== Object.prototype ||
+        Object.keys(selectedTenant).some(key =>
           !['requestedTenantId', 'minimumRole'].includes(key)
         ) ||
-        !Object.hasOwn(tenantSelection, 'requestedTenantId')) {
+        !Object.hasOwn(selectedTenant, 'requestedTenantId')) {
       throw new Error('invalid_tenant_selection');
     }
-    tenantContext = await resolveMcpTenantContext({
+    tenantContext = await awaitWithAbort(resolveMcpTenantContext({
       principalContext,
-      requestedTenantId: tenantSelection.requestedTenantId,
-      minimumRole: tenantSelection.minimumRole ?? 'member',
+      requestedTenantId: selectedTenant.requestedTenantId,
+      minimumRole: selectedTenant.minimumRole ?? 'member',
       tenantAccessControl,
       clock
-    });
+    }), signal);
+    assertRequestActive();
   }
 
   // Construct here, not in the transport singleton: each authenticated
   // session gets a new protocol server and an immutable trusted context.
-  const server = new McpServer(serverInfo);
+  assertRequestActive();
+  const server = new McpServer(serverInfo, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
   const context = Object.freeze({ principalContext, tenantContext });
-  const registration = registerTools(server, context);
-  if (registration && typeof registration.then === 'function') {
-    throw new Error('mcp_tool_registration_must_be_synchronous');
+  try {
+    const registration = registerTools(server, context);
+    if (registration && typeof registration.then === 'function') {
+      // Observe a rejected thenable so a deliberately invalid async registrar
+      // cannot create an unhandled rejection after this factory fails closed.
+      Promise.resolve(registration).catch(() => {});
+      throw new Error('mcp_tool_registration_must_be_synchronous');
+    }
+    return server;
+  } catch (error) {
+    // The transport adapter never receives this partially initialized server,
+    // so it cannot own cleanup. Close it here before propagating the failure.
+    try { await server.close(); } catch { /* preserve the registration failure */ }
+    throw error;
   }
-  return server;
 }

@@ -13,11 +13,12 @@ The module:
 - derives a stable opaque principal ID from issuer plus subject using SHA-256, without returning the raw subject;
 - brands the resulting frozen context in a module-private WeakSet, so a caller cannot recreate a trusted context by copying JSON fields;
 - checks context expiry at each explicit validation call;
-- rejects malformed claims, accessor-backed claim objects and verifier failures.
+- rejects malformed claims, accessor-backed claim objects and verifier failures;
+- propagates an optional `AbortSignal` to the verifier and stops awaiting promptly when the request is cancelled. Provider adapters should pass the signal into their HTTP/key-resolution operations when supported.
 
 ## Required contract for the credential verifier
 
-The injected `verifyCredential(token)` callback must perform all provider-specific security checks before returning claims:
+The injected `verifyCredential(token, { signal })` callback must perform all provider-specific security checks before returning claims. It should honor the optional abort signal for network and key-resolution work:
 1. Verify the cryptographic signature using an explicit algorithm allowlist; never accept `none` or algorithm confusion.
 2. Resolve keys only from the configured issuer's trusted key set; handle key rotation and retired/compromised keys.
 3. Validate issuer, audience, token type and provider-required claims.
