@@ -12,6 +12,7 @@ const ISSUER = 'https://identity.example.test';
 const AUDIENCE = 'dark-ritual-service';
 const CREDENTIALS = new Map([
   ['owner-credential-000001', 'owner-subject'],
+  ['owner-credential-000002', 'second-owner-subject'],
   ['admin-credential-000001', 'admin-subject'],
   ['member-credential-000001', 'member-subject'],
   ['viewer-credential-000001', 'viewer-subject'],
@@ -113,4 +114,25 @@ test('tenant access service rejects structural principal forgery in strict mode'
     f.access.createTenant({ type: 'principal', id: 'forged-owner' }, 'Forged tenant'),
     /authenticated_principal_context_required/
   );
+});
+
+test('concurrent owner revocations cannot remove every active owner', async t => {
+  const f = await fixture(t);
+  const firstOwner = await f.authenticate('owner-credential-000001');
+  const secondOwner = await f.authenticate('owner-credential-000002');
+  const tenant = await f.access.createTenant(firstOwner, 'Shared Ownership');
+  await f.access.grantMembership(firstOwner, tenant.id, secondOwner.id, 'owner');
+
+  // Both owners race to revoke the other. The atomic transaction must allow
+  // at most one revocation, leaving one active owner in every outcome.
+  await Promise.allSettled([
+    f.access.revokeMembership(firstOwner, tenant.id, secondOwner.id),
+    f.access.revokeMembership(secondOwner, tenant.id, firstOwner.id)
+  ]);
+
+  const accessResults = await Promise.allSettled([
+    f.access.getTenantContext(firstOwner, tenant.id),
+    f.access.getTenantContext(secondOwner, tenant.id)
+  ]);
+  assert.equal(accessResults.filter(result => result.status === 'fulfilled').length, 1);
 });
