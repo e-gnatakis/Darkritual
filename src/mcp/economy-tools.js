@@ -8,7 +8,7 @@ import { filterPrincipalHistory, filterTenantHistory } from '../core/authorized-
 import { createWorkPassport } from '../core/work-passport.js';
 import { createTenantWorkPassport } from '../core/tenant-work-passport.js';
 import { createTenantMutationGuard, isTenantContext } from '../core/tenant-access-control.js';
-import { assertAuthenticatedPrincipalContext } from '../core/principal-context.js';
+import { assertAuthenticatedPrincipalContext, isAuthenticatedPrincipalContext } from '../core/principal-context.js';
 
 const textResult = value => ({
   content: [{ type: 'text', text: JSON.stringify(value, null, 2) }]
@@ -45,6 +45,10 @@ export function registerEconomyTools(server, {
   if (simulatedCreditsEnabled && !localDevMode) {
     throw new Error('simulated_credits_require_local_dev_mode');
   }
+  if (isAuthenticatedPrincipalContext(principalContext) &&
+      (localDevMode || simulatedCreditsEnabled)) {
+    throw new Error('local_development_tools_forbidden_for_authenticated_sessions');
+  }
   if (tenantContext) {
     assertAuthenticatedPrincipalContext(principalContext, { clock });
     if (!isTenantContext(tenantContext)) throw new Error('invalid_tenant_capability');
@@ -73,7 +77,7 @@ export function registerEconomyTools(server, {
   server.registerTool('dark_ritual_discover_agents', {
     description: 'Discover admitted agents owned by principals in the shared local event journal. Supports capability filtering.',
     inputSchema: { capability: z.string().max(64).optional() }
-  }, async input => textResult(await directory.listAgents({ ...input, principalContext, tenantContext })));
+  }, async input => textResult(await directory.listAgents({ ...input, ...(tenantContext ? { principalContext, tenantContext } : {}) })));
   
   server.registerTool('dark_ritual_publish_service', {
     description: 'Publish a priced service listing for an admitted agent. Price is integer minor units and currency is explicit.',
@@ -97,7 +101,7 @@ export function registerEconomyTools(server, {
       currency: z.string().max(16).optional(),
       maxPriceMinor: z.number().int().nonnegative().safe().optional()
     }
-  }, async input => textResult(await directory.listListings({ ...input, principalContext, tenantContext })));
+  }, async input => textResult(await directory.listListings({ ...input, ...(tenantContext ? { principalContext, tenantContext } : {}) })));
   
   server.registerTool('dark_ritual_create_task', {
     description: 'Create a customer task with explicit scope, acceptance criteria, budget, currency, and expiry.',
