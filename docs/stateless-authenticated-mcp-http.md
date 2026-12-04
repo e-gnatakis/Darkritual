@@ -15,7 +15,7 @@ This adapter composes the existing request-scoped authenticated MCP server with 
 
 - No MCP session ID or server/transport instance is reused between HTTP requests.
 - Every tool-list and tool-call request must carry a valid bearer credential; expiry and verifier-side revocation are checked again by the injected verifier on every request.
-- Tenant selection, if configured, is supplied through a trusted host callback and is resolved against current membership by the existing tenant-context resolver. A tenant selector is not authority.
+- Tenant selection, if configured, is supplied through a trusted host callback only after bearer authentication succeeds, then resolved against current membership by the existing tenant-context resolver. Unauthenticated requests cannot trigger the selector callback. A tenant selector is not authority.
 - DNS-rebinding protection is mandatory and enforced at the Node HTTP handler boundary before authentication or MCP dispatch. `allowedHosts` is compared against the complete incoming `Host` header (including a non-default port), case-insensitively. Configure the exact host-header values the reverse proxy will pass through; wildcard and attacker-controlled host values are rejected. The loopback test binds first, then configures the exact ephemeral `127.0.0.1:<port>` value.
 - The adapter does not enable CORS by default. It rejects every request carrying an `Origin` header unless that exact origin is explicitly allowlisted; configure trusted origins only when a browser client requires them. Non-browser clients without an `Origin` header need no origin entry.
 - Authentication failures return a generic 401; tenant authorization failures return a generic 403; malformed tenant selectors return a generic 400; internal errors return a generic 500. Credentials, claims and stack traces are not written to responses.
@@ -25,6 +25,6 @@ This adapter composes the existing request-scoped authenticated MCP server with 
 
 ## Verification scope
 
-The HTTP tests use a local ephemeral loopback server and synthetic credentials. They exercise independent bearer authentication, per-request principal isolation, no session ID, missing/invalid credential rejection, credential revocation between requests, method/configuration rejection, forged Host and unapproved Origin rejection, successful tenant selection for a current member, and cross-tenant denial before tool registration. They are protocol/integration tests, not an external penetration test or deployment approval.
+The HTTP tests use a local ephemeral loopback server and synthetic credentials. They exercise independent bearer authentication, per-request principal isolation, no session ID, missing/invalid credential rejection, credential revocation between requests, method/configuration rejection, proof that unauthenticated requests cannot trigger tenant selection, forged Host and unapproved Origin rejection, successful tenant selection for a current member, and cross-tenant denial before tool registration. They are protocol/integration tests, not an external penetration test or deployment approval.
 
 The synthetic test bearer strings intentionally satisfy the authenticator's minimum credential-length check; they are not usable credentials.
