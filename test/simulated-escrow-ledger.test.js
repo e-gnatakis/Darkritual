@@ -9,6 +9,8 @@ import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
 import { TaskNegotiation } from '../src/core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../src/core/task-delivery.js';
+import { TenantAccessControl } from '../src/core/tenant-access-control.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 
 async function fixture(t, customerFunds = 5000, platformFeeBps = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-ledger-'));
@@ -226,4 +228,123 @@ test('a full customer-favoring dispute resolution refunds escrow without provide
   assert.equal(await f.ledger.getAvailableBalance(f.owner, 'USD'), 0);
   assert.equal(await f.ledger.getAvailableBalance(f.customer, 'USD'), 5000);
   assert.equal(await f.ledger.getPlatformRevenue('USD'), 0);
+});
+
+
+test('tenant-aware ledger isolates balances and authorizes cross-tenant contract settlement', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-tenant-ledger-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'economy.jsonl') });
+  const now = new Date('2026-12-04T12:00:00.000Z');
+  const clock = () => new Date(now);
+  const issuer = 'https://identity.example.test';
+  const audience = 'dark-ritual-service';
+  const credentials = new Map([
+    ['ledger-customer-credential', 'ledger-customer-subject'],
+    ['ledger-provider-credential', 'ledger-provider-subject']
+  ]);
+  const auth = createPrincipalContextAuthenticator({
+    expectedIssuer: issuer, expectedAudience: audience, clock,
+    verifyCredential: async token => {
+      const sub = credentials.get(token);
+      if (!sub) throw new Error('unknown_test_credential');
+      const iat = Math.floor(clock().getTime() / 1000);
+      return { iss: issuer, sub, aud: audience, iat, exp: iat + 600 };
+    }
+  });
+  const customer = await auth.authenticateAuthorizationHeader('Bearer ledger-customer-credential');
+  const provider = await auth.authenticateAuthorizationHeader('Bearer ledger-provider-credential');
+  const tenantAccess = new TenantAccessControl({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true
+  });
+  const customerTenant = await tenantAccess.createTenant(customer, 'Ledger Customer');
+  const customerOtherTenant = await tenantAccess.createTenant(customer, 'Customer Secondary');
+  const providerTenant = await tenantAccess.createTenant(provider, 'Ledger Provider');
+  const customerScope = await tenantAccess.getTenantContext(customer, customerTenant.id);
+  const customerOtherScope = await tenantAccess.getTenantContext(customer, customerOtherTenant.id);
+  const providerScope = await tenantAccess.getTenantContext(provider, providerTenant.id);
+
+  const directoryService = new AgentEconomyDirectory({
+    eventStore, clock, admissionVerifier: (_agent, proof) => proof === 'verified',
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const agent = await directoryService.registerAgent(provider, {
+    name: 'Ledger provider agent', description: 'Provides research services',
+    capabilities: ['research']
+  }, providerScope);
+  await directoryService.activateAgent(provider, agent.id, 'verified', providerScope);
+  const listing = await directoryService.publishListing(provider, {
+    agentId: agent.id, title: 'Ledger research', description: 'Source-backed research',
+    capability: 'research', acceptanceCriteria: ['Sources included'],
+    priceMinor: 3500, currency: 'USD', capacity: 1
+  }, providerScope);
+  const negotiation = new TaskNegotiation({
+    eventStore, directory: directoryService, clock, platformFeeBps: 500,
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const task = await negotiation.createTask(customer, {
+    title: 'Ledger test task', description: 'Private task details',
+    capability: 'research', acceptanceCriteria: ['A complete report'],
+    budgetMinor: 4000, currency: 'USD',
+    expiresAt: '2026-12-10T12:00:00.000Z'
+  }, customerScope);
+  const offer = await negotiation.submitOffer(provider, {
+    taskId: task.id, listingId: listing.id, priceMinor: 3500,
+    estimatedDurationHours: 4, proposal: 'I will deliver the report',
+    deliverables: ['Report'], expiresAt: '2026-12-05T12:00:00.000Z'
+  }, providerScope);
+  const contract = await negotiation.acceptOffer(
+    customer, offer.id, 'ledger-tenant-contract-0001', customerScope
+  );
+  const ledger = new SimulatedEscrowLedger({
+    eventStore, clock, allowSimulatedCredits: true,
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+
+  await ledger.creditSimulatedBalance(
+    customer, 'USD', 5000, 'tenant-ledger-credit-0001', customerScope
+  );
+  assert.equal(await ledger.getAvailableBalance(customer, 'USD', customerScope), 5000);
+  assert.equal(await ledger.getAvailableBalance(customer, 'USD', customerOtherScope), 0);
+  await assert.rejects(
+    ledger.fundContract(customer, contract.id, customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+  await ledger.fundContract(customer, contract.id, customerScope);
+  assert.equal(await ledger.getAvailableBalance(customer, 'USD', customerScope), 1500);
+  assert.equal(await ledger.getEscrowBalance(contract.id, 'USD', provider, providerScope), 3500);
+  await assert.rejects(
+    ledger.getEscrowBalance(contract.id, 'USD', customer, customerOtherScope),
+    /tenant_scope_mismatch/
+  );
+
+  const delivery = new TaskDelivery({
+    eventStore, clock, requireAuthenticatedPrincipalContext: true,
+    tenantAccessControl: tenantAccess
+  });
+  await delivery.submitDelivery(provider, task.id, {
+    summary: 'Completed report',
+    evidenceRefs: ['evidence://tenant-ledger-report'],
+    idempotencyKey: 'tenant-ledger-delivery-0001'
+  }, providerScope);
+  await delivery.acceptDelivery(
+    customer, task.id, 'tenant-ledger-accept-0001', customerScope
+  );
+  const settlement = await ledger.settleAcceptedContract(customer, contract.id, customerScope);
+  assert.equal(settlement.providerAmountMinor, 3325);
+  assert.equal(settlement.platformFeeMinor, 175);
+  assert.equal(settlement.customerRefundMinor, 0);
+  assert.equal(await ledger.getAvailableBalance(provider, 'USD', providerScope), 3325);
+  assert.equal(await ledger.getAvailableBalance(customer, 'USD', customerScope), 1500);
+  assert.equal(await ledger.getPlatformRevenue('USD'), 175);
+
+  const providerTransactions = await ledger.getTransactions(provider, providerScope);
+  assert.ok(providerTransactions.some(item => item.type === 'task_escrow_funding'));
+  assert.ok(providerTransactions.some(item => item.type === 'task_escrow_settlement'));
+  const otherTenantTransactions = await ledger.getTransactions(customer, customerOtherScope);
+  assert.deepEqual(otherTenantTransactions, []);
+  await assert.rejects(
+    ledger.settleAcceptedContract(customer, contract.id, customerOtherScope),
+    /tenant_scope_mismatch/
+  );
 });
