@@ -11,7 +11,6 @@ import { TaskDelivery } from '../src/core/task-delivery.js';
 import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { SimulatedEscrowLedger } from '../src/core/simulated-escrow-ledger.js';
-import { TaskDelivery } from '../src/core/task-delivery.js';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-delivery-'));
@@ -289,7 +288,7 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   });
   await fundTaskForTest(contract.id);
 
-  const firstDelivery = await delivery.submitDelivery(customerPrincipal === providerPrincipal ? customerPrincipal : providerPrincipal,
+  const firstDelivery = await delivery.submitDelivery(providerPrincipal,
     task.id, {
       summary: 'Initial report draft',
       evidenceRefs: ['evidence://report-v1'],
