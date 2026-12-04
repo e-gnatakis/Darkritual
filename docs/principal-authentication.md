@@ -31,15 +31,18 @@ The helper independently checks configured issuer and audience plus standard tim
 
 A trusted HTTP/MCP adapter must extract the Authorization header and call `authenticateAuthorizationHeader`. It must pass the returned object to application services. It must never accept `principalId`, `ownerId`, `tenantId` or a principal-shaped object from an untrusted request body as authentication.
 
-Call `assertAuthenticatedPrincipalContext(context)` at service boundaries that require this stronger context. The existing local stdio MCP prototype still uses a configured local principal ID and does not use this module; that mode is local-only and is not remote authentication.
+Call `assertAuthenticatedPrincipalContext(context)` at service boundaries that require this stronger context. For tenant-scoped MCP operations, use [the MCP tenant context boundary](mcp-tenant-context.md): the request's tenant ID is only a selection hint, and the resolver mints a capability only after checking current membership.
+
+The existing local stdio MCP prototype still uses a configured local principal ID and does not use this module or the tenant resolver; that mode is local-only and is not remote authentication.
 
 ## Not yet provided
 
 - No identity provider selected or connected.
 - No OAuth/OIDC discovery, login, callback, browser session, cookie or CSRF handling.
+- No authenticated request-scoped identity in the MCP stdio adapter or a remote MCP transport.
 - No refresh-token/session rotation or revocation database.
-- No organization/tenant membership or role authorization.
-- No database row-level security or cross-tenant integration.
+- No database row-level security or cross-tenant integration in a production persistence layer.
 - No rate limiting, abuse detection or production audit pipeline.
+- The tenant resolver is a tested adapter building block, not a production remote integration.
 
 Provider selection and the production API/session design remain explicit architecture decisions. This module must not be presented as production authentication until a real verifier and transport integration are independently tested.
