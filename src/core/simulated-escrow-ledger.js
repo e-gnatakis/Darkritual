@@ -147,7 +147,7 @@ export class SimulatedEscrowLedger {
       const { transactions } = project(events);
       const existing = transactions.find(item => item.reference === reference);
       if (existing) {
-        if (existing.accountPrincipalId !== actor.id || existing.accountTenantId !== (tenantScope?.tenantId ?? null) ||
+        if (existing.accountPrincipalId !== actor.id || (existing.accountTenantId ?? null) !== (tenantScope?.tenantId ?? null) ||
             existing.currency !== currency || existing.amountMinor !== amountMinor) throw new Error('idempotency_conflict');
         return { append: false, value: existing };
       }
@@ -355,6 +355,24 @@ export class SimulatedEscrowLedger {
       .filter(item => tenantScope
         ? item.accountTenantId === tenantScope.tenantId || item.participantTenantIds?.includes(tenantScope.tenantId)
         : item.accountPrincipalId === actor.id || item.participantPrincipalIds?.includes(actor.id))
-      .map(item => structuredClone(item));
+      .map(item => {
+        const copy = structuredClone(item);
+        if (!tenantScope) return copy;
+
+        // A tenant may inspect its own accounting activity without receiving
+        // another party's principal ID or the other tenant's internal account.
+        delete copy.accountPrincipalId;
+        delete copy.participantPrincipalIds;
+        if (copy.accountTenantId !== tenantScope.tenantId) delete copy.accountTenantId;
+        copy.participantTenantIds = [tenantScope.tenantId];
+        copy.entries = copy.entries.map(entry => ({
+          ...entry,
+          account: entry.account.startsWith('tenant:') &&
+            !entry.account.startsWith('tenant:' + tenantScope.tenantId + ':')
+            ? 'tenant:counterparty:available'
+            : entry.account
+        }));
+        return copy;
+      });
   }
 }
