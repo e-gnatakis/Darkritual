@@ -159,11 +159,13 @@ export function createEd25519AdmissionVerifier({
         typeof agent.operatorPrincipalId !== 'string') return false;
     const streamId = STREAM_PREFIX + agent.id;
     const events = await eventStore.read({ streamId });
-    const issued = events.find(event =>
-      event.type === 'agent.admission_challenge_issued' &&
-      event.payload?.challenge?.challengeId === proof.challengeId);
-    if (!issued) return false;
-    const challenge = issued.payload.challenge;
+    // Only the most recently issued challenge remains valid. Reissuing a
+    // challenge automatically invalidates every earlier outstanding nonce.
+    const latestIssued = events.filter(event =>
+      event.type === 'agent.admission_challenge_issued').at(-1);
+    if (!latestIssued ||
+        latestIssued.payload?.challenge?.challengeId !== proof.challengeId) return false;
+    const challenge = latestIssued.payload.challenge;
     if (challenge.agentId !== agent.id ||
         challenge.principalId !== agent.operatorPrincipalId) return false;
     if (events.some(event =>
