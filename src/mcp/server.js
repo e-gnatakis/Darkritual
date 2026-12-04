@@ -9,8 +9,6 @@ import { AgentEconomyDirectory } from '../core/agent-economy.js';
 import { TaskNegotiation } from '../core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../core/task-delivery.js';
-import { filterPrincipalHistory } from '../core/authorized-history.js';
-
 import { registerEconomyTools } from './economy-tools.js';
 
 // This stdio adapter is local-only and single-principal. It is not a remote
