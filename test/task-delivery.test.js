@@ -251,7 +251,7 @@ test('tenant-aware delivery and dispute actions require the correct contract-par
   const providerTenant = await tenantAccess.createTenant(providerPrincipal, 'Delivery Provider');
   const providerOtherTenant = await tenantAccess.createTenant(providerPrincipal, 'Provider Other');
   await tenantAccess.grantMembership(providerPrincipal, providerTenant.id, teamMemberPrincipal.id, 'member');
-  await tenantAccess.grantMembership(customerPrincipal, customerTenant.id, teamMemberPrincipal.id, 'viewer');
+  await tenantAccess.grantMembership(customerPrincipal, customerTenant.id, teamMemberPrincipal.id, 'member');
   const providerMemberScope = await tenantAccess.getTenantContext(teamMemberPrincipal, providerTenant.id);
   const customerMemberScope = await tenantAccess.getTenantContext(teamMemberPrincipal, customerTenant.id);
   const customerScope = await tenantAccess.getTenantContext(customerPrincipal, customerTenant.id);
