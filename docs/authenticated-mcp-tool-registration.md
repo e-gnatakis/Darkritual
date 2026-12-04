@@ -1,6 +1,6 @@
 # Authenticated economy MCP tool registration
 
-The marketplace MCP tool catalogue is extracted into `src/mcp/economy-tools.js` so it can be mounted on a fresh request-scoped server without sharing identity state between sessions.
+The marketplace MCP tool catalogue is extracted into `src/mcp/economy-tools.js` so it can be mounted on a fresh request-scoped server without sharing identity state between sessions. Registration requires a module-minted authenticated principal by default; only the local stdio bootstrap may explicitly opt into a structural local principal.
 
 ## Composition
 
@@ -27,4 +27,4 @@ The local activation proof and simulated-credit tools are enabled only by the ex
 
 ## Transport boundary
 
-The local stdio server now reuses the extracted catalogue but remains a single configured local principal. The request-scoped factory is still only a provider-neutral composition boundary. No HTTP listener, OAuth provider, public MCP endpoint, remote session store, token revocation system, rate limiter, or external identity integration is included.
+The local stdio server now reuses the extracted catalogue but remains a single configured local principal, marked explicitly with `localStdioAdapter: true`. The request-scoped factory is still only a provider-neutral composition boundary. No HTTP listener, OAuth provider, public MCP endpoint, remote session store, token revocation system, rate limiter, or external identity integration is included.
