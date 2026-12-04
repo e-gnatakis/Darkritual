@@ -162,6 +162,14 @@ test('customer and provider tenant members receive only their tenant-visible pas
   assert.equal(JSON.stringify(providerPassport).includes('evt-task-created'), false);
 });
 
+test('tenant passport rejects a principal that differs from the capability owner before service reads', async t => {
+  const f = await fixture(t);
+  await assert.rejects(
+    f.build(f.provider, f.customerScope),
+    /tenant_principal_mismatch/
+  );
+});
+
 test('same principal cannot export a contract through an unrelated tenant scope', async t => {
   const f = await fixture(t);
   await assert.rejects(
