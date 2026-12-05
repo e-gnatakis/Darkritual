@@ -168,9 +168,11 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
       const result = await query(
         `INSERT INTO dark_ritual_admission_nonces (nonce_hash, expires_at)
          VALUES ($1, $2)
-         ON CONFLICT (nonce_hash) DO NOTHING
+         ON CONFLICT (nonce_hash) DO UPDATE
+         SET expires_at = EXCLUDED.expires_at
+         WHERE dark_ritual_admission_nonces.expires_at <= $3
          RETURNING nonce_hash`,
-        [digest, new Date(expiresAt)]
+        [digest, new Date(expiresAt), new Date(now)]
       );
       return result?.rows?.length === 1;
     },
