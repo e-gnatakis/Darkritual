@@ -43,7 +43,8 @@ function fakeDatabase() {
     }
     if (sql.includes('INSERT INTO dark_ritual_admission_nonces')) {
       const key = values[0].toString('hex');
-      if (admissionNonces.has(key)) return { rows: [], rowCount: 0 };
+      const existing = admissionNonces.get(key);
+      if (existing && existing > values[2]) return { rows: [], rowCount: 0 };
       admissionNonces.set(key, values[1]);
       return { rows: [{ nonce_hash: values[0] }], rowCount: 1 };
     }
@@ -139,6 +140,7 @@ test('consumes agent admission nonces once using an atomic insert and stores onl
   const expiry = Date.now() + 60_000;
   assert.equal(await store.consumeNonce(nonce, expiry), true);
   assert.equal(await store.consumeNonce(nonce, expiry), false);
+  assert.equal(await store.consumeNonce(nonce, expiry + 60_000, expiry + 1), true);
   const insert = db.calls.find(call => call.sql.includes('INSERT INTO dark_ritual_admission_nonces'));
   assert.ok(insert);
   assert.ok(Buffer.isBuffer(insert.values[0]));
