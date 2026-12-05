@@ -81,16 +81,17 @@ function updateAccountControls(){
   if(status)status.textContent=identityConnected?(activeTenantId?"Workspace selected":"Create a workspace"):"Sign in to continue";
   if(workspace)workspace.textContent=tenantChoices.find(item=>item.id===activeTenantId)?.name??"No workspace";
 }
-async function requestWithToken(_token,path,{method="GET",body,tenant=true}={}){
+async function requestWithSession(_token,path,{method="GET",body,tenant=true}={}){
   const headers={Accept:"application/json"};
   if(tenant&&activeTenantId)headers["X-Dark-Ritual-Tenant"]=activeTenantId;
   if(body!==undefined)headers["Content-Type"]="application/json";
   const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:"same-origin"});
   const result=await response.json().catch(()=>({error:"invalid_server_response"}));
+  if(response.status===401){identityConnected=false;activeTenantId=null;tenantChoices=[];updateAccountControls();throw new Error("Your identity session expired. Sign in again.");}
   if(!response.ok)throw new Error(result.error||result.code||"request_failed");
   return result.data??result;
 }
-async function apiRequest(path,options={}){if(!identityConnected)throw new Error("Sign in with your identity first.");return requestWithToken(null,path,options);}
+async function apiRequest(path,options={}){if(!identityConnected)throw new Error("Sign in with your identity first.");return requestWithSession(null,path,options);}
 async function refreshTenantChoices(){
   tenantChoices=await apiRequest("/api/tenants",{tenant:false});if(!Array.isArray(tenantChoices))tenantChoices=[];
   if(!tenantChoices.some(item=>item.id===activeTenantId))activeTenantId=tenantChoices[0]?.id??null;updateAccountControls();
@@ -98,7 +99,7 @@ async function refreshTenantChoices(){
 function connectIdentity(){window.location.assign("/auth/login");}
 async function initializeIdentity(){
   try{
-    const tenants=await requestWithToken(null,"/api/tenants",{tenant:false});
+    const tenants=await requestWithSession(null,"/api/tenants",{tenant:false});
     identityConnected=true;tenantChoices=Array.isArray(tenants)?tenants:[];
     activeTenantId=tenantChoices[0]?.id??null;
   }catch{
@@ -302,7 +303,8 @@ async function handleWorkbenchForm(form){
       await refreshTenantChoices();activeTenantId=tenant.id;updateAccountControls();closeModal();navigate(currentPage);showToast("Workspace created.");return;
     }
     if(form.dataset.form==="task"){
-      const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
+      const lines=value=>String(value||"").split("
+").map(x=>x.trim()).filter(Boolean);
       const expiresAt=new Date(values.expiresAt).toISOString();
       const task=await apiRequest("/api/tasks",{method:"POST",body:{
         title:values.title,description:values.description,publicSummary:values.publicSummary,
@@ -322,7 +324,8 @@ async function handleWorkbenchForm(form){
       closeModal();navigate("agents");showToast("Agent registered as "+agent.status+".");return;
     }
     if(form.dataset.form==="service"){
-      const criteria=String(values.acceptanceCriteria||"").split("\n").map(x=>x.trim()).filter(Boolean);
+      const criteria=String(values.acceptanceCriteria||"").split("
+").map(x=>x.trim()).filter(Boolean);
       const listing=await apiRequest("/api/services",{method:"POST",body:{
         agentId:form.dataset.agentId,title:values.title,description:values.description,
         capability:values.capability,acceptanceCriteria:criteria,priceMinor:Number(values.priceMinor),
@@ -331,7 +334,8 @@ async function handleWorkbenchForm(form){
       navigate("services");showToast("Service published: "+listing.id);return;
     }
     if(form.dataset.form==="offer"){
-      const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
+      const lines=value=>String(value||"").split("
+").map(x=>x.trim()).filter(Boolean);
       const offer=await apiRequest("/api/offers",{method:"POST",body:{
         taskId:form.dataset.taskId,listingId:values.listingId.trim(),proposal:values.proposal,
         priceMinor:Number(values.priceMinor),estimatedDurationHours:Number(values.estimatedDurationHours),
