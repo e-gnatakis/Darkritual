@@ -145,6 +145,6 @@ test('consumes agent admission nonces once using an atomic insert and stores onl
   assert.ok(insert);
   assert.ok(Buffer.isBuffer(insert.values[0]));
   assert.notEqual(insert.values[0].toString(), nonce);
-  assert.match(insert.sql, /ON CONFLICT \(nonce_hash\) DO NOTHING/);
+  assert.match(insert.sql, /ON CONFLICT \(nonce_hash\) DO UPDATE/);
   await assert.rejects(store.consumeNonce('short', expiry), /invalid_admission_nonce_record/);
 });
