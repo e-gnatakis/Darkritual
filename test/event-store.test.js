@@ -109,3 +109,18 @@ test('fails closed when a stale exclusive lock exists', async t => {
   await assert.rejects(store.append(makeEvent(0)), /event_store_locked/);
 });
 
+
+
+test('queues concurrent operations on one store instance instead of rejecting its own lock contention', async t => {
+  const { store } = await fixture(t);
+  await store.append(makeEvent(0));
+  const [firstRead, version, secondRead] = await Promise.all([
+    store.read({ streamId: 'task:one' }),
+    store.streamVersion('task:one'),
+    store.read({ streamId: 'task:one' })
+  ]);
+  assert.equal(version, 1);
+  assert.equal(firstRead.length, 1);
+  assert.equal(secondRead.length, 1);
+  assert.equal(firstRead[0].id, secondRead[0].id);
+});

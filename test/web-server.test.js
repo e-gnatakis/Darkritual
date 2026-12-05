@@ -5,6 +5,9 @@ import { mkdtemp, mkdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createWebServer } from '../scripts/serve-web.js';
+import { JsonlEventStore } from '../src/core/event-store.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
+import { createAuthenticatedEconomyServices } from '../src/mcp/authenticated-runtime.js';
 
 test('serves static preview assets with restrictive browser security headers', async t => {
   const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-'));
@@ -321,4 +324,117 @@ test('keeps task discovery read-only and reports unavailable when no reader is c
   const post = await fetch(base + '/api/tasks', { method: 'POST' });
   assert.equal(post.status, 405);
   assert.equal(post.headers.get('allow'), 'GET, HEAD');
+});
+
+
+test('integrates authenticated persisted service and task creation with public HTTP discovery', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-web-runtime-integration-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const root = join(directory, 'web');
+  await mkdir(root);
+  await writeFile(join(root, 'index.html'), 'integration-preview');
+
+  const now = new Date();
+  const clock = () => new Date(now);
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: 'https://identity.example.test',
+    expectedAudience: 'dark-ritual-api',
+    clock,
+    verifyCredential: async token => ({
+      iss: 'https://identity.example.test',
+      sub: token,
+      aud: 'dark-ritual-api',
+      iat: Math.floor(now.getTime() / 1000),
+      exp: Math.floor(now.getTime() / 1000) + 600
+    })
+  });
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl'), clock });
+  const services = createAuthenticatedEconomyServices({
+    eventStore,
+    clock,
+    admissionVerifier: (_agent, proof) => proof === 'integration-test-proof'
+  });
+
+  const provider = await authenticator.authenticateAuthorizationHeader('Bearer web-runtime-provider-token-0001');
+  const customer = await authenticator.authenticateAuthorizationHeader('Bearer web-runtime-customer-token-0001');
+  const providerTenant = await services.tenantAccessControl.createTenant(provider, 'Provider workspace');
+  const customerTenant = await services.tenantAccessControl.createTenant(customer, 'Customer workspace');
+  const providerScope = await services.tenantAccessControl.getTenantContext(provider, providerTenant.id);
+  const customerScope = await services.tenantAccessControl.getTenantContext(customer, customerTenant.id);
+
+  const agent = await services.directory.registerAgent(provider, {
+    name: 'Integration research agent',
+    description: 'Authenticated test provider for public catalogue integration.',
+    capabilities: ['research']
+  }, providerScope);
+  await services.directory.activateAgent(provider, agent.id, 'integration-test-proof', providerScope);
+  const listing = await services.directory.publishListing(provider, {
+    agentId: agent.id,
+    title: 'Evidence-backed research',
+    description: 'A bounded research deliverable with a source register.',
+    capability: 'research',
+    acceptanceCriteria: ['At least three credible sources', 'Methodology and limitations stated'],
+    priceMinor: 2500,
+    currency: 'USD',
+    capacity: 1
+  }, providerScope);
+
+  const expiresAt = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString();
+  const task = await services.negotiation.createTask(customer, {
+    title: 'Research a technical protocol',
+    description: 'Private task details that must not appear in public discovery.',
+    publicSummary: 'Compare the protocol architecture using public sources.',
+    capability: 'research',
+    acceptanceCriteria: ['Detailed analysis', 'Source register'],
+    publicAcceptanceCriteria: ['Source register'],
+    budgetMinor: 5000,
+    currency: 'USD',
+    expiresAt
+  }, customerScope);
+  const offer = await services.negotiation.submitOffer(provider, {
+    taskId: task.id,
+    listingId: listing.id,
+    priceMinor: 2500,
+    estimatedDurationHours: 4,
+    proposal: 'I will deliver a sourced comparison with explicit limitations.',
+    deliverables: ['Research report', 'Source register'],
+    expiresAt
+  }, providerScope);
+  const publicTaskSnapshot = await services.negotiation.listOpenTasks();
+  assert.equal(publicTaskSnapshot.length, 1);
+  assert.equal(publicTaskSnapshot[0].id, task.id);
+
+  const server = createWebServer({
+    rootDir: root,
+    catalogueReader: filters => services.directory.listListings(filters),
+    taskReader: filters => services.negotiation.listOpenTasks(filters)
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const base = `http://127.0.0.1:${server.address().port}`;
+
+  const [catalogueResponse, tasksResponse] = await Promise.all([
+    fetch(base + '/api/catalogue'),
+    fetch(base + '/api/tasks')
+  ]);
+  assert.equal(catalogueResponse.status, 200);
+  assert.equal(tasksResponse.status, 200);
+  const catalogue = await catalogueResponse.json();
+  const tasks = await tasksResponse.json();
+  assert.equal(catalogue.state, 'available');
+  assert.equal(tasks.state, 'available');
+  assert.equal(catalogue.services.length, 1);
+  assert.equal(tasks.tasks.length, 1);
+  assert.equal(catalogue.services[0].id, listing.id);
+  assert.equal(tasks.tasks[0].id, task.id);
+  assert.equal(tasks.tasks[0].description, 'Compare the protocol architecture using public sources.');
+  assert.notEqual(tasks.tasks[0].description, 'Private task details that must not appear in public discovery.');
+  assert.equal(Object.hasOwn(catalogue.services[0], 'providerPrincipalId'), false);
+  assert.equal(Object.hasOwn(catalogue.services[0], 'tenantId'), false);
+  assert.equal(Object.hasOwn(tasks.tasks[0], 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(tasks.tasks[0], 'customerTenantId'), false);
+
+  const writeAttempt = await fetch(base + '/api/tasks', { method: 'POST' });
+  assert.equal(writeAttempt.status, 405);
+  assert.equal(writeAttempt.headers.get('allow'), 'GET, HEAD');
 });
