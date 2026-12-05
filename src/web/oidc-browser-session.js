@@ -1,0 +1,184 @@
+/**
+ * DARK RITUAL MODULE
+ * Provider-neutral OIDC Authorization Code + PKCE browser sessions.
+ * Tokens and PKCE verifiers remain server-side; the browser receives only
+ * an opaque HttpOnly session cookie. The in-memory store is local-beta only.
+ */
+import { createHash, randomBytes } from 'node:crypto';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
+
+const PENDING_TTL_MS = 10 * 60 * 1000;
+const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
+const COOKIE_NAME = 'dr_session';
+const SAFE_REDIRECT = '/';
+
+function randomToken(bytes = 32) {
+  return randomBytes(bytes).toString('base64url');
+}
+function sha256Base64Url(value) {
+  return createHash('sha256').update(value, 'utf8').digest('base64url');
+}
+function parseCookies(header) {
+  const result = new Map();
+  if (typeof header !== 'string' || header.length > 8192) return result;
+  for (const part of header.split(';')) {
+    const index = part.indexOf('=');
+    if (index < 1) continue;
+    const name = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (/^[A-Za-z0-9_-]{1,64}$/.test(name) && value.length <= 2048) result.set(name, value);
+  }
+  return result;
+}
+function secureHttps(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.username && !url.password;
+  } catch {
+    return false;
+  }
+}
+function cookieHeader(value, { secure, maxAge }) {
+  return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+}
+
+export function createOidcBrowserSession({
+  issuer,
+  clientId,
+  redirectUri,
+  authenticator,
+  fetchImpl = globalThis.fetch,
+  clock = () => new Date(),
+  secureCookies = true,
+  sessionTtlMs = DEFAULT_SESSION_TTL_MS
+} = {}) {
+  if (!secureHttps(issuer) || typeof clientId !== 'string' || !/^[A-Za-z0-9._~-]{1,255}$/.test(clientId) ||
+      !secureHttps(redirectUri) || typeof authenticator?.authenticateAuthorizationHeader !== 'function' ||
+      typeof fetchImpl !== 'function' || typeof clock !== 'function' ||
+      !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs < 60_000 || sessionTtlMs > 86_400_000) {
+    throw new TypeError('invalid_oidc_browser_session_configuration');
+  }
+
+  const pending = new Map();
+  const sessions = new Map();
+  let metadataPromise;
+  let jwks;
+  async function metadata() {
+    if (!metadataPromise) {
+      metadataPromise = (async () => {
+        const discoveryUrl = new URL('.well-known/openid-configuration', issuer.endsWith('/') ? issuer : issuer + '/');
+        const response = await fetchImpl(discoveryUrl, { headers: { Accept: 'application/json' }, redirect: 'error' });
+        if (!response.ok) throw new Error('oidc_discovery_failed');
+        const data = await response.json();
+        if (!data || data.issuer !== issuer || !secureHttps(data.authorization_endpoint) ||
+            !secureHttps(data.token_endpoint) || !secureHttps(data.jwks_uri)) {
+          throw new Error('oidc_discovery_rejected');
+        }
+        return data;
+      })().catch(error => {
+        metadataPromise = null;
+        throw error;
+      });
+    }
+    return metadataPromise;
+  }
+  async function startLogin() {
+    const provider = await metadata();
+    const now = clock();
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('invalid_session_clock');
+    for (const [key, value] of pending) if (value.expiresAt <= now.getTime()) pending.delete(key);
+    const state = randomToken();
+    const nonce = randomToken();
+    const verifier = randomToken(48);
+    pending.set(state, {
+      nonce, verifier, expiresAt: now.getTime() + PENDING_TTL_MS
+    });
+    const url = new URL(provider.authorization_endpoint);
+    url.searchParams.set('response_type', 'code');
+    url.searchParams.set('client_id', clientId);
+    url.searchParams.set('redirect_uri', redirectUri);
+    url.searchParams.set('scope', 'openid profile');
+    url.searchParams.set('state', state);
+    url.searchParams.set('nonce', nonce);
+    url.searchParams.set('code_challenge', sha256Base64Url(verifier));
+    url.searchParams.set('code_challenge_method', 'S256');
+    return url.toString();
+  }
+
+  async function completeCallback({ url, cookieHeader: _cookieHeader } = {}) {
+    const callback = new URL(url, redirectUri);
+    const state = callback.searchParams.get('state');
+    const code = callback.searchParams.get('code');
+    if (callback.origin !== new URL(redirectUri).origin ||
+        callback.pathname !== new URL(redirectUri).pathname ||
+        !state || state.length > 256 || !code || code.length > 4096 ||
+        callback.searchParams.has('error')) throw new Error('oidc_callback_rejected');
+    const challenge = pending.get(state);
+    pending.delete(state);
+    const now = clock();
+    if (!challenge || challenge.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
+
+    const provider = await metadata();
+    const tokenBody = new URLSearchParams({
+      grant_type: 'authorization_code',
+      code,
+      redirect_uri: redirectUri,
+      client_id: clientId,
+      code_verifier: challenge.verifier
+    });
+    const tokenResponse = await fetchImpl(provider.token_endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
+      body: tokenBody,
+      redirect: 'error'
+    });
+    if (!tokenResponse.ok) throw new Error('oidc_token_exchange_failed');
+    const tokens = await tokenResponse.json();
+    if (!tokens || typeof tokens.access_token !== 'string' || tokens.access_token.length < 16 ||
+        tokens.access_token.length > 8192 || typeof tokens.id_token !== 'string' ||
+        !Number.isFinite(tokens.expires_in) || tokens.expires_in < 1 ||
+        tokens.expires_in > 86_400 || (tokens.token_type && tokens.token_type.toLowerCase() !== 'bearer')) {
+      throw new Error('oidc_token_response_rejected');
+    }
+    if (!jwks) jwks = createRemoteJWKSet(new URL(provider.jwks_uri), {
+      timeoutDuration: 5000, cooldownDuration: 30_000, cacheMaxAge: 300_000
+    });
+    await jwtVerify(tokens.id_token, jwks, {
+      issuer, audience: clientId, algorithms: ['RS256', 'ES256'],
+      clockTolerance: 60, nonce: challenge.nonce
+    });
+    const principal = await authenticator.authenticateAuthorizationHeader('Bearer ' + tokens.access_token);
+    const sessionId = randomToken();
+    const tokenExpiry = now.getTime() + Math.min(tokens.expires_in * 1000, sessionTtlMs);
+    sessions.set(sessionId, {
+      accessToken: tokens.access_token,
+      principalId: principal.id,
+      expiresAt: tokenExpiry
+    });
+    return Object.freeze({
+      cookie: cookieHeader(sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - now.getTime()) / 1000) }),
+      redirect: SAFE_REDIRECT,
+      principalId: principal.id
+    });
+  }
+
+  function authorizationHeaderFromCookie(header) {
+    const sessionId = parseCookies(header).get(COOKIE_NAME);
+    if (!sessionId || !/^[A-Za-z0-9_-]{40,64}$/.test(sessionId)) return null;
+    const session = sessions.get(sessionId);
+    const now = clock();
+    if (!session || !(now instanceof Date) || !Number.isFinite(now.getTime()) || session.expiresAt <= now.getTime()) {
+      sessions.delete(sessionId);
+      return null;
+    }
+    return 'Bearer ' + session.accessToken;
+  }
+
+  function endSession(header) {
+    const sessionId = parseCookies(header).get(COOKIE_NAME);
+    if (sessionId) sessions.delete(sessionId);
+    return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookies ? '; Secure' : ''}`;
+  }
+
+  return Object.freeze({ startLogin, completeCallback, authorizationHeaderFromCookie, endSession });
+}
