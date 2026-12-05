@@ -149,16 +149,21 @@ export function createOidcBrowserSession({
     if (!tokens || typeof tokens.access_token !== 'string' || tokens.access_token.length < 16 ||
         tokens.access_token.length > 8192 || typeof tokens.id_token !== 'string' ||
         !Number.isFinite(tokens.expires_in) || tokens.expires_in < 1 ||
-        tokens.expires_in > 86_400 || (tokens.token_type && tokens.token_type.toLowerCase() !== 'bearer')) {
+        tokens.expires_in > 86_400 || (tokens.token_type !== undefined &&
+          (typeof tokens.token_type !== 'string' || tokens.token_type.toLowerCase() !== 'bearer'))) {
       throw new Error('oidc_token_response_rejected');
     }
     if (!jwks) jwks = jwksResolver ? jwksResolver(provider) : createRemoteJWKSet(new URL(provider.jwks_uri), {
       timeoutDuration: 5000, cooldownDuration: 30_000, cacheMaxAge: 300_000
     });
-    await jwtVerify(tokens.id_token, jwks, {
+    const idClaims = (await jwtVerify(tokens.id_token, jwks, {
       issuer, audience: clientId, algorithms: ['RS256', 'ES256'],
       clockTolerance: 60, nonce: challenge.nonce
-    });
+    })).payload;
+    if (typeof idClaims.sub !== 'string' || !idClaims.sub ||
+        (Array.isArray(idClaims.aud) && idClaims.aud.length > 1 && idClaims.azp !== clientId)) {
+      throw new Error('oidc_id_token_claims_rejected');
+    }
     const principal = await authenticator.authenticateAuthorizationHeader('Bearer ' + tokens.access_token);
     const sessionId = randomToken();
     const tokenExpiry = now.getTime() + Math.min(tokens.expires_in * 1000, sessionTtlMs);
@@ -192,9 +197,13 @@ export function createOidcBrowserSession({
   }
 
   function endSession(header) {
-    const sessionId = parseCookies(header).get(COOKIE_NAME);
+    const cookies = parseCookies(header);
+    const sessionId = cookies.get(COOKIE_NAME);
     if (sessionId) sessions.delete(sessionId);
-    return cookieHeader(COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 });
+    return [
+      cookieHeader(COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 }),
+      cookieHeader(STATE_COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 })
+    ];
   }
 
   return Object.freeze({ startLogin, completeCallback, authorizationHeaderFromCookie, endSession });
