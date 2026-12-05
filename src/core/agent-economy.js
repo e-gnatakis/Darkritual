@@ -159,7 +159,7 @@ export class AgentEconomyDirectory {
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
     if (tenantScope && agent.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
     if (agent.status !== 'pending') throw new Error('agent_not_pending');
-    if (this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
+    if (await this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
     await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' }, tenantContext);
     return { ...agent, status: 'active', activatedAt: this.#clock().toISOString() };
   }

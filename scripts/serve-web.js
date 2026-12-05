@@ -10,6 +10,11 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { createAuthenticatedEconomyServices } from '../src/mcp/authenticated-runtime.js';
 import { fileURLToPath } from 'node:url';
 import { RitualReadOnlyClient } from '../src/ritual/read-only-client.js';
+import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
+import { createOidcPrincipalAuthenticator } from '../src/web/oidc-authenticator.js';
+import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
+import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
+import { createOidcBrowserSession } from '../src/web/oidc-browser-session.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -26,22 +31,28 @@ const MIME = new Map([
  * Create a local preview HTTP server with static-root confinement and safe defaults.
  * The caller controls the listening interface; the executable entry point binds only to loopback.
  */
-export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null } = {}) {
+export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null, taskReader = null, browserApiHandler = null, oidcBrowserSession = null, browserOrigin = null } = {}) {
   if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
     throw new TypeError('invalid_ritual_read_only_client');
   }
   if (catalogueReader !== null && typeof catalogueReader !== 'function') {
     throw new TypeError('invalid_public_catalogue_reader');
   }
+  if (taskReader !== null && typeof taskReader !== 'function') {
+    throw new TypeError('invalid_public_task_reader');
+  }
+  if (browserApiHandler !== null && typeof browserApiHandler !== 'function') {
+    throw new TypeError('invalid_authenticated_browser_api_handler');
+  }
+  if (oidcBrowserSession !== null && (typeof oidcBrowserSession.startLogin !== 'function' || typeof oidcBrowserSession.completeCallback !== 'function' || typeof oidcBrowserSession.authorizationHeaderFromCookie !== 'function' || typeof oidcBrowserSession.endSession !== 'function')) {
+    throw new TypeError('invalid_oidc_browser_session');
+  }
+  if (browserOrigin !== null && (typeof browserOrigin !== 'string' || new URL(browserOrigin).origin !== browserOrigin)) {
+    throw new TypeError('invalid_browser_origin');
+  }
   // Resolve once and convert setup failure into a controlled unavailable response.
   const rootPromise = realpath(rootDir).catch(() => null);
   return createServer(async (request, response) => {
-    if (!['GET', 'HEAD'].includes(request.method ?? '')) {
-      response.writeHead(405, { 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
-      response.end();
-      return;
-    }
-
     let pathname;
     try {
       pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);
@@ -51,6 +62,200 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
+    if (pathname === '/auth/login' && request.method === 'GET') {
+      if (!oidcBrowserSession) {
+        response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_provider_not_configured');
+        return;
+      }
+      try {
+        const login = await oidcBrowserSession.startLogin();
+        response.writeHead(302, { Location: login.url, 'Set-Cookie': login.cookie, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        response.end();
+      } catch {
+        response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_provider_unavailable');
+      }
+      return;
+    }
+    if (pathname === '/auth/callback' && request.method === 'GET') {
+      if (!oidcBrowserSession) {
+        response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_provider_not_configured');
+        return;
+      }
+      try {
+        const result = await oidcBrowserSession.completeCallback({ url: request.url, cookieHeader: request.headers.cookie });
+        response.writeHead(302, {
+          Location: result.redirect,
+          'Set-Cookie': result.cookies,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer'
+        });
+        response.end();
+      } catch {
+        response.writeHead(400, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_callback_rejected');
+      }
+      return;
+    }
+    if (pathname === '/auth/logout' && request.method === 'POST') {
+      if (!oidcBrowserSession) {
+        response.writeHead(503, { 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+      if (!browserOrigin || request.headers.origin !== browserOrigin ||
+          request.headers['sec-fetch-site'] === 'cross-site') {
+        response.writeHead(403, { 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+      response.writeHead(204, {
+        'Set-Cookie': await oidcBrowserSession.endSession(request.headers.cookie),
+        'Cache-Control': 'no-store'
+      });
+      response.end();
+      return;
+    }
+
+    const browserApiRoutes = new Set(['/api/tenants', '/api/agents', '/api/agents/activate', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
+    const privateTaskRoute = pathname.startsWith('/api/tasks/drt_') && /^[a-f0-9-]{36}$/.test(pathname.slice('/api/tasks/drt_'.length));
+    const authenticatedApiRequest = (request.method === 'POST' && browserApiRoutes.has(pathname)) ||
+      (request.method === 'GET' && (pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
+    if (authenticatedApiRequest) {
+      const hasSessionCookie = Boolean(oidcBrowserSession && request.headers.cookie?.split(';').some(part => part.trim().startsWith('dr_session=')));
+      if (request.method === 'POST' && hasSessionCookie &&
+          (!browserOrigin || request.headers.origin !== browserOrigin ||
+           request.headers['sec-fetch-site'] === 'cross-site')) {
+        response.writeHead(403, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(JSON.stringify({ error: 'same_origin_required' }));
+        return;
+      }
+      if (!browserApiHandler) {
+        const body = JSON.stringify({ error: 'browser_api_not_configured' });
+        response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(body);
+        return;
+      }
+      try {
+        const chunks = [];
+        let size = 0;
+        if (request.method === 'POST') for await (const chunk of request) {
+          size += chunk.length;
+          if (size > 64 * 1024) {
+            const body = JSON.stringify({ error: 'request_too_large' });
+            response.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+            response.end(body);
+            return;
+          }
+          chunks.push(chunk);
+        }
+        let parsed = {};
+        try {
+          if (request.method === 'POST') parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          const body = JSON.stringify({ error: 'invalid_json' });
+          response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+          response.end(body);
+          return;
+        }
+        const result = await browserApiHandler({
+          method: request.method,
+          path: pathname,
+          headers: {
+            ...request.headers,
+            ...(oidcBrowserSession && !request.headers.authorization
+              ? { authorization: await oidcBrowserSession.authorizationHeaderFromCookie(request.headers.cookie) ?? undefined }
+              : {})
+          },
+          ...(request.method === 'POST' ? { body: parsed } : {})
+        });
+        const body = JSON.stringify(result.body);
+        response.writeHead(result.status, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY',
+          'Referrer-Policy': 'no-referrer'
+        });
+        response.end(body);
+      } catch {
+        if (!response.headersSent) {
+          const body = JSON.stringify({ error: 'request_failed' });
+          response.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+          response.end(body);
+        }
+      }
+      return;
+    }
+
+    if (!['GET', 'HEAD'].includes(request.method ?? '')) {
+      response.writeHead(405, { 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
+
+    if (pathname === '/api/tasks') {
+      if (request.method !== 'GET') {
+        response.writeHead(405, { 'Allow': 'GET', 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+      if (!taskReader) {
+        const body = JSON.stringify({ state: 'unavailable', code: 'task_reader_not_configured', tasks: [] });
+        response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(body);
+        return;
+      }
+      try {
+        const params = new URL(request.url ?? '/', 'http://127.0.0.1').searchParams;
+        const filters = {};
+        const capability = params.get('capability');
+        const currency = params.get('currency');
+        const maxBudgetRaw = params.get('maxBudgetMinor');
+        if (capability !== null) {
+          if (!/^[a-z][a-z0-9-]{1,63}$/.test(capability)) throw new Error('invalid_task_filter');
+          filters.capability = capability;
+        }
+        if (currency !== null) {
+          if (!/^[A-Z][A-Z0-9._-]{1,15}$/.test(currency)) throw new Error('invalid_task_filter');
+          filters.currency = currency;
+        }
+        if (maxBudgetRaw !== null) {
+          const maxBudgetMinor = Number(maxBudgetRaw);
+          if (!Number.isSafeInteger(maxBudgetMinor) || maxBudgetMinor < 0) throw new Error('invalid_task_filter');
+          filters.maxBudgetMinor = maxBudgetMinor;
+        }
+        const records = await taskReader(Object.freeze(filters));
+        if (!Array.isArray(records)) throw new Error('invalid_task_result');
+        const tasks = records.slice(0, 100).map(task => ({
+          id: task.id, title: task.title, description: task.description,
+          capability: task.capability, acceptanceCriteria: task.acceptanceCriteria,
+          budgetMinor: task.budgetMinor, currency: task.currency, status: task.status,
+          expiresAt: task.expiresAt, createdAt: task.createdAt
+        }));
+        const body = JSON.stringify({ state: 'available', source: 'persisted_event_store', tasks, truncated: records.length > tasks.length });
+        response.writeHead(200, {
+          'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', 'X-Frame-Options': 'DENY',
+          'Referrer-Policy': 'no-referrer', 'Cross-Origin-Opener-Policy': 'same-origin',
+          'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+          'Content-Security-Policy': "default-src 'none'; frame-ancestors 'none'"
+        });
+        response.end(body);
+      } catch (error) {
+        const invalidFilter = error instanceof Error && error.message === 'invalid_task_filter';
+        const body = JSON.stringify({ state: 'unavailable', code: invalidFilter ? 'invalid_task_filter' : 'task_read_failed', tasks: [] });
+        response.writeHead(invalidFilter ? 400 : 503, {
+          'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'
+        });
+        response.end(body);
+      }
+      return;
+    }
 
     if (pathname === '/api/catalogue') {
       if (request.method !== 'GET') {
@@ -218,9 +423,53 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
     await chmod(dataDirectory, 0o700);
     const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
-    const services = createAuthenticatedEconomyServices({ eventStore });
+    const admissionPublicKey = process.env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY?.replace(/\\n/g, '\n');
+    const admissionVerifier = admissionPublicKey
+      ? createEd25519AgentAdmissionVerifier({ publicKey: admissionPublicKey })
+      : undefined;
+    const services = createAuthenticatedEconomyServices({ eventStore, ...(admissionVerifier ? { admissionVerifier } : {}) });
     const catalogueReader = filters => services.directory.listListings(filters);
-    const server = createWebServer({ ritualReadOnlyClient, catalogueReader });
+    const taskReader = filters => services.negotiation.listOpenTasks(filters);
+
+    // Production browser writes remain disabled unless all three trusted OIDC
+    // settings are supplied. Partial configuration is a startup error.
+    const oidcSettings = {
+      issuer: process.env.DARK_RITUAL_OIDC_ISSUER,
+      audience: process.env.DARK_RITUAL_OIDC_AUDIENCE,
+      jwksUri: process.env.DARK_RITUAL_OIDC_JWKS_URI
+    };
+    const oidcClientId = process.env.DARK_RITUAL_OIDC_CLIENT_ID;
+    const oidcRedirectUri = process.env.DARK_RITUAL_OIDC_REDIRECT_URI;
+    const configuredOidcFields = Object.values(oidcSettings).filter(Boolean).length;
+    const configuredBrowserLoginFields = [oidcClientId, oidcRedirectUri].filter(Boolean).length;
+    if ((configuredOidcFields !== 0 && configuredOidcFields !== 3) ||
+        (configuredBrowserLoginFields !== 0 && configuredBrowserLoginFields !== 2) ||
+        (configuredBrowserLoginFields === 2 && configuredOidcFields !== 3)) {
+      throw new Error('incomplete_oidc_configuration');
+    }
+    const oidcAuthenticator = configuredOidcFields === 3 ? createOidcPrincipalAuthenticator(oidcSettings) : null;
+    const browserApiHandler = oidcAuthenticator
+      ? createAuthenticatedBrowserApi({
+          authenticator: oidcAuthenticator,
+          services,
+          resolveTenant: (principalContext, requestedTenantId) => resolveMcpTenantContext({
+            principalContext,
+            requestedTenantId,
+            tenantAccessControl: services.tenantAccessControl
+          })
+        })
+      : null;
+    const browserSession = oidcAuthenticator && configuredBrowserLoginFields === 2
+      ? createOidcBrowserSession({
+          issuer: oidcSettings.issuer, clientId: oidcClientId, redirectUri: oidcRedirectUri,
+          authenticator: oidcAuthenticator, secureCookies: true
+        })
+      : null;
+    const server = createWebServer({
+      ritualReadOnlyClient, catalogueReader, taskReader, browserApiHandler,
+      oidcBrowserSession: browserSession,
+      browserOrigin: browserSession ? new URL(oidcRedirectUri).origin : null
+    });
     server.listen(port, '127.0.0.1', () => {
       process.stdout.write(`DARK RITUAL local workbench listening on http://127.0.0.1:${port}\\n`);
     });

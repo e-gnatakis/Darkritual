@@ -14,6 +14,23 @@ const SUBJECT_PATTERN = /^[^\u0000-\u001f\u007f]{1,255}$/;
 const MAX_ISSUER_LENGTH = 512;
 const MAX_CLOCK_SKEW_SECONDS = 60;
 
+function awaitWithAbort(promise, signal) {
+  if (!signal) return Promise.resolve(promise);
+  if (signal.aborted) return Promise.reject(new Error('mcp_request_aborted'));
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(new Error('mcp_request_aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      value => { cleanup(); resolve(value); },
+      error => { cleanup(); reject(error); }
+    );
+  });
+}
+
 function readVerifiedClaims(value) {
   try {
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
@@ -80,7 +97,7 @@ export function createPrincipalContextAuthenticator({
     throw new TypeError('invalid_principal_authenticator_configuration');
   }
 
-  async function authenticateAuthorizationHeader(authorization) {
+  async function authenticateAuthorizationHeader(authorization, { signal } = {}) {
     if (typeof authorization !== 'string' || authorization.length > 8192) {
       throw new Error('bearer_credential_required');
     }
@@ -89,10 +106,20 @@ export function createPrincipalContextAuthenticator({
       throw new Error('invalid_bearer_authorization');
     }
 
+    if (signal !== undefined && (!signal || typeof signal.aborted !== 'boolean' ||
+        typeof signal.addEventListener !== 'function' || typeof signal.removeEventListener !== 'function')) {
+      throw new TypeError('invalid_authentication_abort_signal');
+    }
+    if (signal?.aborted) throw new Error('mcp_request_aborted');
     let verified;
     try {
-      verified = await verifyCredential(match[1]);
-    } catch {
+      // Pass the signal to provider adapters that can cancel network/key work,
+      // and stop awaiting promptly even when a provider cannot cancel it.
+      verified = await awaitWithAbort(verifyCredential(match[1], { signal }), signal);
+    } catch (error) {
+      if (signal?.aborted || error?.message === 'mcp_request_aborted') {
+        throw new Error('mcp_request_aborted');
+      }
       throw new Error('credential_verification_failed');
     }
     const claims = readVerifiedClaims(verified);

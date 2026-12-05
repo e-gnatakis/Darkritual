@@ -11,6 +11,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { assertAuthenticatedPrincipalContext } from '../core/principal-context.js';
 import { resolveMcpTenantContext } from './tenant-context.js';
 
+// Economy tool schemas accept small, bounded payloads; keep protocol-level
+// argument traversal bounded even if a future schema becomes more permissive.
+const MAX_TOOL_INPUT_ELEMENTS = 1024;
+
 const ALLOWED_OPTIONS = new Set([
   'authorization',
   'authenticator',
@@ -22,6 +26,23 @@ const ALLOWED_OPTIONS = new Set([
   'tenantAccessControl',
   'signal'
 ]);
+
+function awaitWithAbort(promise, signal) {
+  if (!signal) return Promise.resolve(promise);
+  if (signal.aborted) return Promise.reject(new Error('mcp_request_aborted'));
+  return new Promise((resolve, reject) => {
+    const cleanup = () => signal.removeEventListener('abort', onAbort);
+    const onAbort = () => {
+      cleanup();
+      reject(new Error('mcp_request_aborted'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve(promise).then(
+      value => { cleanup(); resolve(value); },
+      error => { cleanup(); reject(error); }
+    );
+  });
+}
 
 function readOptions(value) {
   try {
@@ -88,7 +109,11 @@ export async function createRequestScopedMcpServer(options) {
     if (signal?.aborted) throw new Error('mcp_request_aborted');
   };
   assertRequestActive();
-  const principalContext = await authenticator.authenticateAuthorizationHeader(authorization);
+  // Stop awaiting provider verification immediately when the client disconnects.
+  // The verifier still receives the signal and must honor it to cancel its own I/O.
+  const principalContext = await awaitWithAbort(
+    authenticator.authenticateAuthorizationHeader(authorization, { signal }), signal
+  );
   assertRequestActive();
   assertAuthenticatedPrincipalContext(principalContext, { clock });
 
@@ -98,8 +123,13 @@ export async function createRequestScopedMcpServer(options) {
   let selectedTenant = tenantSelection;
   if (tenantSelectionForRequest) {
     try {
-      selectedTenant = await tenantSelectionForRequest(principalContext);
-    } catch {
+      selectedTenant = await awaitWithAbort(
+        tenantSelectionForRequest(principalContext, { signal }), signal
+      );
+    } catch (error) {
+      if (signal?.aborted || error?.message === 'mcp_request_aborted') {
+        throw new Error('mcp_request_aborted');
+      }
       throw new Error('tenant_selection_callback_failed');
     }
   }
@@ -116,20 +146,20 @@ export async function createRequestScopedMcpServer(options) {
         !Object.hasOwn(selectedTenant, 'requestedTenantId')) {
       throw new Error('invalid_tenant_selection');
     }
-    tenantContext = await resolveMcpTenantContext({
+    tenantContext = await awaitWithAbort(resolveMcpTenantContext({
       principalContext,
       requestedTenantId: selectedTenant.requestedTenantId,
       minimumRole: selectedTenant.minimumRole ?? 'member',
       tenantAccessControl,
       clock
-    });
+    }), signal);
     assertRequestActive();
   }
 
   // Construct here, not in the transport singleton: each authenticated
   // session gets a new protocol server and an immutable trusted context.
   assertRequestActive();
-  const server = new McpServer(serverInfo);
+  const server = new McpServer(serverInfo, { maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS });
   const context = Object.freeze({ principalContext, tenantContext });
   try {
     const registration = registerTools(server, context);

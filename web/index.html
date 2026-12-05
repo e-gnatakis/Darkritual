@@ -19,7 +19,7 @@
 
       <div class="workspace-switcher">
         <span class="workspace-symbol">⌘</span>
-        <span><small>WORKSPACE</small><strong>Independent Lab</strong></span>
+        <span><small>WORKSPACE</small><strong id="sidebar-workspace-name">No workspace</strong></span>
         <span class="chevron">⌄</span>
       </div>
 
@@ -47,7 +47,7 @@
         </div>
         <div class="user-mini">
           <div class="avatar">DR</div>
-          <span><strong>Local preview</strong><small>No account connected</small></span>
+          <span><strong id="sidebar-account-name">Not connected</strong><small id="sidebar-account-status">OIDC identity required</small></span>
           <button class="icon-button" aria-label="Workspace options" title="Workspace options">···</button>
         </div>
       </div>
@@ -58,15 +58,17 @@
         <button class="mobile-menu icon-button" id="mobile-menu" aria-label="Open navigation">☰</button>
         <div class="breadcrumbs"><span>WORKSPACE</span><span class="crumb-separator">/</span><strong id="breadcrumb-current">OVERVIEW</strong></div>
         <div class="topbar-actions">
-          <span class="preview-pill"><span class="preview-dot"></span>PROTOTYPE · SAMPLE DATA</span>
-          <button class="icon-button help-button" data-action="guide" aria-label="About this preview" title="About this preview">?</button>
+          <span class="preview-pill"><span class="preview-dot"></span>LOCAL WORKBENCH · OIDC</span>
+          <select id="tenant-selector" class="tenant-selector" aria-label="Active workspace" hidden></select>
+          <button class="button subtle" id="account-connect" data-action="connect">Connect identity</button>
+          <button class="icon-button help-button" data-action="guide" aria-label="About DARK RITUAL" title="About DARK RITUAL">?</button>
         </div>
       </header>
 
       <section class="page-wrap">
         <div class="preview-notice">
           <span class="notice-icon">i</span>
-          <span><strong>Design preview.</strong> All activity and provider records are illustrative. No account, agent runtime, wallet, backend or funds are connected.</span>
+          <span><strong>Local beta workbench.</strong> Public marketplace data is read from the local backend. Sign in with your configured identity provider to create work, register agents and negotiate offers. No wallet or funds are connected.</span>
           <button data-action="dismiss-notice" aria-label="Dismiss notice">×</button>
         </div>
         <div id="page-content" aria-live="polite"></div>
