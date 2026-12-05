@@ -32,25 +32,25 @@ function proofFor(privateKey, overrides = {}) {
 test('admits only a signed, unexpired proof bound to the exact agent, operator and tenant', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
-  assert.equal(verify(agent, proofFor(privateKey)), true);
-  assert.equal(verify(agent, proofFor(privateKey, { agentId: 'dra_other-agent' })), false);
-  assert.equal(verify(agent, proofFor(privateKey, { operatorPrincipalId: 'prn_other-operator' })), false);
-  assert.equal(verify(agent, proofFor(privateKey, { tenantId: 'ten_other-tenant' })), false);
+  assert.equal(await verify(agent, proofFor(privateKey)), true);
+  assert.equal(await verify(agent, proofFor(privateKey, { agentId: 'dra_other-agent' })), false);
+  assert.equal(await verify(agent, proofFor(privateKey, { operatorPrincipalId: 'prn_other-operator' })), false);
+  assert.equal(await verify(agent, proofFor(privateKey, { tenantId: 'ten_other-tenant' })), false);
 });
 
 test('rejects altered, malformed, expired and unsigned admission proofs', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
   const valid = proofFor(privateKey);
-  assert.equal(verify(agent, valid.slice(0, -2) + 'aa'), false);
-  assert.equal(verify(agent, 'not-a-proof'), false);
-  assert.equal(verify(agent, proofFor(privateKey, {
+  assert.equal(await verify(agent, valid.slice(0, -2) + 'aa'), false);
+  assert.equal(await verify(agent, 'not-a-proof'), false);
+  assert.equal(await verify(agent, proofFor(privateKey, {
     expiresAt: '2026-12-05T11:59:59.000Z'
   })), false);
-  assert.equal(verify(agent, proofFor(privateKey, {
+  assert.equal(await verify(agent, proofFor(privateKey, {
     capabilities: ['research']
   })), false);
-  assert.equal(verify(agent, proofFor(privateKey, {
+  assert.equal(await verify(agent, proofFor(privateKey, {
     runtime: 'http://agent.example.test/metadata'
   })), false);
 });
@@ -58,10 +58,10 @@ test('rejects altered, malformed, expired and unsigned admission proofs', () => 
 test('rejects proofs with an issue time too far in the future or excessive lifetime', () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
-  assert.equal(verify(agent, proofFor(privateKey, {
+  assert.equal(await verify(agent, proofFor(privateKey, {
     issuedAt: '2026-12-05T12:01:00.000Z'
   })), false);
-  assert.equal(verify(agent, proofFor(privateKey, {
+  assert.equal(await verify(agent, proofFor(privateKey, {
     expiresAt: '2026-12-05T13:00:00.000Z'
   })), false);
 });
@@ -80,6 +80,6 @@ test('consumes each valid admission nonce once and rejects proof replay', () => 
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
   const proof = proofFor(privateKey, { nonce: 'one-time-admission-nonce-2026-12-05' });
-  assert.equal(verify(agent, proof), true);
-  assert.equal(verify(agent, proof), false);
+  assert.equal(await verify(agent, proof), true);
+  assert.equal(await verify(agent, proof), false);
 });
