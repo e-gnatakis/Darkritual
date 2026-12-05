@@ -4,12 +4,13 @@
  * Tokens and PKCE verifiers remain server-side; the browser receives only
  * an opaque HttpOnly session cookie. The in-memory store is local-beta only.
  */
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
 
 const PENDING_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_SESSION_TTL_MS = 60 * 60 * 1000;
 const COOKIE_NAME = 'dr_session';
+const STATE_COOKIE_NAME = 'dr_oidc_state';
 const SAFE_REDIRECT = '/';
 
 function randomToken(bytes = 32) {
@@ -38,9 +39,7 @@ function secureHttps(value) {
     return false;
   }
 }
-function cookieHeader(value, { secure, maxAge }) {
-  return `${COOKIE_NAME}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
-}
+function cookieHeader(name, value, { secure, maxAge }) {\n  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;\n}
 
 export function createOidcBrowserSession({
   issuer,
@@ -103,10 +102,10 @@ export function createOidcBrowserSession({
     url.searchParams.set('nonce', nonce);
     url.searchParams.set('code_challenge', sha256Base64Url(verifier));
     url.searchParams.set('code_challenge_method', 'S256');
-    return url.toString();
+    return Object.freeze({\n      url: url.toString(),\n      cookie: cookieHeader(STATE_COOKIE_NAME, browserBinding, { secure: secureCookies, maxAge: Math.floor(PENDING_TTL_MS / 1000) })\n    });
   }
 
-  async function completeCallback({ url, cookieHeader: _cookieHeader } = {}) {
+  async function completeCallback({ url, cookieHeader: requestCookieHeader } = {}) {
     const callback = new URL(url, redirectUri);
     const state = callback.searchParams.get('state');
     const code = callback.searchParams.get('code');
@@ -114,10 +113,7 @@ export function createOidcBrowserSession({
         callback.pathname !== new URL(redirectUri).pathname ||
         !state || state.length > 256 || !code || code.length > 4096 ||
         callback.searchParams.has('error')) throw new Error('oidc_callback_rejected');
-    const challenge = pending.get(state);
-    pending.delete(state);
-    const now = clock();
-    if (!challenge || challenge.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
+    const challenge = pending.get(state);\n    const browserBinding = parseCookies(requestCookieHeader).get(STATE_COOKIE_NAME);\n    if (!challenge || !browserBinding || browserBinding.length !== challenge.browserBinding.length ||\n        !timingSafeEqual(Buffer.from(browserBinding), Buffer.from(challenge.browserBinding))) {\n      throw new Error('oidc_state_invalid_or_expired');\n    }\n    pending.delete(state);\n    const now = clock();\n    if (!(now instanceof Date) || !Number.isFinite(now.getTime()) || challenge.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
 
     const provider = await metadata();
     const tokenBody = new URLSearchParams({
@@ -157,7 +153,7 @@ export function createOidcBrowserSession({
       expiresAt: tokenExpiry
     });
     return Object.freeze({
-      cookie: cookieHeader(sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - now.getTime()) / 1000) }),
+      cookies: [\n        cookieHeader(COOKIE_NAME, sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - now.getTime()) / 1000) }),\n        cookieHeader(STATE_COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 })\n      ],
       redirect: SAFE_REDIRECT,
       principalId: principal.id
     });
@@ -178,7 +174,7 @@ export function createOidcBrowserSession({
   function endSession(header) {
     const sessionId = parseCookies(header).get(COOKIE_NAME);
     if (sessionId) sessions.delete(sessionId);
-    return `${COOKIE_NAME}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureCookies ? '; Secure' : ''}`;
+    return cookieHeader(COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 });
   }
 
   return Object.freeze({ startLogin, completeCallback, authorizationHeaderFromCookie, endSession });
