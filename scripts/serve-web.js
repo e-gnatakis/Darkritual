@@ -14,6 +14,7 @@ import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
 import { createOidcPrincipalAuthenticator } from '../src/web/oidc-authenticator.js';
 import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
 import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
+import { createOidcBrowserSession } from '../src/web/oidc-browser-session.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -30,7 +31,7 @@ const MIME = new Map([
  * Create a local preview HTTP server with static-root confinement and safe defaults.
  * The caller controls the listening interface; the executable entry point binds only to loopback.
  */
-export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null, taskReader = null, browserApiHandler = null } = {}) {
+export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null, taskReader = null, browserApiHandler = null, oidcBrowserSession = null, browserOrigin = null } = {}) {
   if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
     throw new TypeError('invalid_ritual_read_only_client');
   }
@@ -43,6 +44,12 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
   if (browserApiHandler !== null && typeof browserApiHandler !== 'function') {
     throw new TypeError('invalid_authenticated_browser_api_handler');
   }
+  if (oidcBrowserSession !== null && (typeof oidcBrowserSession.startLogin !== 'function' || typeof oidcBrowserSession.completeCallback !== 'function' || typeof oidcBrowserSession.authorizationHeaderFromCookie !== 'function' || typeof oidcBrowserSession.endSession !== 'function')) {
+    throw new TypeError('invalid_oidc_browser_session');
+  }
+  if (browserOrigin !== null && (typeof browserOrigin !== 'string' || new URL(browserOrigin).origin !== browserOrigin)) {
+    throw new TypeError('invalid_browser_origin');
+  }
   // Resolve once and convert setup failure into a controlled unavailable response.
   const rootPromise = realpath(rootDir).catch(() => null);
   return createServer(async (request, response) => {
@@ -51,6 +58,63 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);
     } catch {
       response.writeHead(400, { 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
+
+    if (pathname === '/auth/login' && request.method === 'GET') {
+      if (!oidcBrowserSession) {
+        response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_provider_not_configured');
+        return;
+      }
+      try {
+        const location = await oidcBrowserSession.startLogin();
+        response.writeHead(302, { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        response.end();
+      } catch {
+        response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_provider_unavailable');
+      }
+      return;
+    }
+    if (pathname === '/auth/callback' && request.method === 'GET') {
+      if (!oidcBrowserSession) {
+        response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_provider_not_configured');
+        return;
+      }
+      try {
+        const result = await oidcBrowserSession.completeCallback({ url: request.url });
+        response.writeHead(302, {
+          Location: result.redirect,
+          'Set-Cookie': result.cookie,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer'
+        });
+        response.end();
+      } catch {
+        response.writeHead(400, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff' });
+        response.end('identity_callback_rejected');
+      }
+      return;
+    }
+    if (pathname === '/auth/logout' && request.method === 'POST') {
+      if (!oidcBrowserSession) {
+        response.writeHead(503, { 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+      if (!browserOrigin || request.headers.origin !== browserOrigin ||
+          request.headers['sec-fetch-site'] === 'cross-site') {
+        response.writeHead(403, { 'Cache-Control': 'no-store' });
+        response.end();
+        return;
+      }
+      response.writeHead(204, {
+        'Set-Cookie': oidcBrowserSession.endSession(request.headers.cookie),
+        'Cache-Control': 'no-store'
+      });
       response.end();
       return;
     }
@@ -91,7 +155,12 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
         const result = await browserApiHandler({
           method: request.method,
           path: pathname,
-          headers: request.headers,
+          headers: {
+            ...request.headers,
+            ...(oidcBrowserSession && !request.headers.authorization
+              ? { authorization: oidcBrowserSession.authorizationHeaderFromCookie(request.headers.cookie) ?? undefined }
+              : {})
+          },
           ...(request.method === 'POST' ? { body: parsed } : {})
         });
         const body = JSON.stringify(result.body);
@@ -361,13 +430,19 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       audience: process.env.DARK_RITUAL_OIDC_AUDIENCE,
       jwksUri: process.env.DARK_RITUAL_OIDC_JWKS_URI
     };
+    const oidcClientId = process.env.DARK_RITUAL_OIDC_CLIENT_ID;
+    const oidcRedirectUri = process.env.DARK_RITUAL_OIDC_REDIRECT_URI;
     const configuredOidcFields = Object.values(oidcSettings).filter(Boolean).length;
-    if (configuredOidcFields !== 0 && configuredOidcFields !== 3) {
+    const configuredBrowserLoginFields = [oidcClientId, oidcRedirectUri].filter(Boolean).length;
+    if ((configuredOidcFields !== 0 && configuredOidcFields !== 3) ||
+        (configuredBrowserLoginFields !== 0 && configuredBrowserLoginFields !== 2) ||
+        (configuredBrowserLoginFields === 2 && configuredOidcFields !== 3)) {
       throw new Error('incomplete_oidc_configuration');
     }
-    const browserApiHandler = configuredOidcFields === 3
+    const oidcAuthenticator = configuredOidcFields === 3 ? createOidcPrincipalAuthenticator(oidcSettings) : null;
+    const browserApiHandler = oidcAuthenticator
       ? createAuthenticatedBrowserApi({
-          authenticator: createOidcPrincipalAuthenticator(oidcSettings),
+          authenticator: oidcAuthenticator,
           services,
           resolveTenant: (principalContext, requestedTenantId) => resolveMcpTenantContext({
             principalContext,
@@ -376,8 +451,16 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
           })
         })
       : null;
+    const browserSession = oidcAuthenticator && configuredBrowserLoginFields === 2
+      ? createOidcBrowserSession({
+          issuer: oidcSettings.issuer, clientId: oidcClientId, redirectUri: oidcRedirectUri,
+          authenticator: oidcAuthenticator, secureCookies: true
+        })
+      : null;
     const server = createWebServer({
-      ritualReadOnlyClient, catalogueReader, taskReader, browserApiHandler
+      ritualReadOnlyClient, catalogueReader, taskReader, browserApiHandler,
+      oidcBrowserSession: browserSession,
+      browserOrigin: browserSession ? new URL(oidcRedirectUri).origin : null
     });
     server.listen(port, '127.0.0.1', () => {
       process.stdout.write(`DARK RITUAL local workbench listening on http://127.0.0.1:${port}\\n`);
