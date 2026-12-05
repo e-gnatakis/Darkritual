@@ -93,6 +93,39 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
     putPending(token, record) {
       return put('pending', token, record);
     },
+    async getPending(token, now = Date.now()) {
+      if (!Number.isSafeInteger(now)) throw new TypeError('invalid_oidc_store_clock');
+      const result = await query(
+        `SELECT encrypted_payload FROM ${TABLE}
+         WHERE token_hash = $1 AND kind = 'pending' AND expires_at > $2
+         LIMIT 1`,
+        [lookupHash('pending', token), new Date(now)]
+      );
+      const row = result?.rows?.[0];
+      if (!row) return null;
+      const record = decryptRecord('pending', row.encrypted_payload, key);
+      return record.expiresAt > now ? record : null;
+    },
+    async countPending(now = Date.now()) {
+      if (!Number.isSafeInteger(now)) throw new TypeError('invalid_oidc_store_clock');
+      const result = await query(
+        `SELECT COUNT(*)::int AS count FROM ${TABLE} WHERE kind = 'pending' AND expires_at > $1`,
+        [new Date(now)]
+      );
+      const count = Number(result?.rows?.[0]?.count ?? 0);
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error('invalid_oidc_store_count');
+      return count;
+    },
+    async countSessions(now = Date.now()) {
+      if (!Number.isSafeInteger(now)) throw new TypeError('invalid_oidc_store_clock');
+      const result = await query(
+        `SELECT COUNT(*)::int AS count FROM ${TABLE} WHERE kind = 'session' AND expires_at > $1`,
+        [new Date(now)]
+      );
+      const count = Number(result?.rows?.[0]?.count ?? 0);
+      if (!Number.isSafeInteger(count) || count < 0) throw new Error('invalid_oidc_store_count');
+      return count;
+    },
     async consumePending(token, now = Date.now()) {
       if (!Number.isSafeInteger(now)) throw new TypeError('invalid_oidc_store_clock');
       const result = await query(
