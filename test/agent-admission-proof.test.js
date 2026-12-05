@@ -75,3 +75,11 @@ test('requires a valid Ed25519 public key and clock configuration', () => {
     publicKey, clock: 'not-a-clock'
   }), /invalid_agent_admission_verifier_configuration/);
 });
+
+test('consumes each valid admission nonce once and rejects proof replay', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
+  const proof = proofFor(privateKey, { nonce: 'one-time-admission-nonce-2026-12-05' });
+  assert.equal(verify(agent, proof), true);
+  assert.equal(verify(agent, proof), false);
+});
