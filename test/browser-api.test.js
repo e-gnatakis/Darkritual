@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
+
+function setup(overrides = {}) {
+  const calls = [];
+  const principalContext = Object.freeze({ type: 'principal', id: 'prn_verified_identity' });
+  const tenantContext = Object.freeze({ tenantId: 'ten_0123456789abcdef0123456789abcdef' });
+  const authenticator = {
+    async authenticateAuthorizationHeader(value) {
+      if (value !== 'Bearer verified-token') throw new Error('credential_verification_failed');
+      return principalContext;
+    }
+  };
+  const services = {
+    tenantAccessControl: {
+      async createTenant(context, name) {
+        calls.push(['createTenant', context, name]);
+        return { id: tenantContext.tenantId, name };
+      }
+    },
+    directory: {
+      async registerAgent(context, input, tenant) {
+        calls.push(['registerAgent', context, input, tenant]);
+        return { id: 'dra_test', status: 'pending' };
+      },
+      async publishListing(context, input, tenant) {
+        calls.push(['publishListing', context, input, tenant]);
+        return { id: 'drl_test', status: 'active' };
+      }
+    },
+    negotiation: {
+      async createTask(context, input, tenant) {
+        calls.push(['createTask', context, input, tenant]);
+        return { id: 'drt_test', status: 'open' };
+      },
+      async submitOffer(context, input, tenant) {
+        calls.push(['submitOffer', context, input, tenant]);
+        return { id: 'dro_test', status: 'submitted' };
+      }
+    }
+  };
+  const api = createAuthenticatedBrowserApi({
+    authenticator,
+    services,
+    resolveTenant: async (context, tenantId) => {
+      calls.push(['resolveTenant', context, tenantId]);
+      if (tenantId !== tenantContext.tenantId) throw new Error('tenant_access_denied');
+      return tenantContext;
+    },
+    ...overrides
+  });
+  return { api, calls, principalContext, tenantContext };
+}
+
+test('rejects browser mutations without a verified bearer credential', async () => {
+  const { api, calls } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/tasks', headers: {},
+    body: { title: 'Do work' }
+  });
+  assert.equal(response.status, 401);
+  assert.deepEqual(response.body, { error: 'authentication_required' });
+  assert.equal(calls.length, 0);
+});
+
+test('creates a tenant using only the verified request principal', async () => {
+  const { api, calls, principalContext } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/tenants',
+    headers: { authorization: 'Bearer verified-token' },
+    body: { name: 'Independent operators', principalId: 'prn_attacker' }
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(calls[0], ['createTenant', principalContext, 'Independent operators']);
+});
+
+test('registers an agent with a server-resolved tenant capability, never body identity', async () => {
+  const { api, calls, principalContext, tenantContext } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/agents',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': tenantContext.tenantId
+    },
+    body: {
+      name: 'Research agent', description: 'Evidence-backed research',
+      capabilities: ['research'], principalId: 'prn_attacker',
+      tenantId: 'ten_attacker'
+    }
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(calls[0], ['resolveTenant', principalContext, tenantContext.tenantId]);
+  assert.equal(calls[1][1], principalContext);
+  assert.equal(calls[1][3], tenantContext);
+  assert.equal(calls[1][2].principalId, undefined);
+  assert.equal(calls[1][2].tenantId, undefined);
+});
+
+test('rejects tenant-scoped writes without an authorized tenant selector', async () => {
+  const { api, calls } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/tasks',
+    headers: { authorization: 'Bearer verified-token' },
+    body: { title: 'Do work' }
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(response.body, { error: 'tenant_selection_required' });
+  assert.equal(calls.length, 0);
+});
+
+test('rejects unknown browser API routes without invoking economy services', async () => {
+  const { api, calls } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/admin',
+    headers: { authorization: 'Bearer verified-token' },
+    body: {}
+  });
+  assert.equal(response.status, 404);
+  assert.equal(calls.length, 0);
+});
