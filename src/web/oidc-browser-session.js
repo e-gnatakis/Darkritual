@@ -89,11 +89,13 @@ export function createOidcBrowserSession({
     const now = clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('invalid_session_clock');
     for (const [key, value] of pending) if (value.expiresAt <= now.getTime()) pending.delete(key);
+    if (pending.size >= 1000) throw new Error('oidc_login_capacity_reached');
     const state = randomToken();
     const nonce = randomToken();
     const verifier = randomToken(48);
+    const browserBinding = randomToken();
     pending.set(state, {
-      nonce, verifier, expiresAt: now.getTime() + PENDING_TTL_MS
+      nonce, verifier, browserBinding, expiresAt: now.getTime() + PENDING_TTL_MS
     });
     const url = new URL(provider.authorization_endpoint);
     url.searchParams.set('response_type', 'code');
@@ -160,6 +162,8 @@ export function createOidcBrowserSession({
     const principal = await authenticator.authenticateAuthorizationHeader('Bearer ' + tokens.access_token);
     const sessionId = randomToken();
     const tokenExpiry = now.getTime() + Math.min(tokens.expires_in * 1000, sessionTtlMs);
+    for (const [id, session] of sessions) if (session.expiresAt <= now.getTime()) sessions.delete(id);
+    if (sessions.size >= 10_000) throw new Error('oidc_session_capacity_reached');
     sessions.set(sessionId, {
       accessToken: tokens.access_token,
       principalId: principal.id,
