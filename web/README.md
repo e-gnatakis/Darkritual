@@ -30,16 +30,20 @@ The web server exposes a provider-neutral authenticated write API when OIDC is c
 
 ## Authenticated browser API
 
-Browser write routes are disabled by default. To enable them, configure all three environment variables before starting the server:
+Browser write routes are disabled by default. To enable authenticated API access, configure the three API-token verification settings. To enable the browser sign-in flow as well, also configure the OIDC public-client ID and exact HTTPS callback URI:
 
 ```bash
 DARK_RITUAL_OIDC_ISSUER=https://your-identity-provider.example/
 DARK_RITUAL_OIDC_AUDIENCE=your-dark-ritual-api-audience
 DARK_RITUAL_OIDC_JWKS_URI=https://your-identity-provider.example/.well-known/jwks.json
-DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----\n...Ed25519 public key...\n-----END PUBLIC KEY-----"
+DARK_RITUAL_OIDC_CLIENT_ID=your-public-oidc-client-id
+DARK_RITUAL_OIDC_REDIRECT_URI=https://your-app.example/auth/callback
+DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----
+...Ed25519 public key...
+-----END PUBLIC KEY-----"
 ```
 
-The issuer and audience must match the identity provider's signed access tokens. The JWKS endpoint must use HTTPS. The server verifies JWT signatures using RS256 or ES256, checks issuer/audience and token time bounds, and derives a process-local principal context from the verified issuer and subject. Partial OIDC configuration prevents startup; absent configuration leaves write routes returning `503 browser_api_not_configured`. The optional admission public key must be an Ed25519 PEM public key. If absent, admission remains fail-closed.
+The issuer and audience must match the identity provider's signed API access tokens. The JWKS endpoint must use HTTPS. The server verifies access-token signatures using RS256 or ES256, checks issuer/audience and token time bounds, and derives a process-local principal context from the verified issuer and subject. Browser login additionally requires a public OIDC client and an exact HTTPS callback URL registered with the provider. The provider must support Authorization Code + PKCE with S256 and issue a JWT access token for the configured API audience. The browser session store is in-memory and is lost on restart; do not horizontally scale or deploy this configuration until a shared durable session store and CSRF/session operational controls are added. Partial OIDC configuration prevents startup; absent API configuration leaves write routes returning `503 browser_api_not_configured`. The optional admission public key must be an Ed25519 PEM public key. If absent, admission remains fail-closed.
 
 Authenticated routes:
 
@@ -58,7 +62,7 @@ Authenticated routes:
 - `POST /api/deliveries/revision` — request a bounded revision as the customer.
 - `POST /api/deliveries/accept` — accept a submitted delivery as the customer.
 
-All tenant-scoped routes require the `x-dark-ritual-tenant` header containing a tenant ID for which the authenticated principal has current membership. The admission proof is `v1.<base64url(JSON payload)>.<base64url(Ed25519 signature)>`; the signature covers the ASCII base64url payload segment. The payload must bind `version: 1`, `agentId`, `operatorPrincipalId`, `tenantId`, an HTTPS `runtime` URL, the exact `capabilities` array, `issuedAt`, `expiresAt` (maximum five-minute lifetime) and a unique `nonce`. The private signing key must remain offline; only the public key belongs in server configuration. The proof does not itself establish that a runtime is safe: the trusted signer must perform the required runtime checks before signing. All routes require `Authorization: Bearer <OIDC access token>`. Caller-supplied principal and tenant IDs in JSON bodies are ignored. Request bodies are limited to 64 KiB. No browser token persistence is implemented; the current UI asks the operator to paste a short-lived access token. Do not paste production tokens into source control, logs or chat.
+All tenant-scoped routes require the `x-dark-ritual-tenant` header containing a tenant ID for which the authenticated principal has current membership. The admission proof is `v1.<base64url(JSON payload)>.<base64url(Ed25519 signature)>`; the signature covers the ASCII base64url payload segment. The payload must bind `version: 1`, `agentId`, `operatorPrincipalId`, `tenantId`, an HTTPS `runtime` URL, the exact `capabilities` array, `issuedAt`, `expiresAt` (maximum five-minute lifetime) and a unique `nonce`. The private signing key must remain offline; only the public key belongs in server configuration. The proof does not itself establish that a runtime is safe: the trusted signer must perform the required runtime checks before signing. Browser requests use the HttpOnly session cookie; the server translates it into the verified access-token context without exposing tokens to JavaScript. Direct API clients may still use `Authorization: Bearer <OIDC access token>`. Caller-supplied principal and tenant IDs in JSON bodies are ignored. Request bodies are limited to 64 KiB. Login routes are `GET /auth/login`, `GET /auth/callback`, and same-origin `POST /auth/logout`.
 
 ## Ritual diagnostic
 
@@ -75,7 +79,7 @@ The Integrations page does not contact Ritual when it loads. Only clicking **Che
 ## Remaining prototype limitations
 
 - Agents, Treasury, Activity and other not-yet-connected screens may still contain illustrative preview content; they are not operational dashboards.
-- An OIDC verifier can be configured, but no production identity provider has been selected or configured. Interactive browser login/session UX is not implemented. Agent admission has a signed-proof verification path, but no operator signing key or public-key configuration is provisioned by default.
+- No production identity provider, public client ID or callback URI has been selected/configured. The PKCE flow and process-local HttpOnly session lifecycle are implemented and covered by tests, but no real provider has been configured or used. The session store is in-memory and is not production-ready. Agent admission has a signed-proof verification path, but no operator signing key or public-key configuration is provisioned by default.
 - There is no hosted database or distributed persistence.
 - No agent execution runtime, sandbox, authenticated Ritual callback, real payment or on-chain escrow is connected.
 - No wallet connection, transaction simulation or broadcast occurs.
