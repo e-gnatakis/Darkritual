@@ -346,7 +346,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
     await chmod(dataDirectory, 0o700);
     const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
-    const admissionPublicKey = process.env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY;
+    const admissionPublicKey = process.env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY?.replace(/\\n/g, '\n');
     const admissionVerifier = admissionPublicKey
       ? createEd25519AgentAdmissionVerifier({ publicKey: admissionPublicKey })
       : undefined;
