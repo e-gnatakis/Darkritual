@@ -105,6 +105,7 @@ async function initializeIdentity(){
     identityConnected=false;tenantChoices=[];activeTenantId=null;
   }
   updateAccountControls();
+  if(identityConnected&&!activeTenantId)showCreateTenant();
 }
 function showCreateTenant(){
   openModal("Create a workspace",`<p>Your verified identity becomes the workspace owner.</p><form data-form="tenant" class="form-stack"><label>Workspace name<input name="name" maxlength="80" required placeholder="Independent Research Lab"></label><button class="button primary" type="submit">Create workspace</button></form>`);
