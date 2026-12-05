@@ -124,6 +124,14 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
     const authenticatedApiRequest = (request.method === 'POST' && browserApiRoutes.has(pathname)) ||
       (request.method === 'GET' && (pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
     if (authenticatedApiRequest) {
+      const hasSessionCookie = Boolean(oidcBrowserSession && request.headers.cookie?.split(';').some(part => part.trim().startsWith('dr_session=')));
+      if (request.method === 'POST' && hasSessionCookie &&
+          (!browserOrigin || request.headers.origin !== browserOrigin ||
+           request.headers['sec-fetch-site'] === 'cross-site')) {
+        response.writeHead(403, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(JSON.stringify({ error: 'same_origin_required' }));
+        return;
+      }
       if (!browserApiHandler) {
         const body = JSON.stringify({ error: 'browser_api_not_configured' });
         response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
