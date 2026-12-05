@@ -12,9 +12,7 @@ const now = new Date('2026-12-05T12:00:00.000Z');
 async function fixture() {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwk = await exportJWK(publicKey);
-  jwk.kid = 'oidc-test-key';
-  jwk.alg = 'RS256';
-  jwk.use = 'sig';
+  Object.assign(jwk, { kid: 'oidc-test-key', alg: 'RS256', use: 'sig' });
   const jwks = createLocalJWKSet({ keys: [jwk] });
   const calls = [];
   let nonce = null;
@@ -32,16 +30,13 @@ async function fixture() {
     calls.push({ url: String(url), options });
     if (String(url) === 'https://identity.example.test/.well-known/openid-configuration') {
       return { ok: true, json: async () => ({
-        issuer,
-        authorization_endpoint: 'https://identity.example.test/authorize',
-        token_endpoint: 'https://identity.example.test/token',
-        jwks_uri: 'https://identity.example.test/jwks'
+        issuer, authorization_endpoint: 'https://identity.example.test/authorize',
+        token_endpoint: 'https://identity.example.test/token', jwks_uri: 'https://identity.example.test/jwks'
       }) };
     }
     if (String(url) === 'https://identity.example.test/token') {
       const body = new URLSearchParams(options.body);
-      const verifier = body.get('code_verifier');
-      expectedChallenge = createHash('sha256').update(verifier).digest('base64url');
+      expectedChallenge = createHash('sha256').update(body.get('code_verifier')).digest('base64url');
       assert.equal(body.get('code'), 'one-time-code');
       assert.equal(body.get('client_id'), clientId);
       assert.equal(body.get('redirect_uri'), redirectUri);
@@ -61,9 +56,7 @@ async function fixture() {
   };
   const sessions = createOidcBrowserSession({
     issuer, clientId, redirectUri, authenticator, fetchImpl,
-    jwksResolver: () => jwks,
-    clock: () => new Date(now),
-    secureCookies: true
+    jwksResolver: () => jwks, clock: () => new Date(now), secureCookies: true
   });
   return {
     sessions, calls, authenticatorCalls,
@@ -74,9 +67,10 @@ async function fixture() {
   };
 }
 
-test('uses state, nonce and S256 PKCE, then creates an opaque HttpOnly session cookie', async () => {
+test('uses browser-bound state, nonce and S256 PKCE before creating an opaque HttpOnly session', async () => {
   const f = await fixture();
-  const authorizationUrl = new URL(await f.sessions.startLogin());
+  const login = await f.sessions.startLogin();
+  const authorizationUrl = new URL(login.url);
   assert.equal(authorizationUrl.origin, 'https://identity.example.test');
   assert.equal(authorizationUrl.pathname, '/authorize');
   assert.equal(authorizationUrl.searchParams.get('response_type'), 'code');
@@ -85,54 +79,62 @@ test('uses state, nonce and S256 PKCE, then creates an opaque HttpOnly session c
   assert.equal(authorizationUrl.searchParams.get('code_challenge_method'), 'S256');
   assert.match(authorizationUrl.searchParams.get('state'), /^[A-Za-z0-9_-]{40,}$/);
   assert.match(authorizationUrl.searchParams.get('nonce'), /^[A-Za-z0-9_-]{40,}$/);
+  assert.match(login.cookie, /^dr_oidc_state=[A-Za-z0-9_-]{40,}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
   f.setNonce(authorizationUrl.searchParams.get('nonce'));
   f.setIdToken(await f.signedIdToken());
 
   const result = await f.sessions.completeCallback({
-    url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state')
+    url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
+    cookieHeader: login.cookie.split(';')[0]
   });
   assert.equal(result.redirect, '/');
   assert.equal(result.principalId, 'prn_test_operator');
-  assert.match(result.cookie, /^dr_session=[A-Za-z0-9_-]{40,}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
-  assert.equal(f.sessions.authorizationHeaderFromCookie('other=x; ' + result.cookie.split(';')[0]), 'Bearer ' + 'a'.repeat(48));
+  assert.match(result.cookies[0], /^dr_session=[A-Za-z0-9_-]{40,}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
+  assert.match(result.cookies[1], /^dr_oidc_state=;.*Max-Age=0/);
+  assert.equal(f.sessions.authorizationHeaderFromCookie('other=x; ' + result.cookies[0].split(';')[0]), 'Bearer ' + 'a'.repeat(48));
   assert.equal(f.authenticatorCalls.length, 1);
   assert.equal(f.getChallenge(), authorizationUrl.searchParams.get('code_challenge'));
   assert.equal(f.calls[1].options.redirect, 'error');
   assert.equal(f.calls[1].options.method, 'POST');
-  assert.equal(f.sessions.endSession(result.cookie.split(';')[0]).includes('Max-Age=0'), true);
-  assert.equal(f.sessions.authorizationHeaderFromCookie(result.cookie.split(';')[0]), null);
+  assert.equal(f.sessions.endSession(result.cookies[0].split(';')[0]).includes('Max-Age=0'), true);
+  assert.equal(f.sessions.authorizationHeaderFromCookie(result.cookies[0].split(';')[0]), null);
 });
 
-test('rejects callback state replay and unknown state before exchanging a code', async () => {
+test('rejects unknown, replayed and browser-unbound callback state before exchanging a code', async () => {
   const f = await fixture();
-  const authorizationUrl = new URL(await f.sessions.startLogin());
+  const login = await f.sessions.startLogin();
+  const authorizationUrl = new URL(login.url);
   const callback = redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state');
   await assert.rejects(f.sessions.completeCallback({ url: redirectUri + '?code=one-time-code&state=unknown' }), /oidc_state_invalid_or_expired/);
+  await assert.rejects(f.sessions.completeCallback({ url: callback, cookieHeader: 'dr_oidc_state=attacker-controlled' }), /oidc_state_invalid_or_expired/);
   f.setNonce(authorizationUrl.searchParams.get('nonce'));
   f.setIdToken(await f.signedIdToken());
-  await f.sessions.completeCallback({ url: callback });
-  await assert.rejects(f.sessions.completeCallback({ url: callback }), /oidc_state_invalid_or_expired/);
+  await f.sessions.completeCallback({ url: callback, cookieHeader: login.cookie.split(';')[0] });
+  await assert.rejects(f.sessions.completeCallback({ url: callback, cookieHeader: login.cookie.split(';')[0] }), /oidc_state_invalid_or_expired/);
 });
 
 test('rejects an ID token with a mismatched nonce and does not create a session', async () => {
   const f = await fixture();
-  const authorizationUrl = new URL(await f.sessions.startLogin());
+  const login = await f.sessions.startLogin();
+  const authorizationUrl = new URL(login.url);
   f.setIdToken(await f.signedIdToken('wrong-nonce'));
   await assert.rejects(f.sessions.completeCallback({
-    url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state')
+    url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
+    cookieHeader: login.cookie.split(';')[0]
   }));
   assert.equal(f.sessions.authorizationHeaderFromCookie('dr_session=not-a-valid-session-id'), null);
 });
 
 test('rejects callback origin/path substitution and OAuth error callbacks', async () => {
   const f = await fixture();
-  const authorizationUrl = new URL(await f.sessions.startLogin());
+  const login = await f.sessions.startLogin();
+  const authorizationUrl = new URL(login.url);
   const state = authorizationUrl.searchParams.get('state');
   await assert.rejects(f.sessions.completeCallback({ url: 'https://attacker.example/auth/callback?code=x&state=' + state }), /oidc_callback_rejected/);
   await assert.rejects(f.sessions.completeCallback({ url: redirectUri + '?error=access_denied&state=' + state }), /oidc_callback_rejected/);
 });
 
-test('refuses insecure endpoints, malformed configuration and non-HTTPS cookies in production defaults', async () => {
+test('refuses insecure endpoints and malformed configuration', async () => {
   const authenticator = { authenticateAuthorizationHeader: async () => ({ id: 'prn_test' }) };
   assert.throws(() => createOidcBrowserSession({
     issuer: 'http://identity.example.test/', clientId, redirectUri, authenticator
