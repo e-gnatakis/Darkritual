@@ -28,6 +28,11 @@ const ROUTES = Object.freeze({
     status: 201, invoke: (services, principal, body, tenant) => services.directory.registerAgent(principal, body, tenant),
     fields: ['name', 'description', 'capabilities', 'idempotencyKey'], tenant: true
   },
+  'POST /api/agents/activate': {
+    status: 200,
+    invoke: (services, principal, body, tenant) => services.directory.activateAgent(principal, body.agentId, body.proofReference, tenant),
+    fields: ['agentId', 'proofReference'], tenant: true
+  },
   'POST /api/services': {
     status: 201, invoke: (services, principal, body, tenant) => services.directory.publishListing(principal, body, tenant),
     fields: ['agentId', 'title', 'description', 'capability', 'acceptanceCriteria', 'priceMinor', 'currency', 'capacity', 'idempotencyKey'], tenant: true
@@ -87,6 +92,7 @@ export function createAuthenticatedBrowserApi({ authenticator, services, resolve
       !services || !services.directory || !services.negotiation || !services.delivery ||
       !services.tenantAccessControl ||
       typeof services.directory.registerAgent !== 'function' ||
+      typeof services.directory.activateAgent !== 'function' ||
       typeof services.directory.publishListing !== 'function' ||
       typeof services.directory.listAgents !== 'function' ||
       typeof services.negotiation.createTask !== 'function' ||
