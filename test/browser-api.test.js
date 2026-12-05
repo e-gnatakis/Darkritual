@@ -46,6 +46,20 @@ function setup(overrides = {}) {
       },
       async rejectOffer(context, offerId, tenant) { calls.push(['rejectOffer', context, offerId, tenant]); return { id: offerId, status: 'rejected' }; },
       async getTaskForPrincipal(context, taskId, tenant) { calls.push(['getTaskForPrincipal', context, taskId, tenant]); return { id: taskId, offers: [] }; }
+    },
+    delivery: {
+      async submitDelivery(context, taskId, input, tenant) {
+        calls.push(['submitDelivery', context, taskId, input, tenant]);
+        return { id: 'drd_test', status: 'submitted' };
+      },
+      async requestRevision(context, taskId, reason, key, tenant) {
+        calls.push(['requestRevision', context, taskId, reason, key, tenant]);
+        return { taskId, status: 'in_progress' };
+      },
+      async acceptDelivery(context, taskId, key, tenant) {
+        calls.push(['acceptDelivery', context, taskId, key, tenant]);
+        return { taskId, status: 'accepted' };
+      }
     }
   };
   const api = createAuthenticatedBrowserApi({
