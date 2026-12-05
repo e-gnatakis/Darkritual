@@ -35,8 +35,8 @@ function safeHttpsUrl(value) {
  * v1.<base64url(UTF-8 JSON payload)>.<base64url(Ed25519 signature over encoded payload)>
  * Payload binds agentId, operatorPrincipalId, tenantId, capabilities and runtime.
  */
-export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => new Date() } = {}) {
-  if (typeof clock !== 'function') {
+export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => new Date(), nonceStore } = {}) {
+  if (typeof clock !== 'function' || (nonceStore !== undefined && typeof nonceStore.consumeNonce !== 'function')) {
     throw new TypeError('invalid_agent_admission_verifier_configuration');
   }
   let key;
@@ -50,7 +50,7 @@ export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => n
   }
 
   const consumedNonces = new Map();
-  return function verifyAgentAdmission(agent, proofReference) {
+  return async function verifyAgentAdmission(agent, proofReference) {
     try {
       if (!isRecord(agent) || typeof proofReference !== 'string' ||
           proofReference.length > 2048) return false;
@@ -91,6 +91,9 @@ export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => n
           expiresAt <= now.getTime() ||
           expiresAt <= issuedAt ||
           expiresAt - issuedAt > MAX_PROOF_LIFETIME_MS) return false;
+      if (nonceStore) {
+        return await nonceStore.consumeNonce(payload.nonce, expiresAt, now.getTime()) === true;
+      }
       for (const [nonce, expiry] of consumedNonces) {
         if (expiry <= now.getTime()) consumedNonces.delete(nonce);
       }
