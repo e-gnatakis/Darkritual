@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
+import { createEd25519AgentAdmissionProof, createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
 
 const now = new Date('2026-12-05T12:00:00.000Z');
 const agent = {
@@ -99,4 +99,33 @@ test('delegates one-time nonce consumption to a shared durable store when config
   const proof = proofFor(privateKey, { nonce: 'shared-store-admission-nonce-2026' });
   assert.equal(await verify(agent, proof), true);
   assert.equal(await verify(agent, proof), false);
+});
+
+test('creates a short-lived signed admission proof accepted by the independent verifier', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const proof = createEd25519AgentAdmissionProof({
+    privateKey,
+    agent,
+    runtime: 'https://agent.example.test/.well-known/dark-ritual',
+    clock: () => now
+  });
+  assert.match(proof, /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{80,100}$/);
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
+  assert.equal(await verify(agent, proof), true);
+  assert.equal(await verify(agent, proof), false);
+});
+
+test('rejects invalid signing keys, runtime URLs and excessive proof lifetimes', () => {
+  const { privateKey } = generateKeyPairSync('ed25519');
+  assert.throws(() => createEd25519AgentAdmissionProof({
+    privateKey: 'not a private key', agent,
+    runtime: 'https://agent.example.test/runtime', clock: () => now
+  }), /invalid_agent_admission_proof_configuration/);
+  assert.throws(() => createEd25519AgentAdmissionProof({
+    privateKey, agent, runtime: 'http://agent.example.test/runtime', clock: () => now
+  }), /invalid_agent_admission_proof_configuration/);
+  assert.throws(() => createEd25519AgentAdmissionProof({
+    privateKey, agent, runtime: 'https://agent.example.test/runtime',
+    lifetimeMs: 60 * 60 * 1000, clock: () => now
+  }), /invalid_agent_admission_proof_configuration/);
 });
