@@ -21,6 +21,16 @@ export function createOidcPrincipalAuthenticator({
       typeof clock !== 'function') {
     throw new TypeError('invalid_oidc_authenticator_configuration');
   }
+  let issuerUrl;
+  try {
+    issuerUrl = new URL(issuer);
+  } catch {
+    throw new TypeError('invalid_oidc_authenticator_configuration');
+  }
+  if (issuerUrl.protocol !== 'https:' || issuerUrl.username || issuerUrl.password ||
+      issuerUrl.search || issuerUrl.hash) {
+    throw new TypeError('invalid_oidc_authenticator_configuration');
+  }
 
   let trustedJwks;
   if (jwksResolver !== undefined) {
