@@ -54,7 +54,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
-    const browserWriteRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers']);
+    const browserWriteRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept']);
     if (request.method === 'POST' && browserWriteRoutes.has(pathname)) {
       if (!browserApiHandler) {
         const body = JSON.stringify({ error: 'browser_api_not_configured' });
