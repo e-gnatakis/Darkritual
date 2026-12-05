@@ -84,3 +84,29 @@ test('rejects callback failures and logout requests without same-origin validati
   assert.equal(acceptedLogout.status, 204);
   assert.match(acceptedLogout.headers.get('set-cookie'), /Max-Age=0/);
 });
+
+test('requires exact same-origin validation for cookie-authenticated state-changing API requests', async t => {
+  const f = await serverFixture(t);
+  const denied = await fetch(f.base + '/api/tenants', {
+    method: 'POST',
+    headers: {
+      Cookie: 'dr_session=opaque-session',
+      Origin: 'https://attacker.example',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ name: 'forged' })
+  });
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), { error: 'same_origin_required' });
+
+  const allowed = await fetch(f.base + '/api/tenants', {
+    method: 'POST',
+    headers: {
+      Cookie: 'dr_session=opaque-session',
+      Origin: 'https://app.example.test',
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ name: 'trusted' })
+  });
+  assert.equal(allowed.status, 200);
+});
