@@ -48,13 +48,14 @@ export function createOidcBrowserSession({
   redirectUri,
   authenticator,
   fetchImpl = globalThis.fetch,
+  jwksResolver,
   clock = () => new Date(),
   secureCookies = true,
   sessionTtlMs = DEFAULT_SESSION_TTL_MS
 } = {}) {
   if (!secureHttps(issuer) || typeof clientId !== 'string' || !/^[A-Za-z0-9._~-]{1,255}$/.test(clientId) ||
       !secureHttps(redirectUri) || typeof authenticator?.authenticateAuthorizationHeader !== 'function' ||
-      typeof fetchImpl !== 'function' || typeof clock !== 'function' ||
+      typeof fetchImpl !== 'function' || (jwksResolver !== undefined && typeof jwksResolver !== 'function') || typeof clock !== 'function' ||
       !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs < 60_000 || sessionTtlMs > 86_400_000) {
     throw new TypeError('invalid_oidc_browser_session_configuration');
   }
@@ -140,7 +141,7 @@ export function createOidcBrowserSession({
         tokens.expires_in > 86_400 || (tokens.token_type && tokens.token_type.toLowerCase() !== 'bearer')) {
       throw new Error('oidc_token_response_rejected');
     }
-    if (!jwks) jwks = createRemoteJWKSet(new URL(provider.jwks_uri), {
+    if (!jwks) jwks = jwksResolver ? jwksResolver(provider) : createRemoteJWKSet(new URL(provider.jwks_uri), {
       timeoutDuration: 5000, cooldownDuration: 30_000, cacheMaxAge: 300_000
     });
     await jwtVerify(tokens.id_token, jwks, {
