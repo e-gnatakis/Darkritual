@@ -91,13 +91,13 @@ test('uses browser-bound state, nonce and S256 PKCE before creating an opaque Ht
   assert.equal(result.principalId, 'prn_test_operator');
   assert.match(result.cookies[0], /^dr_session=[A-Za-z0-9_-]{40,}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
   assert.match(result.cookies[1], /^dr_oidc_state=;.*Max-Age=0/);
-  assert.equal(f.sessions.authorizationHeaderFromCookie('other=x; ' + result.cookies[0].split(';')[0]), 'Bearer ' + 'a'.repeat(48));
+  assert.equal(await f.sessions.authorizationHeaderFromCookie('other=x; ' + result.cookies[0].split(';')[0]), 'Bearer ' + 'a'.repeat(48));
   assert.equal(f.authenticatorCalls.length, 1);
   assert.equal(f.getChallenge(), authorizationUrl.searchParams.get('code_challenge'));
   assert.equal(f.calls[1].options.redirect, 'error');
   assert.equal(f.calls[1].options.method, 'POST');
-  assert.equal(f.sessions.endSession(result.cookies[0].split(';')[0]).every(value => value.includes('Max-Age=0')), true);
-  assert.equal(f.sessions.authorizationHeaderFromCookie(result.cookies[0].split(';')[0]), null);
+  assert.equal((await f.sessions.endSession(result.cookies[0].split(';')[0])).every(value => value.includes('Max-Age=0')), true);
+  assert.equal(await f.sessions.authorizationHeaderFromCookie(result.cookies[0].split(';')[0]), null);
 });
 
 test('rejects unknown, replayed and browser-unbound callback state before exchanging a code', async () => {
@@ -122,7 +122,7 @@ test('rejects an ID token with a mismatched nonce and does not create a session'
     url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
     cookieHeader: login.cookie.split(';')[0]
   }));
-  assert.equal(f.sessions.authorizationHeaderFromCookie('dr_session=not-a-valid-session-id'), null);
+  assert.equal(await f.sessions.authorizationHeaderFromCookie('dr_session=not-a-valid-session-id'), null);
 });
 
 test('rejects callback origin/path substitution and OAuth error callbacks', async () => {
