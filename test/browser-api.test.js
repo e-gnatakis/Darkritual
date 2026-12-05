@@ -14,6 +14,7 @@ function setup(overrides = {}) {
   };
   const services = {
     tenantAccessControl: {
+      async listTenants(context) { calls.push(['listTenants', context]); return [{ id: tenantContext.tenantId, name: 'Test' }]; },
       async createTenant(context, name) {
         calls.push(['createTenant', context, name]);
         return { id: tenantContext.tenantId, name };
@@ -27,7 +28,8 @@ function setup(overrides = {}) {
       async publishListing(context, input, tenant) {
         calls.push(['publishListing', context, input, tenant]);
         return { id: 'drl_test', status: 'active' };
-      }
+      },
+      async listAgents(input) { calls.push(['listAgents', input]); return [{ id: 'dra_test', status: 'pending' }]; }
     },
     negotiation: {
       async createTask(context, input, tenant) {
@@ -41,7 +43,9 @@ function setup(overrides = {}) {
       async acceptOffer(context, offerId, idempotencyKey, tenant) {
         calls.push(['acceptOffer', context, offerId, idempotencyKey, tenant]);
         return { id: 'drc_test', status: 'accepted_pending_funding' };
-      }
+      },
+      async rejectOffer(context, offerId, tenant) { calls.push(['rejectOffer', context, offerId, tenant]); return { id: offerId, status: 'rejected' }; },
+      async getTaskForPrincipal(context, taskId, tenant) { calls.push(['getTaskForPrincipal', context, taskId, tenant]); return { id: taskId, offers: [] }; }
     }
   };
   const api = createAuthenticatedBrowserApi({
@@ -138,4 +142,38 @@ test('accepts a provider offer as the authenticated customer and preserves pendi
   assert.equal(response.status, 201);
   assert.deepEqual(response.body.data, { id: 'drc_test', status: 'accepted_pending_funding' });
   assert.deepEqual(calls[1], ['acceptOffer', principalContext, 'dro_offer_1', 'accept-1', tenantContext]);
+});
+
+
+test('lists only tenants belonging to the authenticated principal', async () => {
+  const { api, calls, principalContext } = setup();
+  const response = await api({ method: 'GET', path: '/api/tenants', headers: { authorization: 'Bearer verified-token' } });
+  assert.equal(response.status, 200);
+  assert.equal(response.body.data[0].id, 'ten_0123456789abcdef0123456789abcdef');
+  assert.deepEqual(calls[0], ['listTenants', principalContext]);
+});
+
+test('loads a private task only after server-side tenant membership resolution', async () => {
+  const { api, calls, principalContext, tenantContext } = setup();
+  const taskId = 'drt_12345678-1234-1234-1234-123456789abc';
+  const response = await api({
+    method: 'GET', path: '/api/tasks/' + taskId,
+    headers: { authorization: 'Bearer verified-token', 'x-dark-ritual-tenant': tenantContext.tenantId }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(calls[0], ['resolveTenant', principalContext, tenantContext.tenantId]);
+  assert.deepEqual(calls[1], ['getTaskForPrincipal', principalContext, taskId, tenantContext]);
+});
+
+test('submits provider delivery evidence through authenticated delivery service', async () => {
+  const { api, calls, principalContext, tenantContext } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/deliveries',
+    headers: { authorization: 'Bearer verified-token', 'x-dark-ritual-tenant': tenantContext.tenantId },
+    body: { taskId: 'drt_12345678-1234-1234-1234-123456789abc', summary: 'Completed', evidenceRefs: ['https://example.test/evidence'], idempotencyKey: 'delivery-1' }
+  });
+  assert.equal(response.status, 201);
+  assert.equal(calls[1][0], 'submitDelivery');
+  assert.equal(calls[1][1], principalContext);
+  assert.equal(calls[1][4], tenantContext);
 });
