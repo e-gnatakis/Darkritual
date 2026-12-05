@@ -142,7 +142,8 @@ export function createOidcBrowserSession({
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' },
       body: tokenBody,
-      redirect: 'error'
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000)
     });
     if (!tokenResponse.ok) throw new Error('oidc_token_exchange_failed');
     const tokens = await tokenResponse.json();
@@ -161,13 +162,17 @@ export function createOidcBrowserSession({
       clockTolerance: 60, nonce: challenge.nonce
     })).payload;
     if (idClaims.nonce !== challenge.nonce || typeof idClaims.sub !== 'string' || !idClaims.sub ||
+        (idClaims.azp !== undefined && idClaims.azp !== clientId) ||
         (Array.isArray(idClaims.aud) && idClaims.aud.length > 1 && idClaims.azp !== clientId)) {
       throw new Error('oidc_id_token_claims_rejected');
     }
     const principal = await authenticator.authenticateAuthorizationHeader('Bearer ' + tokens.access_token);
+    if (!principal || typeof principal.id !== 'string') throw new Error('oidc_access_token_principal_rejected');
+    const sessionNow = clock();
+    if (!(sessionNow instanceof Date) || !Number.isFinite(sessionNow.getTime())) throw new Error('invalid_session_clock');
     const sessionId = randomToken();
-    const tokenExpiry = now.getTime() + Math.min(tokens.expires_in * 1000, sessionTtlMs);
-    for (const [id, session] of sessions) if (session.expiresAt <= now.getTime()) sessions.delete(id);
+    const tokenExpiry = sessionNow.getTime() + Math.min(tokens.expires_in * 1000, sessionTtlMs);
+    for (const [id, session] of sessions) if (session.expiresAt <= sessionNow.getTime()) sessions.delete(id);
     if (sessions.size >= 10_000) throw new Error('oidc_session_capacity_reached');
     sessions.set(sessionId, {
       accessToken: tokens.access_token,
