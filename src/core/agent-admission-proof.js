@@ -3,7 +3,7 @@
  * Verifies operator-signed agent runtime admission attestations.
  * The signing key stays offline; the service receives only the Ed25519 public key.
  */
-import { createPublicKey, verify as verifySignature } from 'node:crypto';
+import { createPrivateKey, createPublicKey, randomBytes, sign as signProof, verify as verifySignature } from 'node:crypto';
 
 const PROOF_PATTERN = /^v1\.([A-Za-z0-9_-]{1,1800})\.([A-Za-z0-9_-]{80,100})$/;
 const CAPABILITY_PATTERN = /^[a-z][a-z0-9-]{1,63}$/;
@@ -28,6 +28,54 @@ function safeHttpsUrl(value) {
   } catch {
     return false;
   }
+}
+
+/**
+ * Create an operator-signed admission attestation. Keep the private key in an
+ * offline operator environment; never expose this helper through public APIs.
+ */
+export function createEd25519AgentAdmissionProof({
+  privateKey, agent, runtime, clock = () => new Date(),
+  lifetimeMs = MAX_PROOF_LIFETIME_MS
+} = {}) {
+  let key;
+  try {
+    key = privateKey?.type === 'private' ? privateKey : createPrivateKey(privateKey);
+  } catch {
+    throw new TypeError('invalid_agent_admission_proof_configuration');
+  }
+  if (key.asymmetricKeyType !== 'ed25519' || typeof clock !== 'function' ||
+      !isRecord(agent) || typeof agent.id !== 'string' || !agent.id ||
+      typeof agent.operatorPrincipalId !== 'string' || !agent.operatorPrincipalId ||
+      (agent.tenantId !== undefined && agent.tenantId !== null &&
+        (typeof agent.tenantId !== 'string' || !agent.tenantId)) ||
+      !Array.isArray(agent.capabilities) || agent.capabilities.length < 1 ||
+      agent.capabilities.length > 12 ||
+      agent.capabilities.some(value => typeof value !== 'string' || !CAPABILITY_PATTERN.test(value)) ||
+      new Set(agent.capabilities).size !== agent.capabilities.length ||
+      !safeHttpsUrl(runtime) ||
+      !Number.isSafeInteger(lifetimeMs) || lifetimeMs < 1_000 ||
+      lifetimeMs > MAX_PROOF_LIFETIME_MS) {
+    throw new TypeError('invalid_agent_admission_proof_configuration');
+  }
+  const now = clock();
+  if (!(now instanceof Date) || !Number.isFinite(now.getTime())) {
+    throw new TypeError('invalid_agent_admission_proof_configuration');
+  }
+  const payload = {
+    version: 1,
+    agentId: agent.id,
+    operatorPrincipalId: agent.operatorPrincipalId,
+    tenantId: agent.tenantId ?? null,
+    runtime,
+    capabilities: [...agent.capabilities].sort(),
+    issuedAt: now.toISOString(),
+    expiresAt: new Date(now.getTime() + lifetimeMs).toISOString(),
+    nonce: randomBytes(24).toString('base64url')
+  };
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const signature = signProof(null, Buffer.from(encoded, 'ascii'), key).toString('base64url');
+  return `v1.${encoded}.${signature}`;
 }
 
 /**
