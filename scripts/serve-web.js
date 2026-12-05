@@ -112,7 +112,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
         return;
       }
       response.writeHead(204, {
-        'Set-Cookie': oidcBrowserSession.endSession(request.headers.cookie),
+        'Set-Cookie': await oidcBrowserSession.endSession(request.headers.cookie),
         'Cache-Control': 'no-store'
       });
       response.end();
@@ -166,7 +166,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
           headers: {
             ...request.headers,
             ...(oidcBrowserSession && !request.headers.authorization
-              ? { authorization: oidcBrowserSession.authorizationHeaderFromCookie(request.headers.cookie) ?? undefined }
+              ? { authorization: await oidcBrowserSession.authorizationHeaderFromCookie(request.headers.cookie) ?? undefined }
               : {})
           },
           ...(request.method === 'POST' ? { body: parsed } : {})
