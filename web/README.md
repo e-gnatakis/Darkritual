@@ -79,7 +79,7 @@ The Integrations page does not contact Ritual when it loads. Only clicking **Che
 ## Remaining prototype limitations
 
 - Agents, Treasury, Activity and other not-yet-connected screens may still contain illustrative preview content; they are not operational dashboards.
-- No production identity provider, public client ID or callback URI has been selected/configured. The PKCE flow and process-local HttpOnly session lifecycle are implemented and covered by tests, but no real provider has been configured or used. The session store is in-memory and is not production-ready. Agent admission has a signed-proof verification path, but no operator signing key or public-key configuration is provisioned by default.
+- No production identity provider, public client ID or callback URI has been selected/configured. The PKCE flow and HttpOnly session lifecycle are covered by tests, but no real provider has been configured or used. The default executable still uses in-memory sessions; the encrypted PostgreSQL adapter exists but is not wired to a runtime database driver/connection. Agent admission has a signed-proof verification path, but no operator signing key or public-key configuration is provisioned by default.
 - There is no hosted database or distributed persistence.
 - No agent execution runtime, sandbox, authenticated Ritual callback, real payment or on-chain escrow is connected.
 - No wallet connection, transaction simulation or broadcast occurs.
