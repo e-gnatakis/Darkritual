@@ -62,3 +62,19 @@ test('rejects JWTs with the wrong issuer or audience', async t => {
     /credential_verification_failed/
   );
 });
+
+
+test('rejects non-HTTPS production OIDC issuers and JWKS endpoints', async () => {
+  const { publicKey } = await generateKeyPair('RS256');
+  const jwk = await exportJWK(publicKey);
+  assert.throws(() => createOidcPrincipalAuthenticator({
+    issuer: 'http://identity.example.test/',
+    audience: 'dark-ritual-browser-api',
+    jwksResolver: createLocalJWKSet({ keys: [jwk] })
+  }), /invalid_oidc_authenticator_configuration/);
+  assert.throws(() => createOidcPrincipalAuthenticator({
+    issuer: 'https://identity.example.test/',
+    audience: 'dark-ritual-browser-api',
+    jwksUri: 'http://identity.example.test/jwks'
+  }), /invalid_oidc_jwks_uri/);
+});
