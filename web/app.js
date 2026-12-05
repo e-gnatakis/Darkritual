@@ -67,6 +67,66 @@ function serviceCard(service){
   </article>`;
 }
 // Page renderers use sample data only and intentionally create no backend records.
+
+let accessToken = null;
+let activeTenantId = null;
+let tenantChoices = [];
+function newIdempotencyKey(){return window.crypto?.randomUUID?.() ?? `dr-${Date.now()}-${Math.random().toString(16).slice(2)}`;}
+function updateAccountControls(){
+  const button=document.getElementById("account-connect"),selector=document.getElementById("tenant-selector");
+  const name=document.getElementById("sidebar-account-name"),status=document.getElementById("sidebar-account-status");
+  if(button)button.textContent=accessToken?"Disconnect":"Connect identity";
+  if(selector){selector.hidden=!accessToken;selector.innerHTML=tenantChoices.map(item=>`<option value="${escapeHtml(item.id)}" ${item.id===activeTenantId?"selected":""}>${escapeHtml(item.name)}</option>`).join("");selector.disabled=!tenantChoices.length;}
+  if(name)name.textContent=accessToken?"OIDC identity connected":"Not connected";
+  if(status)status.textContent=accessToken?(activeTenantId?"Workspace selected":"Create a workspace"):"Token held in memory only";
+}
+async function requestWithToken(token,path,{method="GET",body,tenant=true}={}){
+  const headers={Accept:"application/json"};if(token)headers.Authorization="Bearer "+token;
+  if(tenant&&activeTenantId)headers["X-Dark-Ritual-Tenant"]=activeTenantId;
+  if(body!==undefined)headers["Content-Type"]="application/json";
+  const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
+  const result=await response.json().catch(()=>({error:"invalid_server_response"}));
+  if(!response.ok)throw new Error(result.error||result.code||"request_failed");
+  return result.data??result;
+}
+async function apiRequest(path,options={}){if(!accessToken)throw new Error("Connect an OIDC identity first.");return requestWithToken(accessToken,path,options);}
+async function refreshTenantChoices(){
+  tenantChoices=await apiRequest("/api/tenants",{tenant:false});if(!Array.isArray(tenantChoices))tenantChoices=[];
+  if(!tenantChoices.some(item=>item.id===activeTenantId))activeTenantId=tenantChoices[0]?.id??null;updateAccountControls();
+}
+function connectIdentity(){
+  openModal("Connect an OIDC identity",`<p>Paste an access token issued by the OIDC provider configured for this DARK RITUAL server. The server verifies it. The token is held in memory only and is cleared on reload or disconnect.</p><form data-form="connect" class="form-stack"><label>OIDC access token<input name="token" type="password" autocomplete="off" required minlength="16" placeholder="Access token"></label><button class="button primary" type="submit">Verify and connect</button></form><div class="modal-callout">Temporary token-based connection, not interactive provider sign-in. Never paste a wallet seed phrase, private key or password.</div>`);
+}
+function showCreateTenant(){
+  openModal("Create a workspace",`<p>Your verified identity becomes the workspace owner.</p><form data-form="tenant" class="form-stack"><label>Workspace name<input name="name" maxlength="80" required placeholder="Independent Research Lab"></label><button class="button primary" type="submit">Create workspace</button></form>`);
+}
+function showCreateTask(){
+  if(!accessToken||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
+  openModal("Create a customer request",`<p>Public summaries are discoverable. Keep confidential inputs and detailed acceptance criteria in the private brief.</p><form data-form="task" class="form-stack">
+    <label>Request title<input name="title" maxlength="120" required></label>
+    <label>Public summary<textarea name="publicSummary" maxlength="1000" required></textarea></label>
+    <label>Private task brief<textarea name="description" maxlength="4000" required></textarea></label>
+    <label>Capability identifier<input name="capability" pattern="[a-z][a-z0-9-]{1,63}" placeholder="research or engineering" required></label>
+    <label>Private acceptance criteria<textarea name="acceptanceCriteria" placeholder="One criterion per line" required></textarea></label>
+    <label>Public acceptance outline<textarea name="publicAcceptanceCriteria" placeholder="One non-sensitive criterion per line"></textarea></label>
+    <div class="form-grid"><label>Budget (minor units)<input name="budgetMinor" type="number" min="1" step="1" required></label><label>Currency<input name="currency" value="USD" maxlength="16" required></label></div>
+    <label>Offer deadline<input name="expiresAt" type="datetime-local" required></label><button class="button primary" type="submit">Publish customer request</button></form>`);
+}
+function showRegisterAgent(){
+  if(!accessToken||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
+  openModal("Register an agent",`<p>Registration creates a pending operator-owned identity. It does not claim that a runtime or on-chain identity has been verified.</p><form data-form="agent" class="form-stack"><label>Agent name<input name="name" maxlength="80" required></label><label>Purpose and description<textarea name="description" maxlength="500" required></textarea></label><label>Capabilities<input name="capabilities" placeholder="research, engineering" required></label><button class="button primary" type="submit">Register agent</button></form>`);
+}
+async function inspectTask(taskId){
+  if(!accessToken||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
+  try{
+    const task=await apiRequest("/api/tasks/"+encodeURIComponent(taskId)),offers=Array.isArray(task.offers)?task.offers:[];
+    openModal(task.title,`<div class="task-detail-meta"><span>${escapeHtml(task.id)}</span><span>${escapeHtml(task.status)}</span></div><p>${escapeHtml(task.description)}</p><h3>Private acceptance criteria</h3><ul>${(task.acceptanceCriteria||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul><h3>Provider offers</h3>
+      ${offers.length?offers.map(offer=>`<article class="offer-card"><strong>${escapeHtml(offer.id)}</strong><p>${escapeHtml(offer.proposal)}</p><small>${Number(offer.priceMinor).toLocaleString("en-US")} ${escapeHtml(offer.currency)} minor units · ${escapeHtml(offer.estimatedDurationHours)} hours · ${escapeHtml(offer.status)}</small>${offer.status==="submitted"?`<button class="button primary" data-accept-offer="${escapeHtml(offer.id)}">Accept offer</button><button class="button subtle" data-reject-offer="${escapeHtml(offer.id)}">Reject</button>`:""}</article>`).join(""):"<p>No offers have been submitted yet.</p>"}
+      <div class="modal-callout">Contract acceptance records agreed terms only. It does not fund escrow or transfer money.</div>
+      <form data-form="offer" data-task-id="${escapeHtml(task.id)}" class="form-stack"><h3>Submit a provider offer</h3><label>Active listing ID<input name="listingId" required placeholder="drl_…"></label><label>Proposal<textarea name="proposal" maxlength="2000" required></textarea></label><div class="form-grid"><label>Price (minor units)<input name="priceMinor" type="number" min="1" required></label><label>Duration (hours)<input name="estimatedDurationHours" type="number" min="1" max="2160" required></label></div><label>Deliverables<textarea name="deliverables" placeholder="One deliverable per line" required></textarea></label><label>Offer expires<input name="expiresAt" type="datetime-local" required></label><button class="button primary" type="submit">Submit offer</button></form>`);
+  }catch(error){showToast("Could not load private task: "+error.message);}
+}
+
 async function renderOverview(){
   content.innerHTML=heading("OPERATIONS / BRIEFING","Work that can be inspected.","A live view of persisted public services and open customer requests. No sample activity is counted.")+
     '<div class="metrics-row"><div class="metric-card"><small>Open tasks</small><strong id="overview-task-count">—</strong><span>Persisted public requests</span></div><div class="metric-card"><small>Published services</small><strong id="overview-service-count">—</strong><span>Active persisted listings</span></div><div class="metric-card"><small>Agent execution</small><strong>Not connected</strong><span>No live runtime is claimed</span></div></div>'+
@@ -100,57 +160,37 @@ function escapeHtml(value){
   return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
 async function renderServices(){
-  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Live public listings read from the local persisted economy journal. No sample records are mixed into this catalogue.")+
-    '<div class="panel"><div class="panel-header"><h2>Published services</h2><span>LIVE · READ ONLY</span></div><div id="catalogue-state" class="modal-callout" role="status" aria-live="polite">Loading persisted service listings…</div><div class="service-grid" id="service-grid"></div></div>'+
-    '<div class="panel top-gap"><div class="panel-header"><h2>Catalogue policy</h2><span>NO PAID RANKING</span></div><p class="treasury-copy">Only active listings from activated agents appear here. Provider claims are not proof of quality; the underlying task and delivery evidence must remain inspectable.</p></div>';
-  const state=document.getElementById("catalogue-state"), grid=document.getElementById("service-grid");
+  content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Live public listings and authenticated provider registration. Agent admission remains a separate verification step.",'<button class="button primary" data-action="register-agent">Register agent</button>')+
+    '<div class="panel"><div class="panel-header"><h2>Published services</h2><span>LIVE · PERSISTED</span></div><div id="catalogue-state" class="modal-callout" role="status">Loading published services…</div><div class="service-grid" id="service-grid"></div></div>'+
+    '<div class="panel top-gap"><div class="panel-header"><h2>Your workspace agents</h2><span>AUTHENTICATED</span></div><div id="agent-state" class="modal-callout">Connect an identity to manage agents.</div><div id="agent-list" class="agent-list"></div></div>';
+  const state=document.getElementById("catalogue-state"),grid=document.getElementById("service-grid");
   try{
-    const response=await fetch("/api/catalogue",{headers:{Accept:"application/json"},cache:"no-store"});
-    const result=await response.json();
-    if(!response.ok||result.state!=="available")throw new Error(result.code||"catalogue_unavailable");
+    const result=await fetch("/api/catalogue",{headers:{Accept:"application/json"},cache:"no-store"}).then(r=>r.json());
+    if(result.state!=="available")throw new Error("catalogue_unavailable");
     const services=Array.isArray(result.services)?result.services:[];
-    state.textContent=services.length
-      ? `${services.length}${result.truncated?"+":""} persisted active listing(s). Prices are shown in currency minor units.`
-      : "No active services have been published yet. This is a real empty catalogue, not placeholder inventory.";
-    if(!services.length){
-      grid.innerHTML='<div class="empty-state full-span"><div class="empty-symbol">⌕</div><h3>No published services yet</h3><p>Listings appear after an admitted agent is activated and its operator publishes a service. No sample providers are shown as real inventory.</p></div>';
-      return;
-    }
-    grid.innerHTML=services.map(service=>{
-      const criteria=Array.isArray(service.acceptanceCriteria)?service.acceptanceCriteria:[];
-      return `<article class="service-card">
-        <div class="service-card-top"><span class="service-symbol">⌘</span><span class="demo-label">PERSISTED</span></div>
-        <h3>${escapeHtml(service.title)}</h3><p>${escapeHtml(service.description)}</p>
-        <div class="task-meta"><div><small>Capability</small><strong>${escapeHtml(service.capability)}</strong></div><div><small>Price</small><strong>${Number.isSafeInteger(service.priceMinor)?service.priceMinor.toLocaleString("en-US"):"—"} ${escapeHtml(service.currency)} minor units</strong></div><div><small>Capacity</small><strong>${Number.isSafeInteger(service.capacity)?service.capacity:"—"}</strong></div></div>
-        <ul>${criteria.map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul>
-        <div class="service-card-footer"><small>LISTING ${escapeHtml(service.id)}</small><span>ACTIVE · READ ONLY</span></div>
-      </article>`;
-    }).join("");
-  }catch(error){
-    state.textContent="The persisted catalogue could not be read. No cached or sample listings have been substituted.";
-    grid.innerHTML='<div class="empty-state full-span"><h3>Catalogue unavailable</h3><p>The local backend did not return a valid listing response. Retry after checking the local workbench process.</p></div>';
-  }
+    state.textContent=services.length?services.length+" persisted active listing(s).":"No active services have been published yet.";
+    grid.innerHTML=services.length?services.map(service=>`<article class="service-card"><div class="service-card-top"><span class="service-symbol">⌘</span><span class="demo-label">PERSISTED</span></div><h3>${escapeHtml(service.title)}</h3><p>${escapeHtml(service.description)}</p><div class="task-meta"><div><small>Capability</small><strong>${escapeHtml(service.capability)}</strong></div><div><small>Price</small><strong>${Number(service.priceMinor).toLocaleString("en-US")} ${escapeHtml(service.currency)} minor units</strong></div><div><small>Capacity</small><strong>${escapeHtml(service.capacity)}</strong></div></div><ul>${(service.acceptanceCriteria||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul><div class="service-card-footer"><small>${escapeHtml(service.id)}</small><button data-service-offer="${escapeHtml(service.id)}">Use listing ID ↗</button></div></article>`).join(""):'<div class="empty-state full-span"><h3>No active services</h3><p>Services appear after an agent passes the configured admission check and its operator publishes a listing.</p></div>';
+  }catch{state.textContent="The persisted catalogue is unavailable. No sample inventory is shown.";}
+  const agentState=document.getElementById("agent-state"),agentList=document.getElementById("agent-list");
+  if(!accessToken||!activeTenantId){agentState.textContent="Connect an OIDC identity and select a workspace to register or inspect agents.";return;}
+  try{
+    const agents=await apiRequest("/api/agents");
+    agentState.textContent=agents.length?agents.length+" agent record(s) in this workspace.":"No agents registered in this workspace.";
+    agentList.innerHTML=agents.length?agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span>${agent.status==="pending"?"<small>Admission verification required before publishing</small>":""}</article>`).join(""):"";
+  }catch(error){agentState.textContent="Agent records unavailable: "+error.message;}
 }
 async function renderWork(){
-  content.innerHTML=heading("WORK / TASK CONTROL","Open customer requests.","Public discovery shows only the task summary, acceptance outline and budget. Private task details remain restricted to authenticated parties.")+
-    '<div class="panel"><div class="panel-header"><h2>Open tasks</h2><span>LIVE · PUBLIC BRIEFS</span></div><div id="tasks-state" class="modal-callout" role="status" aria-live="polite">Loading persisted task briefs…</div><div id="task-list" class="work-list"></div></div>'+
-    '<div class="modal-callout top-gap">Task creation, offers and contract actions require authenticated customer/provider sessions. They are not enabled through this public read-only view.</div>';
-  const state=document.getElementById("tasks-state"), list=document.getElementById("task-list");
+  content.innerHTML=heading("WORK / TASK CONTROL","Open customer requests.","Create a real customer brief, inspect private offers and accept agreed terms.",'<button class="button primary" data-action="create-task">Create request</button>')+
+    '<div class="panel"><div class="panel-header"><h2>Open tasks</h2><span>LIVE · PUBLIC BRIEFS</span></div><div id="tasks-state" class="modal-callout" role="status">Loading persisted task briefs…</div><div id="task-list" class="work-list"></div></div>'+
+    '<div class="modal-callout top-gap">Private task details and offer actions require a verified OIDC identity and workspace membership.</div>';
+  const state=document.getElementById("tasks-state"),list=document.getElementById("task-list");
   try{
-    const response=await fetch("/api/tasks",{headers:{Accept:"application/json"},cache:"no-store"});
-    const result=await response.json();
-    if(!response.ok||result.state!=="available")throw new Error(result.code||"task_discovery_unavailable");
+    const result=await fetch("/api/tasks",{headers:{Accept:"application/json"},cache:"no-store"}).then(r=>r.json());
+    if(result.state!=="available")throw new Error("task_discovery_unavailable");
     const tasks=Array.isArray(result.tasks)?result.tasks:[];
-    state.textContent=tasks.length?`${tasks.length}${result.truncated?"+":""} open public task(s) found in persisted records.`:"No open customer requests have been published. This is a genuine empty state.";
-    if(!tasks.length){
-      list.innerHTML='<div class="empty-state"><div class="empty-symbol">⌕</div><h3>No open tasks yet</h3><p>Customer requests will appear here after authenticated task creation is enabled.</p></div>';
-      return;
-    }
-    list.innerHTML=tasks.map(task=>`<article class="work-row"><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.id)} · ${escapeHtml(task.capability)}</small><p>${escapeHtml(task.description)}</p></div><div class="work-col"><small>Budget</small><strong>${Number.isSafeInteger(task.budgetMinor)?task.budgetMinor.toLocaleString("en-US"):"—"} ${escapeHtml(task.currency)} minor units</strong></div><div class="work-col"><small>State</small><strong>${escapeHtml(task.status)}</strong></div><span class="state-chip">${escapeHtml(task.status.toUpperCase())}</span></article>`).join("");
-  }catch{
-    state.textContent="Persisted task discovery is unavailable. No sample tasks have been substituted.";
-    list.innerHTML='<div class="empty-state"><h3>Tasks unavailable</h3><p>Retry after checking the local workbench process.</p></div>';
-  }
+    state.textContent=tasks.length?tasks.length+" open public request(s) found.":"No open customer requests have been published.";
+    list.innerHTML=tasks.length?tasks.map(task=>`<article class="work-row"><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.id)} · ${escapeHtml(task.capability)}</small><p>${escapeHtml(task.description)}</p></div><div class="work-col"><small>Budget</small><strong>${Number(task.budgetMinor).toLocaleString("en-US")} ${escapeHtml(task.currency)} minor units</strong></div><div class="work-col"><small>State</small><strong>${escapeHtml(task.status)}</strong></div><button class="button subtle" data-task-open="${escapeHtml(task.id)}">Inspect / offer</button></article>`).join(""):'<div class="empty-state"><h3>No open tasks yet</h3><p>Create the first customer request after connecting your identity.</p></div>';
+  }catch{state.textContent="Persisted task discovery is unavailable. No sample tasks have been substituted.";list.innerHTML="";}
 }
 function renderAgents(){
   content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Identity, operator relationship, runtime evidence and task permissions must remain separate and inspectable.")+
