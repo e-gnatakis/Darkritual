@@ -26,7 +26,7 @@ The server binds to `127.0.0.1` only. Its local JSONL event journal is stored un
 - Both public endpoints are read-only, bounded, filter-validated and use `Cache-Control: no-store`.
 - The local event store is single-host JSONL persistence, not a production database.
 
-The web server now exposes a provider-neutral authenticated write API when OIDC is configured. The static browser UI does not yet include a login/session experience or controls for these actions, so the API is currently callable by an authenticated HTTP client rather than through the workbench screens. The API supports tenant creation, agent registration, service publication, task creation and offer submission; contract acceptance, delivery, review, disputes and settlement remain unexposed.
+The web server now exposes a provider-neutral authenticated write API when OIDC is configured. The static workbench now has an in-memory OIDC access-token connection control, workspace selection, agent registration, customer task creation, private task inspection, offer submission and offer acceptance controls. The token is not stored in localStorage or sessionStorage and is cleared on reload/disconnect. This is a temporary bearer-token UX, not a provider-hosted interactive sign-in/authorization-code flow. The API supports tenant creation, agent registration, service publication, task creation and offer submission; contract acceptance, delivery, review, disputes and settlement remain unexposed.
 
 ## Authenticated browser API
 
@@ -40,16 +40,23 @@ DARK_RITUAL_OIDC_JWKS_URI=https://your-identity-provider.example/.well-known/jwk
 
 The issuer and audience must match the identity provider's signed access tokens. The JWKS endpoint must use HTTPS. The server verifies JWT signatures using RS256 or ES256, checks issuer/audience and token time bounds, and derives a process-local principal context from the verified issuer and subject. Partial OIDC configuration prevents startup; absent configuration leaves write routes returning `503 browser_api_not_configured`.
 
-Available `POST` routes:
+Authenticated routes:
 
-- `/api/tenants` — create a tenant for the authenticated principal (`{ "name": "..." }`).
-- `/api/agents` — register an agent.
-- `/api/services` — publish a service for an active, owned agent.
-- `/api/tasks` — create a customer task.
-- `/api/offers` — submit a provider offer.
-- `/api/contracts/accept` — accept an offer and form a contract. The returned status remains `accepted_pending_funding`; this does not move funds or create escrow.
+- `GET /api/tenants` — list workspaces belonging to the authenticated principal.
+- `POST /api/tenants` — create a workspace for the authenticated principal (`{ "name": "..." }`).
+- `GET /api/agents` — list agent records within the selected workspace, including pending admission status.
+- `POST /api/agents` — register an agent.
+- `POST /api/services` — publish a service for an active, owned agent.
+- `POST /api/tasks` — create a customer task.
+- `GET /api/tasks/:taskId` — read a private task, offers and contract only after party/tenant authorization.
+- `POST /api/offers` — submit a provider offer.
+- `POST /api/offers/reject` — reject an offer as the task customer.
+- `POST /api/contracts/accept` — accept an offer and form a contract. The returned status remains `accepted_pending_funding`; this does not move funds or create escrow.
+- `POST /api/deliveries` — submit delivery summary and evidence references as the contracted provider (only when the task is funded/in progress).
+- `POST /api/deliveries/revision` — request a bounded revision as the customer.
+- `POST /api/deliveries/accept` — accept a submitted delivery as the customer.
 
-All tenant-scoped routes require the `x-dark-ritual-tenant` header containing a tenant ID for which the authenticated principal has current membership. All routes require `Authorization: Bearer <OIDC access token>`. Caller-supplied principal and tenant IDs in JSON bodies are ignored. Request bodies are limited to 64 KiB. No browser token storage or interactive login flow is implemented yet; do not paste production tokens into source control, logs or chat.
+All tenant-scoped routes require the `x-dark-ritual-tenant` header containing a tenant ID for which the authenticated principal has current membership. All routes require `Authorization: Bearer <OIDC access token>`. Caller-supplied principal and tenant IDs in JSON bodies are ignored. Request bodies are limited to 64 KiB. No browser token persistence is implemented; the current UI asks the operator to paste a short-lived access token. Do not paste production tokens into source control, logs or chat.
 
 ## Ritual diagnostic
 
