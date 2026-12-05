@@ -13,6 +13,7 @@ import { RitualReadOnlyClient } from '../src/ritual/read-only-client.js';
 import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
 import { createOidcPrincipalAuthenticator } from '../src/web/oidc-authenticator.js';
 import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
+import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -54,7 +55,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
-    const browserApiRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
+    const browserApiRoutes = new Set(['/api/tenants', '/api/agents', '/api/agents/activate', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
     const privateTaskRoute = pathname.startsWith('/api/tasks/drt_') && /^[a-f0-9-]{36}$/.test(pathname.slice('/api/tasks/drt_'.length));
     const authenticatedApiRequest = (request.method === 'POST' && browserApiRoutes.has(pathname)) ||
       (request.method === 'GET' && (pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
@@ -345,7 +346,11 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
     await chmod(dataDirectory, 0o700);
     const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
-    const services = createAuthenticatedEconomyServices({ eventStore });
+    const admissionPublicKey = process.env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY;
+    const admissionVerifier = admissionPublicKey
+      ? createEd25519AgentAdmissionVerifier({ publicKey: admissionPublicKey })
+      : undefined;
+    const services = createAuthenticatedEconomyServices({ eventStore, ...(admissionVerifier ? { admissionVerifier } : {}) });
     const catalogueReader = filters => services.directory.listListings(filters);
     const taskReader = filters => services.negotiation.listOpenTasks(filters);
 
