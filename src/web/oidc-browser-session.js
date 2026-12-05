@@ -69,7 +69,7 @@ export function createOidcBrowserSession({
     if (!metadataPromise) {
       metadataPromise = (async () => {
         const discoveryUrl = new URL('.well-known/openid-configuration', issuer.endsWith('/') ? issuer : issuer + '/');
-        const response = await fetchImpl(discoveryUrl, { headers: { Accept: 'application/json' }, redirect: 'error' });
+        const response = await fetchImpl(discoveryUrl, { headers: { Accept: 'application/json' }, redirect: 'error', signal: AbortSignal.timeout(5000) });
         if (!response.ok) throw new Error('oidc_discovery_failed');
         const data = await response.json();
         if (!data || data.issuer !== issuer || !secureHttps(data.authorization_endpoint) ||
@@ -147,7 +147,7 @@ export function createOidcBrowserSession({
     if (!tokenResponse.ok) throw new Error('oidc_token_exchange_failed');
     const tokens = await tokenResponse.json();
     if (!tokens || typeof tokens.access_token !== 'string' || tokens.access_token.length < 16 ||
-        tokens.access_token.length > 8192 || typeof tokens.id_token !== 'string' ||
+        tokens.access_token.length > 8192 || typeof tokens.id_token !== 'string' || tokens.id_token.length > 8192 ||
         !Number.isFinite(tokens.expires_in) || tokens.expires_in < 1 ||
         tokens.expires_in > 86_400 || (tokens.token_type !== undefined &&
           (typeof tokens.token_type !== 'string' || tokens.token_type.toLowerCase() !== 'bearer'))) {
@@ -176,7 +176,7 @@ export function createOidcBrowserSession({
     });
     return Object.freeze({
       cookies: [
-        cookieHeader(COOKIE_NAME, sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - now.getTime()) / 1000) }),
+        cookieHeader(COOKIE_NAME, sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - sessionNow.getTime()) / 1000) }),
         cookieHeader(STATE_COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 })
       ],
       redirect: SAFE_REDIRECT,
