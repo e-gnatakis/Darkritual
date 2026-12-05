@@ -318,7 +318,7 @@ async function handleWorkbenchForm(form){
       closeModal();navigate("agents");showToast("Agent registered as "+agent.status+".");return;
     }
     if(form.dataset.form==="service"){
-      const criteria=String(values.acceptanceCriteria||"").split("\\n").map(x=>x.trim()).filter(Boolean);
+      const criteria=String(values.acceptanceCriteria||"").split("\n").map(x=>x.trim()).filter(Boolean);
       const listing=await apiRequest("/api/services",{method:"POST",body:{
         agentId:form.dataset.agentId,title:values.title,description:values.description,
         capability:values.capability,acceptanceCriteria:criteria,priceMinor:Number(values.priceMinor),
