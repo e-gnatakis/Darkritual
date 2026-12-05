@@ -9,7 +9,7 @@ const clientId = 'dark-ritual-browser';
 const redirectUri = 'https://app.example.test/auth/callback';
 const now = new Date();
 
-async function fixture() {
+async function fixture(sessionStore) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
   const jwk = await exportJWK(publicKey);
   Object.assign(jwk, { kid: 'oidc-test-key', alg: 'RS256', use: 'sig' });
@@ -56,7 +56,8 @@ async function fixture() {
   };
   const sessions = createOidcBrowserSession({
     issuer, clientId, redirectUri, authenticator, fetchImpl,
-    jwksResolver: () => jwks, clock: () => new Date(now), secureCookies: true
+    jwksResolver: () => jwks, clock: () => new Date(now), secureCookies: true,
+    ...(sessionStore ? { sessionStore } : {})
   });
   return {
     sessions, calls, authenticatorCalls,
@@ -142,4 +143,40 @@ test('refuses insecure endpoints and malformed configuration', async () => {
   assert.throws(() => createOidcBrowserSession({
     issuer, clientId, redirectUri: 'http://app.example.test/auth/callback', authenticator
   }), /invalid_oidc_browser_session_configuration/);
+});
+
+test('supports an injected shared store across browser-session handler restarts', async () => {
+  const pending = new Map();
+  const sessions = new Map();
+  const sharedStore = {
+    async putPending(id, record) { pending.set(id, structuredClone(record)); },
+    async getPending(id, now) { const value = pending.get(id); return value && value.expiresAt > now ? structuredClone(value) : null; },
+    async consumePending(id, now) { const value = pending.get(id); pending.delete(id); return value && value.expiresAt > now ? structuredClone(value) : null; },
+    async putSession(id, record) { sessions.set(id, structuredClone(record)); },
+    async getSession(id, now) { const value = sessions.get(id); return value && value.expiresAt > now ? structuredClone(value) : null; },
+    async deleteSession(id) { sessions.delete(id); },
+    async countPending(now) { return [...pending.values()].filter(value => value.expiresAt > now).length; },
+    async countSessions(now) { return [...sessions.values()].filter(value => value.expiresAt > now).length; },
+    async pruneExpired(now) {
+      for (const [id, value] of pending) if (value.expiresAt <= now) pending.delete(id);
+      for (const [id, value] of sessions) if (value.expiresAt <= now) sessions.delete(id);
+    }
+  };
+  const firstProcess = await fixture(sharedStore);
+  const login = await firstProcess.sessions.startLogin();
+  const authorizationUrl = new URL(login.url);
+  firstProcess.setNonce(authorizationUrl.searchParams.get('nonce'));
+  firstProcess.setIdToken(await firstProcess.signedIdToken());
+  const callback = await firstProcess.sessions.completeCallback({
+    url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
+    cookieHeader: login.cookie.split(';')[0]
+  });
+
+  const restartedProcess = await fixture(sharedStore);
+  assert.equal(
+    await restartedProcess.sessions.authorizationHeaderFromCookie(callback.cookies[0].split(';')[0]),
+    'Bearer ' + 'a'.repeat(48)
+  );
+  await restartedProcess.sessions.endSession(callback.cookies[0].split(';')[0]);
+  assert.equal(await firstProcess.sessions.authorizationHeaderFromCookie(callback.cookies[0].split(';')[0]), null);
 });
