@@ -4,22 +4,45 @@ import { createPostgresOidcSessionStore } from '../src/web/postgres-oidc-session
 
 function fakeDatabase() {
   const calls = [];
-  let encryptedPayload = null;
+  const rows = new Map();
   const query = async (sql, values = []) => {
     calls.push({ sql, values });
     if (sql.includes('INSERT INTO dark_ritual_oidc_sessions')) {
-      encryptedPayload = values[2];
+      rows.set(values[0].toString('hex'), {
+        kind: values[1], encrypted_payload: values[2], expires_at: values[3]
+      });
       return { rows: [], rowCount: 1 };
     }
     if (sql.includes('DELETE FROM dark_ritual_oidc_sessions') && sql.includes('RETURNING encrypted_payload')) {
-      return { rows: encryptedPayload ? [{ encrypted_payload: encryptedPayload }] : [], rowCount: encryptedPayload ? 1 : 0 };
+      const key = values[0].toString('hex');
+      const row = rows.get(key);
+      if (!row || row.kind !== 'pending' || row.expires_at <= values[1]) return { rows: [], rowCount: 0 };
+      rows.delete(key);
+      return { rows: [{ encrypted_payload: row.encrypted_payload }], rowCount: 1 };
     }
     if (sql.includes('SELECT encrypted_payload FROM dark_ritual_oidc_sessions')) {
-      return { rows: encryptedPayload ? [{ encrypted_payload: encryptedPayload }] : [], rowCount: encryptedPayload ? 1 : 0 };
+      const row = rows.get(values[0].toString('hex'));
+      if (!row || row.kind !== (sql.includes("kind = 'pending'") ? 'pending' : 'session') || row.expires_at <= values[1]) {
+        return { rows: [], rowCount: 0 };
+      }
+      return { rows: [{ encrypted_payload: row.encrypted_payload }], rowCount: 1 };
     }
-    return { rows: [], rowCount: 0 };
+    if (sql.includes('SELECT COUNT(*)::int AS count')) {
+      const kind = sql.includes("kind = 'pending'") ? 'pending' : 'session';
+      return { rows: [{ count: [...rows.values()].filter(row => row.kind === kind && row.expires_at > values[0]).length }], rowCount: 1 };
+    }
+    if (sql.includes('DELETE FROM dark_ritual_oidc_sessions') && sql.includes("kind = 'session'")) {
+      const row = rows.get(values[0].toString('hex'));
+      if (row?.kind === 'session') rows.delete(values[0].toString('hex'));
+      return { rows: [], rowCount: row ? 1 : 0 };
+    }
+    if (sql.includes('DELETE FROM dark_ritual_oidc_sessions') && sql.includes('expires_at <= $1')) {
+      for (const [key, row] of rows) if (row.expires_at <= values[0]) rows.delete(key);
+      return { rows: [], rowCount: 0 };
+    }
+    throw new Error('unexpected_test_query');
   };
-  return { calls, query };
+  return { calls, rows, query };
 }
 
 test('persists pending OIDC transactions encrypted and consumes them atomically once', async () => {
@@ -40,9 +63,12 @@ test('persists pending OIDC transactions encrypted and consumes them atomically 
   assert.equal(typeof insert.values[2], 'string');
   assert.equal(insert.values[2].includes(challenge.verifier), false);
   assert.equal(insert.values[2].includes(challenge.nonce), false);
+  assert.deepEqual(await store.getPending('opaque-state-token', 1_800_000_000_000), challenge);
+  assert.equal(await store.countPending(1_800_000_000_000), 1);
 
   assert.deepEqual(await store.consumePending('opaque-state-token', 1_800_000_000_000), challenge);
-  assert.equal(db.calls.filter(call => call.sql.includes('DELETE FROM dark_ritual_oidc_sessions') && call.sql.includes('RETURNING encrypted_payload')).length, 1);
+  assert.equal(await store.consumePending('opaque-state-token', 1_800_000_000_000), null);
+  assert.equal(await store.countPending(1_800_000_000_000), 0);
 });
 
 test('stores browser sessions encrypted and resolves them only before expiry', async () => {
@@ -55,22 +81,38 @@ test('stores browser sessions encrypted and resolves them only before expiry', a
   assert.equal(insert.values[1], 'session');
   assert.equal(insert.values[2].includes(session.accessToken), false);
   assert.deepEqual(await store.getSession('opaque-session-cookie', 1_800_000_000_000), session);
+  assert.equal(await store.countSessions(1_800_000_000_000), 1);
   assert.equal(await store.getSession('opaque-session-cookie', 2_000_000_000_000), null);
+  assert.equal(await store.countSessions(2_000_000_000_000), 0);
 });
 
-test('rejects weak encryption keys and malformed records', async () => {
+test('rejects weak encryption keys, malformed records and ciphertext tampering', async () => {
   const db = fakeDatabase();
   assert.throws(() => createPostgresOidcSessionStore({ query: db.query, encryptionKey: Buffer.alloc(16) }), /invalid_postgres_oidc_session_store_configuration/);
   const store = createPostgresOidcSessionStore({ query: db.query, encryptionKey: Buffer.alloc(32, 3) });
   await assert.rejects(store.putSession('cookie', { accessToken: 'x', principalId: 'p', expiresAt: 0 }), /invalid_oidc_session_record/);
   await assert.rejects(store.putPending('state', { nonce: 'n', expiresAt: 0 }), /invalid_oidc_pending_record/);
+
+  await store.putSession('tamper-test-cookie', {
+    accessToken: 'sensitive-access-token', principalId: 'prn_operator', expiresAt: 1_900_000_000_000
+  });
+  const row = [...db.rows.values()].find(value => value.kind === 'session');
+  row.encrypted_payload = row.encrypted_payload.slice(0, -1) + (row.encrypted_payload.endsWith('A') ? 'B' : 'A');
+  await assert.rejects(store.getSession('tamper-test-cookie', 1_800_000_000_000), /oidc_session_record_decryption_failed/);
 });
 
 test('deletes sessions by opaque cookie and prunes expired records', async () => {
   const db = fakeDatabase();
   const store = createPostgresOidcSessionStore({ query: db.query, encryptionKey: Buffer.alloc(32, 5) });
+  await store.putSession('opaque-session-cookie', {
+    accessToken: 'sensitive-access-token', principalId: 'prn_operator', expiresAt: 1_900_000_000_000
+  });
   await store.deleteSession('opaque-session-cookie');
+  assert.equal(await store.getSession('opaque-session-cookie', 1_800_000_000_000), null);
+
+  await store.putSession('expired-session-cookie', {
+    accessToken: 'sensitive-access-token', principalId: 'prn_operator', expiresAt: 1_700_000_000_000
+  }).catch(error => assert.match(error.message, /invalid_oidc_session_record/));
   await store.pruneExpired(1_800_000_000_000);
-  assert.ok(db.calls.some(call => call.sql.includes('DELETE FROM dark_ritual_oidc_sessions') && !call.sql.includes('RETURNING')));
-  assert.ok(db.calls.some(call => call.sql.includes('expires_at <= $1')));
+  assert.ok(db.calls.some(call => call.sql.includes('DELETE FROM dark_ritual_oidc_sessions') && call.sql.includes('expires_at <= $1')));
 });
