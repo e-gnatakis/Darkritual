@@ -23,7 +23,7 @@ async function serverFixture(t) {
     },
     endSession(cookie) {
       seen.push(['logout', cookie]);
-      return 'dr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure';
+      return ['dr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure', 'dr_oidc_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure'];
     }
   };
   const server = createWebServer({
@@ -82,7 +82,8 @@ test('rejects callback failures and logout requests without same-origin validati
     method: 'POST', headers: { Cookie: 'dr_session=opaque-session', Origin: 'https://app.example.test' }
   });
   assert.equal(acceptedLogout.status, 204);
-  assert.match(acceptedLogout.headers.get('set-cookie'), /Max-Age=0/);
+  assert.match(acceptedLogout.headers.get('set-cookie'), /dr_session=/);
+  assert.match(acceptedLogout.headers.get('set-cookie'), /dr_oidc_state=/);
 });
 
 test('requires exact same-origin validation for cookie-authenticated state-changing API requests', async t => {
