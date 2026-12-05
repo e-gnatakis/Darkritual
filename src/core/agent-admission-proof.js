@@ -49,6 +49,7 @@ export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => n
     throw new TypeError('invalid_agent_admission_verifier_configuration');
   }
 
+  const consumedNonces = new Map();
   return function verifyAgentAdmission(agent, proofReference) {
     try {
       if (!isRecord(agent) || typeof proofReference !== 'string' ||
