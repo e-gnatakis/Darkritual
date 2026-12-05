@@ -91,6 +91,11 @@ export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => n
           expiresAt <= now.getTime() ||
           expiresAt <= issuedAt ||
           expiresAt - issuedAt > MAX_PROOF_LIFETIME_MS) return false;
+      for (const [nonce, expiry] of consumedNonces) {
+        if (expiry <= now.getTime()) consumedNonces.delete(nonce);
+      }
+      if (consumedNonces.has(payload.nonce) || consumedNonces.size >= 50_000) return false;
+      consumedNonces.set(payload.nonce, expiresAt);
       return true;
     } catch {
       return false;
