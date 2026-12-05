@@ -159,9 +159,25 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
         [lookupHash('session', token)]
       );
     },
+    async consumeNonce(nonce, expiresAt, now = Date.now()) {
+      if (typeof nonce !== 'string' || !/^[A-Za-z0-9_-]{16,128}$/.test(nonce) ||
+          !Number.isSafeInteger(expiresAt) || !Number.isSafeInteger(now) || expiresAt <= now) {
+        throw new TypeError('invalid_admission_nonce_record');
+      }
+      const digest = createHash('sha256').update('dark-ritual:agent-admission:v1\\0' + nonce, 'utf8').digest();
+      const result = await query(
+        `INSERT INTO dark_ritual_admission_nonces (nonce_hash, expires_at)
+         VALUES ($1, $2)
+         ON CONFLICT (nonce_hash) DO NOTHING
+         RETURNING nonce_hash`,
+        [digest, new Date(expiresAt)]
+      );
+      return result?.rows?.length === 1;
+    },
     async pruneExpired(now = Date.now()) {
       if (!Number.isSafeInteger(now)) throw new TypeError('invalid_oidc_store_clock');
       await query(`DELETE FROM ${TABLE} WHERE expires_at <= $1`, [new Date(now)]);
+      await query('DELETE FROM dark_ritual_admission_nonces WHERE expires_at <= $1', [new Date(now)]);
     }
   });
 }
