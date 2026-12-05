@@ -8,7 +8,7 @@ function fakeDatabase() {
   const query = async (sql, values = []) => {
     calls.push({ sql, values });
     if (sql.includes('INSERT INTO dark_ritual_oidc_sessions')) {
-      encryptedPayload = values[3];
+      encryptedPayload = values[2];
       return { rows: [], rowCount: 1 };
     }
     if (sql.includes('DELETE FROM dark_ritual_oidc_sessions') && sql.includes('RETURNING encrypted_payload')) {
@@ -37,9 +37,9 @@ test('persists pending OIDC transactions encrypted and consumes them atomically 
   assert.ok(insert);
   assert.ok(Buffer.isBuffer(insert.values[0]));
   assert.notEqual(insert.values[0].toString(), 'opaque-state-token');
-  assert.equal(typeof insert.values[3], 'string');
-  assert.equal(insert.values[3].includes(challenge.verifier), false);
-  assert.equal(insert.values[3].includes(challenge.nonce), false);
+  assert.equal(typeof insert.values[2], 'string');
+  assert.equal(insert.values[2].includes(challenge.verifier), false);
+  assert.equal(insert.values[2].includes(challenge.nonce), false);
 
   assert.deepEqual(await store.consumePending('opaque-state-token', 1_800_000_000_000), challenge);
   assert.equal(db.calls.filter(call => call.sql.includes('DELETE FROM dark_ritual_oidc_sessions') && call.sql.includes('RETURNING encrypted_payload')).length, 1);
@@ -53,7 +53,7 @@ test('stores browser sessions encrypted and resolves them only before expiry', a
   await store.putSession('opaque-session-cookie', session);
   const insert = db.calls.find(call => call.sql.includes('INSERT INTO dark_ritual_oidc_sessions'));
   assert.equal(insert.values[1], 'session');
-  assert.equal(insert.values[3].includes(session.accessToken), false);
+  assert.equal(insert.values[2].includes(session.accessToken), false);
   assert.deepEqual(await store.getSession('opaque-session-cookie', 1_800_000_000_000), session);
   assert.equal(await store.getSession('opaque-session-cookie', 2_000_000_000_000), null);
 });
