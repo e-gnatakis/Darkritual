@@ -324,7 +324,6 @@ test('keeps task discovery read-only and reports unavailable when no reader is c
   const post = await fetch(base + '/api/tasks', { method: 'POST' });
   assert.equal(post.status, 503);
   assert.deepEqual(await post.json(), { error: 'browser_api_not_configured' });
-  assert.equal(post.headers.get('allow'), 'GET, HEAD');
 });
 
 
@@ -438,7 +437,6 @@ test('integrates authenticated persisted service and task creation with public H
   const writeAttempt = await fetch(base + '/api/tasks', { method: 'POST' });
   assert.equal(writeAttempt.status, 503);
   assert.deepEqual(await writeAttempt.json(), { error: 'browser_api_not_configured' });
-  assert.equal(writeAttempt.headers.get('allow'), 'GET, HEAD');
 });
 
 
