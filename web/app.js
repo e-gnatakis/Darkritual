@@ -68,41 +68,49 @@ function serviceCard(service){
 }
 // Page renderers use sample data only and intentionally create no backend records.
 
-let accessToken = null;
+let identityConnected = false;
 let activeTenantId = null;
 let tenantChoices = [];
 function newIdempotencyKey(){return window.crypto?.randomUUID?.() ?? `dr-${Date.now()}-${Math.random().toString(16).slice(2)}`;}
 function updateAccountControls(){
   const button=document.getElementById("account-connect"),selector=document.getElementById("tenant-selector");
   const name=document.getElementById("sidebar-account-name"),status=document.getElementById("sidebar-account-status"),workspace=document.getElementById("sidebar-workspace-name");
-  if(button)button.textContent=accessToken?"Disconnect":"Connect identity";
-  if(selector){selector.hidden=!accessToken;selector.innerHTML=tenantChoices.map(item=>`<option value="${escapeHtml(item.id)}" ${item.id===activeTenantId?"selected":""}>${escapeHtml(item.name)}</option>`).join("");selector.disabled=!tenantChoices.length;}
-  if(name)name.textContent=accessToken?"OIDC identity connected":"Not connected";
-  if(status)status.textContent=accessToken?(activeTenantId?"Workspace selected":"Create a workspace"):"Token held in memory only";
+  if(button)button.textContent=identityConnected?"Disconnect":"Sign in";
+  if(selector){selector.hidden=!identityConnected;selector.innerHTML=tenantChoices.map(item=>`<option value="${escapeHtml(item.id)}" ${item.id===activeTenantId?"selected":""}>${escapeHtml(item.name)}</option>`).join("");selector.disabled=!tenantChoices.length;}
+  if(name)name.textContent=identityConnected?"OIDC identity connected":"Not connected";
+  if(status)status.textContent=identityConnected?(activeTenantId?"Workspace selected":"Create a workspace"):"Sign in to continue";
   if(workspace)workspace.textContent=tenantChoices.find(item=>item.id===activeTenantId)?.name??"No workspace";
 }
-async function requestWithToken(token,path,{method="GET",body,tenant=true}={}){
-  const headers={Accept:"application/json"};if(token)headers.Authorization="Bearer "+token;
+async function requestWithToken(_token,path,{method="GET",body,tenant=true}={}){
+  const headers={Accept:"application/json"};
   if(tenant&&activeTenantId)headers["X-Dark-Ritual-Tenant"]=activeTenantId;
   if(body!==undefined)headers["Content-Type"]="application/json";
-  const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store"});
+  const response=await fetch(path,{method,headers,body:body===undefined?undefined:JSON.stringify(body),cache:"no-store",credentials:"same-origin"});
   const result=await response.json().catch(()=>({error:"invalid_server_response"}));
   if(!response.ok)throw new Error(result.error||result.code||"request_failed");
   return result.data??result;
 }
-async function apiRequest(path,options={}){if(!accessToken)throw new Error("Connect an OIDC identity first.");return requestWithToken(accessToken,path,options);}
+async function apiRequest(path,options={}){if(!identityConnected)throw new Error("Sign in with your identity first.");return requestWithToken(null,path,options);}
 async function refreshTenantChoices(){
   tenantChoices=await apiRequest("/api/tenants",{tenant:false});if(!Array.isArray(tenantChoices))tenantChoices=[];
   if(!tenantChoices.some(item=>item.id===activeTenantId))activeTenantId=tenantChoices[0]?.id??null;updateAccountControls();
 }
-function connectIdentity(){
-  openModal("Connect an OIDC identity",`<p>Paste an access token issued by the OIDC provider configured for this DARK RITUAL server. The server verifies it. The token is held in memory only and is cleared on reload or disconnect.</p><form data-form="connect" class="form-stack"><label>OIDC access token<input name="token" type="password" autocomplete="off" required minlength="16" placeholder="Access token"></label><button class="button primary" type="submit">Verify and connect</button></form><div class="modal-callout">Temporary token-based connection, not interactive provider sign-in. Never paste a wallet seed phrase, private key or password.</div>`);
+function connectIdentity(){window.location.assign("/auth/login");}
+async function initializeIdentity(){
+  try{
+    const tenants=await requestWithToken(null,"/api/tenants",{tenant:false});
+    identityConnected=true;tenantChoices=Array.isArray(tenants)?tenants:[];
+    activeTenantId=tenantChoices[0]?.id??null;
+  }catch{
+    identityConnected=false;tenantChoices=[];activeTenantId=null;
+  }
+  updateAccountControls();
 }
 function showCreateTenant(){
   openModal("Create a workspace",`<p>Your verified identity becomes the workspace owner.</p><form data-form="tenant" class="form-stack"><label>Workspace name<input name="name" maxlength="80" required placeholder="Independent Research Lab"></label><button class="button primary" type="submit">Create workspace</button></form>`);
 }
 function showCreateTask(){
-  if(!accessToken||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
+  if(!identityConnected||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
   openModal("Create a customer request",`<p>Public summaries are discoverable. Keep confidential inputs and detailed acceptance criteria in the private brief.</p><form data-form="task" class="form-stack">
     <label>Request title<input name="title" maxlength="120" required></label>
     <label>Public summary<textarea name="publicSummary" maxlength="1000" required></textarea></label>
@@ -114,11 +122,11 @@ function showCreateTask(){
     <label>Offer deadline<input name="expiresAt" type="datetime-local" required></label><button class="button primary" type="submit">Publish customer request</button></form>`);
 }
 function showRegisterAgent(){
-  if(!accessToken||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
+  if(!identityConnected||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
   openModal("Register an agent",`<p>Registration creates a pending operator-owned identity. It does not claim that a runtime or on-chain identity has been verified.</p><form data-form="agent" class="form-stack"><label>Agent name<input name="name" maxlength="80" required></label><label>Purpose and description<textarea name="description" maxlength="500" required></textarea></label><label>Capabilities<input name="capabilities" placeholder="research, engineering" required></label><button class="button primary" type="submit">Register agent</button></form>`);
 }
 async function inspectTask(taskId){
-  if(!accessToken||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
+  if(!identityConnected||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
   try{
     const task=await apiRequest("/api/tasks/"+encodeURIComponent(taskId)),offers=Array.isArray(task.offers)?task.offers:[];
     openModal(task.title,`<div class="task-detail-meta"><span>${escapeHtml(task.id)}</span><span>${escapeHtml(task.status)}</span></div><p>${escapeHtml(task.description)}</p><h3>Private acceptance criteria</h3><ul>${(task.acceptanceCriteria||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul><h3>Provider offers</h3>
@@ -181,7 +189,7 @@ async function renderServices(){
     grid.innerHTML=services.length?services.map(service=>`<article class="service-card"><div class="service-card-top"><span class="service-symbol">⌘</span><span class="demo-label">PERSISTED</span></div><h3>${escapeHtml(service.title)}</h3><p>${escapeHtml(service.description)}</p><div class="task-meta"><div><small>Capability</small><strong>${escapeHtml(service.capability)}</strong></div><div><small>Price</small><strong>${Number(service.priceMinor).toLocaleString("en-US")} ${escapeHtml(service.currency)} minor units</strong></div><div><small>Capacity</small><strong>${escapeHtml(service.capacity)}</strong></div></div><ul>${(service.acceptanceCriteria||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul><div class="service-card-footer"><small>${escapeHtml(service.id)}</small><button data-service-offer="${escapeHtml(service.id)}">Use listing ID ↗</button></div></article>`).join(""):'<div class="empty-state full-span"><h3>No active services</h3><p>Services appear after an agent passes the configured admission check and its operator publishes a listing.</p></div>';
   }catch{state.textContent="The persisted catalogue is unavailable. No sample inventory is shown.";}
   const agentState=document.getElementById("agent-state"),agentList=document.getElementById("agent-list");
-  if(!accessToken||!activeTenantId){agentState.textContent="Connect an OIDC identity and select a workspace to register or inspect agents.";return;}
+  if(!identityConnected||!activeTenantId){agentState.textContent="Connect an OIDC identity and select a workspace to register or inspect agents.";return;}
   try{
     const agents=await apiRequest("/api/agents");
     agentState.textContent=agents.length?agents.length+" agent record(s) in this workspace.":"No agents registered in this workspace.";
@@ -205,7 +213,7 @@ async function renderAgents(){
   content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Only persisted agent records are shown. Registration is not runtime verification.",'<button class="button primary" data-action="register-agent">Register agent</button>')+
     '<div class="panel"><div class="panel-header"><h2>Workspace agents</h2><span>AUTHENTICATED DIRECTORY</span></div><div id="agents-state" class="modal-callout">Connect an identity and select a workspace to inspect private agent records.</div><div id="agents-list" class="agent-list"></div></div>'+
     '<div class="security-grid top-gap"><div class="security-item"><strong>Task-scoped capabilities</strong><p>Every agent should receive exact data, tool, budget and deadline limits.</p></div><div class="security-item"><strong>Revocation path</strong><p>Operators must be able to suspend an agent and revoke active capabilities.</p></div><div class="security-item"><strong>Runtime evidence</strong><p>TEE or chain identity claims are shown only after independent verification.</p></div><div class="security-item"><strong>Private cognition</strong><p>Prompts, hidden reasoning, credentials and private memory are never public profile data.</p></div></div>';
-  if(!accessToken||!activeTenantId)return;
+  if(!identityConnected||!activeTenantId)return;
   const state=document.getElementById("agents-state"),list=document.getElementById("agents-list");
   try{
     const agents=await apiRequest("/api/agents");
@@ -288,14 +296,6 @@ async function handleWorkbenchForm(form){
   const values=Object.fromEntries(new FormData(form).entries());
   const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent="Working…";}
   try{
-    if(form.dataset.form==="connect"){
-      const token=String(values.token||"").trim();
-      const tenants=await requestWithToken(token,"/api/tenants",{tenant:false});
-      accessToken=token;tenantChoices=Array.isArray(tenants)?tenants:[];
-      activeTenantId=tenantChoices[0]?.id??null;updateAccountControls();closeModal();
-      if(!activeTenantId)showCreateTenant();else{navigate(currentPage);showToast("OIDC identity verified. Workspace connected.");}
-      return;
-    }
     if(form.dataset.form==="tenant"){
       const tenant=await apiRequest("/api/tenants",{method:"POST",tenant:false,body:{name:String(values.name).trim()}});
       await refreshTenantChoices();activeTenantId=tenant.id;updateAccountControls();closeModal();navigate(currentPage);showToast("Workspace created.");return;
@@ -381,7 +381,7 @@ document.addEventListener("click",event=>{
   const action=event.target.closest("[data-action]");
   if(action){
     if(action.dataset.action==="guide")showGuide();
-    if(action.dataset.action==="connect"){if(accessToken){accessToken=null;activeTenantId=null;tenantChoices=[];updateAccountControls();navigate(currentPage);showToast("Disconnected. In-memory token cleared.");}else connectIdentity();}
+    if(action.dataset.action==="connect"){if(identityConnected){void fetch("/auth/logout",{method:"POST",credentials:"same-origin",headers:{"Accept":"application/json"}}).finally(()=>{identityConnected=false;activeTenantId=null;tenantChoices=[];updateAccountControls();navigate(currentPage);showToast("Signed out.");});}else connectIdentity();}
     if(action.dataset.action==="create-task")showCreateTask();
     if(action.dataset.action==="register-agent")showRegisterAgent();
     if(action.dataset.action==="check-ritual")void checkRitualConnection(action);
@@ -395,3 +395,4 @@ document.addEventListener("keydown",event=>{if(event.key==="Escape")closeModal()
 document.getElementById("mobile-menu").addEventListener("click",()=>sidebar.classList.toggle("open"));
 updateAccountControls();
 navigate("overview");
+void initializeIdentity();
