@@ -356,8 +356,7 @@ document.addEventListener("click",event=>{
   const reject=event.target.closest("[data-reject-offer]");
   if(reject){void apiRequest("/api/offers/reject",{method:"POST",body:{offerId:reject.dataset.rejectOffer}}).then(()=>{showToast("Offer rejected.");}).catch(error=>showToast("Offer not rejected: "+error.message));return;}
   const copy=event.target.closest("[data-service-offer]");
-  if(copy){const id=copy.dataset.serviceOffer;void navigator.clipboard?.writeText(id).then(()=>showToast("Listing ID copied: "+id)).catch(()=>showToast("Listing ID: "+id));return;}
-  const nav=event.target.closest("[data-page]");
+  if(copy){const id=copy.dataset.serviceOffer;if(navigator.clipboard?.writeText){void navigator.clipboard.writeText(id).then(()=>showToast("Listing ID copied: "+id)).catch(()=>showToast("Listing ID: "+id));}else showToast("Listing ID: "+id);return;}
   const nav=event.target.closest("[data-page]");
   if(nav){navigate(nav.dataset.page);return;}
   const pageLink=event.target.closest("[data-page-link]");
