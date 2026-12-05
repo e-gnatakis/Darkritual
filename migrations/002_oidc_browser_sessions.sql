@@ -10,3 +10,13 @@ CREATE TABLE IF NOT EXISTS dark_ritual_oidc_sessions (
 
 CREATE INDEX IF NOT EXISTS dark_ritual_oidc_sessions_expiry_idx
   ON dark_ritual_oidc_sessions (expires_at);
+
+-- Durable, one-time agent admission proof replay protection.
+-- Only a domain-separated digest of the signed nonce is retained.
+CREATE TABLE IF NOT EXISTS dark_ritual_admission_nonces (
+  nonce_hash BYTEA PRIMARY KEY,
+  expires_at TIMESTAMPTZ NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS dark_ritual_admission_nonces_expiry_idx
+  ON dark_ritual_admission_nonces (expires_at);
