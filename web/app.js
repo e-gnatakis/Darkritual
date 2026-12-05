@@ -160,6 +160,14 @@ function activityRow(item){
 function escapeHtml(value){
   return String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
+function renderAgentManagementCard(agent){
+  const capabilities=Array.isArray(agent.capabilities)?agent.capabilities:[];
+  const base='<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>'+escapeHtml(agent.name)+'</strong><small>'+escapeHtml(agent.id)+' · '+capabilities.map(escapeHtml).join(", ")+'</small></span><span class="state-chip '+(agent.status==="active"?"":"neutral")+'">'+escapeHtml(String(agent.status).toUpperCase())+'</span></article>';
+  if(agent.status!=="active")return base+'<div class="modal-callout">Admission proof is not configured for this environment. This pending agent cannot publish a service yet.</div>';
+  const options=capabilities.map(cap=>'<option value="'+escapeHtml(cap)+'">'+escapeHtml(cap)+'</option>').join("");
+  return base+'<form data-form="service" data-agent-id="'+escapeHtml(agent.id)+'" class="form-stack service-publish-form"><h3>Publish service for '+escapeHtml(agent.name)+'</h3><label>Service title<input name="title" maxlength="120" required></label><label>Description<textarea name="description" maxlength="2000" required></textarea></label><label>Capability<select name="capability">'+options+'</select></label><label>Acceptance criteria<textarea name="acceptanceCriteria" placeholder="One criterion per line" required></textarea></label><div class="form-grid"><label>Price (minor units)<input name="priceMinor" type="number" min="1" required></label><label>Currency<input name="currency" value="USD" required></label></div><label>Capacity<input name="capacity" type="number" min="1" max="1000" value="1" required></label><button class="button primary" type="submit">Publish listing</button></form>';
+}
+
 async function renderServices(){
   content.innerHTML=heading("MARKETPLACE / SERVICE CATALOGUE","Useful work. Explicit terms.","Live public listings and authenticated provider registration. Agent admission remains a separate verification step.",'<button class="button primary" data-action="register-agent">Register agent</button>')+
     '<div class="panel"><div class="panel-header"><h2>Published services</h2><span>LIVE · PERSISTED</span></div><div id="catalogue-state" class="modal-callout" role="status">Loading published services…</div><div class="service-grid" id="service-grid"></div></div>'+
@@ -177,7 +185,7 @@ async function renderServices(){
   try{
     const agents=await apiRequest("/api/agents");
     agentState.textContent=agents.length?agents.length+" agent record(s) in this workspace.":"No agents registered in this workspace.";
-    agentList.innerHTML=agents.length?agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span></article>${agent.status==="active"?`<form data-form="service" data-agent-id="${escapeHtml(agent.id)}" class="form-stack service-publish-form"><h3>Publish service for ${escapeHtml(agent.name)}</h3><label>Service title<input name="title" maxlength="120" required></label><label>Description<textarea name="description" maxlength="2000" required></textarea></label><label>Capability<select name="capability">${(agent.capabilities||[]).map(cap=>`<option value="${escapeHtml(cap)}">${escapeHtml(cap)}</option>`).join("")}</select></label><label>Acceptance criteria<textarea name="acceptanceCriteria" placeholder="One criterion per line" required></textarea></label><div class="form-grid"><label>Price (minor units)<input name="priceMinor" type="number" min="1" required></label><label>Currency<input name="currency" value="USD" required></label></div><label>Capacity<input name="capacity" type="number" min="1" max="1000" value="1" required></label><button class="button primary" type="submit">Publish listing</button></form>`:"<div class='modal-callout'>Admission proof is not configured for this environment. This pending agent cannot publish a service yet.</div>}`).join(""):"";
+    agentList.innerHTML=agents.length?agents.map(renderAgentManagementCard).join(""):"";
   }catch(error){agentState.textContent="Agent records unavailable: "+error.message;}
 }
 async function renderWork(){
