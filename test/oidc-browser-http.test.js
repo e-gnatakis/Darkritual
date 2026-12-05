@@ -11,11 +11,11 @@ async function serverFixture(t) {
   await writeFile(join(root, 'index.html'), 'workbench');
   const seen = [];
   const session = {
-    async startLogin() { return 'https://identity.example.test/authorize?state=secure-state'; },
-    async completeCallback({ url }) {
-      seen.push(['callback', url]);
+    async startLogin() { return { url: 'https://identity.example.test/authorize?state=secure-state', cookie: 'dr_oidc_state=browser-binding; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure' }; },
+    async completeCallback({ url, cookieHeader }) {
+      seen.push(['callback', url, cookieHeader]);
       if (!url.includes('code=good-code')) throw new Error('invalid_callback');
-      return { cookie: 'dr_session=opaque-session; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure', redirect: '/' };
+      return { cookies: ['dr_session=opaque-session; Path=/; HttpOnly; SameSite=Lax; Max-Age=600; Secure', 'dr_oidc_state=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure'], redirect: '/' };
     },
     authorizationHeaderFromCookie(cookie) {
       seen.push(['session', cookie]);
@@ -58,7 +58,7 @@ test('starts provider-hosted login and sets only the opaque HttpOnly session coo
 test('uses the server-side access token from the HttpOnly cookie for authenticated browser API requests', async t => {
   const f = await serverFixture(t);
   const response = await fetch(f.base + '/api/tenants', {
-    headers: { Cookie: 'dr_session=opaque-session' }
+    headers: { Cookie: 'dr_session=opaque-session; dr_oidc_state=browser-binding' }
   });
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { authenticated: true });
