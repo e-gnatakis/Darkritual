@@ -7,7 +7,7 @@ import { createOidcBrowserSession } from '../src/web/oidc-browser-session.js';
 const issuer = 'https://identity.example.test/';
 const clientId = 'dark-ritual-browser';
 const redirectUri = 'https://app.example.test/auth/callback';
-const now = new Date('2026-12-05T12:00:00.000Z');
+const now = new Date();
 
 async function fixture() {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
