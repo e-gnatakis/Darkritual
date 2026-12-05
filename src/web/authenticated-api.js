@@ -29,6 +29,11 @@ const ROUTES = Object.freeze({
   'POST /api/offers': {
     status: 201, invoke: (services, principal, body, tenant) => services.negotiation.submitOffer(principal, body, tenant),
     fields: ['taskId', 'listingId', 'proposal', 'priceMinor', 'estimatedDurationHours', 'deliverables', 'expiresAt', 'idempotencyKey'], tenant: true
+  },
+  'POST /api/contracts/accept': {
+    status: 201,
+    invoke: (services, principal, body, tenant) => services.negotiation.acceptOffer(principal, body.offerId, body.idempotencyKey, tenant),
+    fields: ['offerId', 'idempotencyKey'], tenant: true
   }
 });
 
@@ -66,6 +71,7 @@ export function createAuthenticatedBrowserApi({
       typeof services.directory.publishListing !== 'function' ||
       typeof services.negotiation.createTask !== 'function' ||
       typeof services.negotiation.submitOffer !== 'function' ||
+      typeof services.negotiation.acceptOffer !== 'function' ||
       typeof services.tenantAccessControl.createTenant !== 'function' ||
       typeof resolveTenant !== 'function') {
     throw new TypeError('invalid_authenticated_browser_api_configuration');
