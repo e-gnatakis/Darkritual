@@ -12,9 +12,9 @@ function validExpiry(value) {
   return Number.isSafeInteger(value) && value > Date.now();
 }
 
-function validateRecord(kind, record) {
+function validateRecord(kind, record, { requireFuture = true } = {}) {
   if (!record || typeof record !== 'object' || Array.isArray(record) ||
-      !validExpiry(record.expiresAt)) {
+      !Number.isSafeInteger(record.expiresAt) || (requireFuture && !validExpiry(record.expiresAt))) {
     throw new TypeError(kind === 'pending' ? 'invalid_oidc_pending_record' : 'invalid_oidc_session_record');
   }
   if (kind === 'pending') {
@@ -58,7 +58,7 @@ function decryptRecord(kind, envelope, key) {
     decipher.setAuthTag(tag);
     const plaintext = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
     const record = JSON.parse(plaintext);
-    validateRecord(kind, record);
+    validateRecord(kind, record, { requireFuture: false });
     return record;
   } catch {
     throw new Error('oidc_session_record_decryption_failed');
