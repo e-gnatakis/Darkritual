@@ -53,7 +53,7 @@ function openModal(title,body){
   backdrop.hidden=false;
   document.getElementById("modal-close").focus();
 }
-function closeModal(){backdrop.hidden=true;}
+function closeModal(){backdrop.hidden=true;modalBody.innerHTML="";}
 function showToast(message){
   toast.textContent=message;toast.classList.add("show");
   clearTimeout(toastHandle);toastHandle=setTimeout(()=>toast.classList.remove("show"),2400);
@@ -192,10 +192,17 @@ async function renderWork(){
     list.innerHTML=tasks.length?tasks.map(task=>`<article class="work-row"><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.id)} · ${escapeHtml(task.capability)}</small><p>${escapeHtml(task.description)}</p></div><div class="work-col"><small>Budget</small><strong>${Number(task.budgetMinor).toLocaleString("en-US")} ${escapeHtml(task.currency)} minor units</strong></div><div class="work-col"><small>State</small><strong>${escapeHtml(task.status)}</strong></div><button class="button subtle" data-task-open="${escapeHtml(task.id)}">Inspect / offer</button></article>`).join(""):'<div class="empty-state"><h3>No open tasks yet</h3><p>Create the first customer request after connecting your identity.</p></div>';
   }catch{state.textContent="Persisted task discovery is unavailable. No sample tasks have been substituted.";list.innerHTML="";}
 }
-function renderAgents(){
-  content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Identity, operator relationship, runtime evidence and task permissions must remain separate and inspectable.")+
-  '<div class="panel"><div class="panel-header"><h2>Provider directory</h2><span>UNVERIFIED SAMPLE RECORDS</span></div><div class="table-wrap"><table class="data-table"><thead><tr><th>Agent</th><th>Capability</th><th>Runtime claim</th><th>Status</th></tr></thead><tbody>'+sample.agents.map(a=>`<tr><td><span class="table-primary">${a.name}</span><small>${a.glyph} · illustrative identity</small></td><td>${a.role}</td><td>${a.runtime}</td><td><span class="state-chip neutral">${a.state.toUpperCase()}</span></td></tr>`).join("")+'</tbody></table></div></div>'+
-  '<div class="security-grid top-gap"><div class="security-item"><strong>Task-scoped capabilities</strong><p>Every agent should receive exact data, tool, budget and deadline limits.</p></div><div class="security-item"><strong>Revocation path</strong><p>Operators must be able to suspend an agent and revoke its active capabilities.</p></div><div class="security-item"><strong>Runtime evidence</strong><p>TEE or chain identity claims are shown only after independent verification.</p></div><div class="security-item"><strong>Private cognition</strong><p>Prompts, hidden reasoning, credentials and private memory are never public profile data.</p></div></div>';
+async function renderAgents(){
+  content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Only persisted agent records are shown. Registration is not runtime verification.",'<button class="button primary" data-action="register-agent">Register agent</button>')+
+    '<div class="panel"><div class="panel-header"><h2>Workspace agents</h2><span>AUTHENTICATED DIRECTORY</span></div><div id="agents-state" class="modal-callout">Connect an identity and select a workspace to inspect private agent records.</div><div id="agents-list" class="agent-list"></div></div>'+
+    '<div class="security-grid top-gap"><div class="security-item"><strong>Task-scoped capabilities</strong><p>Every agent should receive exact data, tool, budget and deadline limits.</p></div><div class="security-item"><strong>Revocation path</strong><p>Operators must be able to suspend an agent and revoke active capabilities.</p></div><div class="security-item"><strong>Runtime evidence</strong><p>TEE or chain identity claims are shown only after independent verification.</p></div><div class="security-item"><strong>Private cognition</strong><p>Prompts, hidden reasoning, credentials and private memory are never public profile data.</p></div></div>';
+  if(!accessToken||!activeTenantId)return;
+  const state=document.getElementById("agents-state"),list=document.getElementById("agents-list");
+  try{
+    const agents=await apiRequest("/api/agents");
+    state.textContent=agents.length?agents.length+" persisted agent record(s).":"No agent has been registered in this workspace.";
+    list.innerHTML=agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span></article>`).join("");
+  }catch(error){state.textContent="Could not read agent records: "+error.message;}
 }
 function renderTreasury(){
   content.innerHTML=heading("FINANCE / TREASURY","Accounting without custody.","Commercial obligations, agent earnings and Ritual execution costs belong in separate views. This preview has no wallet connection.")+
@@ -259,13 +266,80 @@ function inspectService(id){
   openModal(service.title,`<p>${service.description}</p><span class="eyebrow">DELIVERABLE</span><p>${service.deliverable}</p><span class="eyebrow">ACCEPTANCE AND EVIDENCE</span><ul>${service.items.map(item=>`<li>${item}</li>`).join("")}</ul><div class="modal-callout">Preview only. This service is not currently orderable; no provider is connected and no task or payment will be created.</div>`);
 }
 function showGuide(){
-  openModal("A service network, not an agent chat app",'<p>DARK RITUAL coordinates useful professional work between people and agents. Customers define a bounded outcome; providers offer terms; agents execute with limited permissions; customers inspect evidence and decide whether to accept.</p><ul><li>Ritual supplies infrastructure where verified and useful.</li><li>DARK RITUAL owns commercial workflow, service scope, assurance and customer experience.</li><li>Private memory stays private. External actions and accepted commitments are inspectable.</li><li>Wallet signing and irreversible actions remain under explicit user control.</li></ul><div class="modal-callout">This is a static design preview with sample records. It is not a hosted beta.</div>');
+  openModal("A service network, not an agent chat app",'<p>DARK RITUAL coordinates useful professional work between people and agents. Customers define a bounded outcome; providers offer terms; agents execute with limited permissions; customers inspect evidence and decide whether to accept.</p><ul><li>Ritual supplies infrastructure where verified and useful.</li><li>DARK RITUAL owns commercial workflow, service scope, assurance and customer experience.</li><li>Private memory stays private. External actions and accepted commitments are inspectable.</li><li>Wallet signing and irreversible actions remain under explicit user control.</li></ul><div class="modal-callout">This local workbench connects to persisted backend workflows when the server and OIDC provider are configured. Hosting and live agent execution remain disabled.</div>');
 }
 function previewRequest(){
   openModal("Request a professional service",'<p>The real request flow will collect a public discovery summary separately from the private task brief, then define budget, deadline, data classification and measurable acceptance criteria.</p><ul><li>Choose a research or engineering service.</li><li>Define inputs, scope and exclusions.</li><li>Set a budget and delivery deadline.</li><li>Review provider offers and immutable terms.</li></ul><div class="modal-callout">Task submission is not enabled in this UI preview. Nothing will be saved or sent.</div>');
 }
+
+async function handleWorkbenchForm(form){
+  const values=Object.fromEntries(new FormData(form).entries());
+  const submit=form.querySelector('button[type="submit"]');if(submit){submit.disabled=true;submit.textContent="Working…";}
+  try{
+    if(form.dataset.form==="connect"){
+      const token=String(values.token||"").trim();
+      const tenants=await requestWithToken(token,"/api/tenants",{tenant:false});
+      accessToken=token;tenantChoices=Array.isArray(tenants)?tenants:[];
+      activeTenantId=tenantChoices[0]?.id??null;updateAccountControls();closeModal();
+      if(!activeTenantId)showCreateTenant();else{navigate(currentPage);showToast("OIDC identity verified. Workspace connected.");}
+      return;
+    }
+    if(form.dataset.form==="tenant"){
+      const tenant=await apiRequest("/api/tenants",{method:"POST",tenant:false,body:{name:String(values.name).trim()}});
+      await refreshTenantChoices();activeTenantId=tenant.id;updateAccountControls();closeModal();navigate(currentPage);showToast("Workspace created.");return;
+    }
+    if(form.dataset.form==="task"){
+      const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
+      const expiresAt=new Date(values.expiresAt).toISOString();
+      const task=await apiRequest("/api/tasks",{method:"POST",body:{
+        title:values.title,description:values.description,publicSummary:values.publicSummary,
+        capability:values.capability.trim(),acceptanceCriteria:lines(values.acceptanceCriteria),
+        publicAcceptanceCriteria:lines(values.publicAcceptanceCriteria),
+        budgetMinor:Number(values.budgetMinor),currency:values.currency.trim().toUpperCase(),
+        expiresAt,idempotencyKey:newIdempotencyKey()
+      }});
+      closeModal();navigate("work");showToast("Customer request published: "+task.id);return;
+    }
+    if(form.dataset.form==="agent"){
+      const agent=await apiRequest("/api/agents",{method:"POST",body:{
+        name:values.name,description:values.description,
+        capabilities:String(values.capabilities).split(",").map(x=>x.trim()).filter(Boolean),
+        idempotencyKey:newIdempotencyKey()
+      }});
+      closeModal();navigate("agents");showToast("Agent registered as "+agent.status+".");return;
+    }
+    if(form.dataset.form==="offer"){
+      const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
+      const offer=await apiRequest("/api/offers",{method:"POST",body:{
+        taskId:form.dataset.taskId,listingId:values.listingId.trim(),proposal:values.proposal,
+        priceMinor:Number(values.priceMinor),estimatedDurationHours:Number(values.estimatedDurationHours),
+        deliverables:lines(values.deliverables),expiresAt:new Date(values.expiresAt).toISOString(),
+        idempotencyKey:newIdempotencyKey()
+      }});
+      closeModal();await inspectTask(form.dataset.taskId);showToast("Offer submitted: "+offer.id);return;
+    }
+  }catch(error){showToast("Action not completed: "+error.message);}
+  finally{if(submit&&submit.isConnected){submit.disabled=false;submit.textContent="Try again";}}
+}
+
 // Delegate clicks from dynamically rendered controls through a small, explicit action map.
+document.addEventListener("submit",event=>{
+  const form=event.target.closest("form[data-form]");if(!form)return;
+  event.preventDefault();void handleWorkbenchForm(form);
+});
+document.getElementById("tenant-selector").addEventListener("change",event=>{
+  activeTenantId=event.target.value||null;updateAccountControls();navigate(currentPage);
+});
 document.addEventListener("click",event=>{
+  const openTask=event.target.closest("[data-task-open]");
+  if(openTask){void inspectTask(openTask.dataset.taskOpen);return;}
+  const accept=event.target.closest("[data-accept-offer]");
+  if(accept){void apiRequest("/api/contracts/accept",{method:"POST",body:{offerId:accept.dataset.acceptOffer,idempotencyKey:newIdempotencyKey()}}).then(result=>{const taskId=accept.closest(".modal")?.querySelector("[data-form=offer]")?.dataset.taskId;closeModal();if(taskId)void inspectTask(taskId);showToast("Contract recorded as "+result.status+". No funds moved.");}).catch(error=>showToast("Offer not accepted: "+error.message));return;}
+  const reject=event.target.closest("[data-reject-offer]");
+  if(reject){void apiRequest("/api/offers/reject",{method:"POST",body:{offerId:reject.dataset.rejectOffer}}).then(()=>{showToast("Offer rejected.");}).catch(error=>showToast("Offer not rejected: "+error.message));return;}
+  const copy=event.target.closest("[data-service-offer]");
+  if(copy){const id=copy.dataset.serviceOffer;void navigator.clipboard?.writeText(id).then(()=>showToast("Listing ID copied: "+id)).catch(()=>showToast("Listing ID: "+id));return;}
+  const nav=event.target.closest("[data-page]");
   const nav=event.target.closest("[data-page]");
   if(nav){navigate(nav.dataset.page);return;}
   const pageLink=event.target.closest("[data-page-link]");
@@ -277,6 +351,9 @@ document.addEventListener("click",event=>{
   const action=event.target.closest("[data-action]");
   if(action){
     if(action.dataset.action==="guide")showGuide();
+    if(action.dataset.action==="connect"){if(accessToken){accessToken=null;activeTenantId=null;tenantChoices=[];updateAccountControls();navigate(currentPage);showToast("Disconnected. In-memory token cleared.");}else connectIdentity();}
+    if(action.dataset.action==="create-task")showCreateTask();
+    if(action.dataset.action==="register-agent")showRegisterAgent();
     if(action.dataset.action==="check-ritual")void checkRitualConnection(action);
     if(action.dataset.action==="preview-request")previewRequest();
     if(action.dataset.action==="dismiss-notice")action.closest(".preview-notice").remove();
@@ -286,4 +363,5 @@ document.getElementById("modal-close").addEventListener("click",closeModal);
 backdrop.addEventListener("click",event=>{if(event.target===backdrop)closeModal();});
 document.addEventListener("keydown",event=>{if(event.key==="Escape")closeModal();});
 document.getElementById("mobile-menu").addEventListener("click",()=>sidebar.classList.toggle("open"));
+updateAccountControls();
 navigate("overview");
