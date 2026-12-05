@@ -97,7 +97,9 @@ test('rejects weak encryption keys, malformed records and ciphertext tampering',
     accessToken: 'sensitive-access-token', principalId: 'prn_operator', expiresAt: 1_900_000_000_000
   });
   const row = [...db.rows.values()].find(value => value.kind === 'session');
-  row.encrypted_payload = row.encrypted_payload.slice(0, -1) + (row.encrypted_payload.endsWith('A') ? 'B' : 'A');
+  const envelope = row.encrypted_payload.split('.');
+  envelope[3] = (envelope[3][0] === 'A' ? 'B' : 'A') + envelope[3].slice(1);
+  row.encrypted_payload = envelope.join('.');
   await assert.rejects(store.getSession('tamper-test-cookie', 1_800_000_000_000), /oidc_session_record_decryption_failed/);
 });
 
@@ -110,9 +112,11 @@ test('deletes sessions by opaque cookie and prunes expired records', async () =>
   await store.deleteSession('opaque-session-cookie');
   assert.equal(await store.getSession('opaque-session-cookie', 1_800_000_000_000), null);
 
+  const expiresAt = Date.now() + 1_000;
   await store.putSession('expired-session-cookie', {
-    accessToken: 'sensitive-access-token', principalId: 'prn_operator', expiresAt: 1_700_000_000_000
-  }).catch(error => assert.match(error.message, /invalid_oidc_session_record/));
-  await store.pruneExpired(1_800_000_000_000);
+    accessToken: 'sensitive-access-token', principalId: 'prn_operator', expiresAt
+  });
+  await store.pruneExpired(expiresAt + 1);
+  assert.equal(await store.getSession('expired-session-cookie', expiresAt + 1), null);
   assert.ok(db.calls.some(call => call.sql.includes('DELETE FROM dark_ritual_oidc_sessions') && call.sql.includes('expires_at <= $1')));
 });
