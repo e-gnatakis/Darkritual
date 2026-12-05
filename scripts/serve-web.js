@@ -10,6 +10,9 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { createAuthenticatedEconomyServices } from '../src/mcp/authenticated-runtime.js';
 import { fileURLToPath } from 'node:url';
 import { RitualReadOnlyClient } from '../src/ritual/read-only-client.js';
+import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
+import { createOidcPrincipalAuthenticator } from '../src/web/oidc-authenticator.js';
+import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -342,7 +345,32 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     const services = createAuthenticatedEconomyServices({ eventStore });
     const catalogueReader = filters => services.directory.listListings(filters);
     const taskReader = filters => services.negotiation.listOpenTasks(filters);
-    const server = createWebServer({ ritualReadOnlyClient, catalogueReader, taskReader });
+
+    // Production browser writes remain disabled unless all three trusted OIDC
+    // settings are supplied. Partial configuration is a startup error.
+    const oidcSettings = {
+      issuer: process.env.DARK_RITUAL_OIDC_ISSUER,
+      audience: process.env.DARK_RITUAL_OIDC_AUDIENCE,
+      jwksUri: process.env.DARK_RITUAL_OIDC_JWKS_URI
+    };
+    const configuredOidcFields = Object.values(oidcSettings).filter(Boolean).length;
+    if (configuredOidcFields !== 0 && configuredOidcFields !== 3) {
+      throw new Error('incomplete_oidc_configuration');
+    }
+    const browserApiHandler = configuredOidcFields === 3
+      ? createAuthenticatedBrowserApi({
+          authenticator: createOidcPrincipalAuthenticator(oidcSettings),
+          services,
+          resolveTenant: (principalContext, requestedTenantId) => resolveMcpTenantContext({
+            principalContext,
+            requestedTenantId,
+            tenantAccessControl: services.tenantAccessControl
+          })
+        })
+      : null;
+    const server = createWebServer({
+      ritualReadOnlyClient, catalogueReader, taskReader, browserApiHandler
+    });
     server.listen(port, '127.0.0.1', () => {
       process.stdout.write(`DARK RITUAL local workbench listening on http://127.0.0.1:${port}\\n`);
     });
