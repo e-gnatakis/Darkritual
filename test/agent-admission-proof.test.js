@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
+import { mkdtemp, chmod, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { createEd25519AgentAdmissionProof, createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
 
 const now = new Date('2026-12-05T12:00:00.000Z');
@@ -128,4 +132,52 @@ test('rejects invalid signing keys, runtime URLs and excessive proof lifetimes',
     privateKey, agent, runtime: 'https://agent.example.test/runtime',
     lifetimeMs: 60 * 60 * 1000, clock: () => now
   }), /invalid_agent_admission_proof_configuration/);
+});
+
+test('offline signer CLI emits a verifier-accepted proof without exposing key material', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-admission-signer-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  const agentPath = join(root, 'agent.json');
+  const keyPath = join(root, 'operator.pem');
+  await writeFile(agentPath, JSON.stringify(agent));
+  await writeFile(keyPath, privateKey, { mode: 0o600 });
+  await chmod(keyPath, 0o600);
+  const result = spawnSync(process.execPath, [
+    resolve('scripts/sign-agent-admission-proof.js'),
+    agentPath,
+    'https://agent.example.test/.well-known/dark-ritual',
+    keyPath
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout.trim(), /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{80,100}$/);
+  assert.equal(result.stdout.includes(privateKey), false);
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey });
+  assert.equal(await verify(agent, result.stdout.trim()), true);
+});
+
+test('offline signer CLI refuses group-readable or world-readable private keys', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-admission-signer-mode-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { privateKey } = generateKeyPairSync('ed25519', {
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  const agentPath = join(root, 'agent.json');
+  const keyPath = join(root, 'operator.pem');
+  await writeFile(agentPath, JSON.stringify(agent));
+  await writeFile(keyPath, privateKey, { mode: 0o644 });
+  await chmod(keyPath, 0o644);
+  const result = spawnSync(process.execPath, [
+    resolve('scripts/sign-agent-admission-proof.js'),
+    agentPath,
+    'https://agent.example.test/runtime',
+    keyPath
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /operator_private_key_permissions_too_open/);
+  assert.equal(result.stderr.includes(keyPath), false);
 });
