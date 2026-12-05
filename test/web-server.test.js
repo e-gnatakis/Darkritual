@@ -438,3 +438,46 @@ test('integrates authenticated persisted service and task creation with public H
   assert.equal(writeAttempt.status, 405);
   assert.equal(writeAttempt.headers.get('allow'), 'GET, HEAD');
 });
+
+
+test('routes browser marketplace POST requests through the injected authenticated API boundary', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-browser-api-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const seen = [];
+  const server = createWebServer({
+    rootDir: root,
+    browserApiHandler: async request => {
+      seen.push(request);
+      return { status: 201, body: { data: { id: 'drt_http_test' } } };
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/tasks`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: 'Bearer test-token' },
+    body: JSON.stringify({ title: 'HTTP-created task' })
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), { data: { id: 'drt_http_test' } });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].method, 'POST');
+  assert.equal(seen[0].path, '/api/tasks');
+  assert.equal(seen[0].headers.authorization, 'Bearer test-token');
+  assert.deepEqual(seen[0].body, { title: 'HTTP-created task' });
+});
+
+test('keeps browser marketplace writes unavailable when no authenticated API is configured', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-web-browser-api-disabled-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const server = createWebServer({ rootDir: root });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/tasks`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}'
+  });
+  assert.equal(response.status, 503);
+  assert.deepEqual(await response.json(), { error: 'browser_api_not_configured' });
+});
