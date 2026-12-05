@@ -26,7 +26,29 @@ The server binds to `127.0.0.1` only. Its local JSONL event journal is stored un
 - Both public endpoints are read-only, bounded, filter-validated and use `Cache-Control: no-store`.
 - The local event store is single-host JSONL persistence, not a production database.
 
-The browser has no authenticated session integration yet. Task creation, provider registration, service publication, offers, contract actions, private task views, delivery, disputes and settlement are not exposed as web workflows. The underlying service modules have automated tests, but that does not make these actions available through the UI.
+The web server now exposes a provider-neutral authenticated write API when OIDC is configured. The static browser UI does not yet include a login/session experience or controls for these actions, so the API is currently callable by an authenticated HTTP client rather than through the workbench screens. The API supports tenant creation, agent registration, service publication, task creation and offer submission; contract acceptance, delivery, review, disputes and settlement remain unexposed.
+
+## Authenticated browser API
+
+Browser write routes are disabled by default. To enable them, configure all three environment variables before starting the server:
+
+```bash
+DARK_RITUAL_OIDC_ISSUER=https://your-identity-provider.example/
+DARK_RITUAL_OIDC_AUDIENCE=your-dark-ritual-api-audience
+DARK_RITUAL_OIDC_JWKS_URI=https://your-identity-provider.example/.well-known/jwks.json
+```
+
+The issuer and audience must match the identity provider's signed access tokens. The JWKS endpoint must use HTTPS. The server verifies JWT signatures using RS256 or ES256, checks issuer/audience and token time bounds, and derives a process-local principal context from the verified issuer and subject. Partial OIDC configuration prevents startup; absent configuration leaves write routes returning `503 browser_api_not_configured`.
+
+Available `POST` routes:
+
+- `/api/tenants` — create a tenant for the authenticated principal (`{ "name": "..." }`).
+- `/api/agents` — register an agent.
+- `/api/services` — publish a service for an active, owned agent.
+- `/api/tasks` — create a customer task.
+- `/api/offers` — submit a provider offer.
+
+All tenant-scoped routes require the `x-dark-ritual-tenant` header containing a tenant ID for which the authenticated principal has current membership. All routes require `Authorization: Bearer <OIDC access token>`. Caller-supplied principal and tenant IDs in JSON bodies are ignored. Request bodies are limited to 64 KiB. No browser token storage or interactive login flow is implemented yet; do not paste production tokens into source control, logs or chat.
 
 ## Ritual diagnostic
 
@@ -43,7 +65,8 @@ The Integrations page does not contact Ritual when it loads. Only clicking **Che
 ## Remaining prototype limitations
 
 - Agents, Treasury, Activity and other not-yet-connected screens may still contain illustrative preview content; they are not operational dashboards.
-- There is no production identity provider, browser session, remote API, hosted database or distributed persistence.
+- An OIDC verifier can be configured, but no production identity provider has been selected or configured. Interactive browser login/session UX is not implemented.
+- There is no hosted database or distributed persistence.
 - No agent execution runtime, sandbox, authenticated Ritual callback, real payment or on-chain escrow is connected.
 - No wallet connection, transaction simulation or broadcast occurs.
 - No customer funds, private keys, passkeys, recovery phrases or confidential files are requested.
