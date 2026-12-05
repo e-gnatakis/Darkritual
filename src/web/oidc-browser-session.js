@@ -160,7 +160,7 @@ export function createOidcBrowserSession({
       issuer, audience: clientId, algorithms: ['RS256', 'ES256'],
       clockTolerance: 60, nonce: challenge.nonce
     })).payload;
-    if (typeof idClaims.sub !== 'string' || !idClaims.sub ||
+    if (idClaims.nonce !== challenge.nonce || typeof idClaims.sub !== 'string' || !idClaims.sub ||
         (Array.isArray(idClaims.aud) && idClaims.aud.length > 1 && idClaims.azp !== clientId)) {
       throw new Error('oidc_id_token_claims_rejected');
     }
