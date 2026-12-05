@@ -25,6 +25,11 @@ function setup(overrides = {}) {
         calls.push(['registerAgent', context, input, tenant]);
         return { id: 'dra_test', status: 'pending' };
       },
+      async activateAgent(context, agentId, proofReference, tenant) {
+        calls.push(['activateAgent', context, agentId, proofReference, tenant]);
+        if (proofReference !== 'signed-proof') throw new Error('admission_failed');
+        return { id: agentId, status: 'active' };
+      },
       async publishListing(context, input, tenant) {
         calls.push(['publishListing', context, input, tenant]);
         return { id: 'drl_test', status: 'active' };
@@ -190,4 +195,41 @@ test('submits provider delivery evidence through authenticated delivery service'
   assert.equal(calls[1][0], 'submitDelivery');
   assert.equal(calls[1][1], principalContext);
   assert.equal(calls[1][4], tenantContext);
+});
+
+
+test('activates a pending agent only through the authenticated tenant-scoped admission verifier', async () => {
+  const { api, calls, principalContext, tenantContext } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/agents/activate',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': tenantContext.tenantId
+    },
+    body: {
+      agentId: 'dra_owned_agent',
+      proofReference: 'signed-proof',
+      principalId: 'prn_attacker',
+      tenantId: 'ten_attacker'
+    }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, { id: 'dra_owned_agent', status: 'active' });
+  assert.deepEqual(calls[0], ['resolveTenant', principalContext, tenantContext.tenantId]);
+  assert.deepEqual(calls[1], ['activateAgent', principalContext, 'dra_owned_agent', 'signed-proof', tenantContext]);
+});
+
+test('rejects invalid agent admission proofs without activating an agent', async () => {
+  const { api, calls, tenantContext } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/agents/activate',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': tenantContext.tenantId
+    },
+    body: { agentId: 'dra_owned_agent', proofReference: 'forged-proof' }
+  });
+  assert.equal(response.status, 400);
+  assert.deepEqual(response.body, { error: 'operation_rejected' });
+  assert.equal(calls.filter(call => call[0] === 'activateAgent').length, 1);
 });
