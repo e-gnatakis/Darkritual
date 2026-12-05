@@ -29,7 +29,7 @@ function proofFor(privateKey, overrides = {}) {
   return `v1.${encoded}.${signature}`;
 }
 
-test('admits only a signed, unexpired proof bound to the exact agent, operator and tenant', () => {
+test('admits only a signed, unexpired proof bound to the exact agent, operator and tenant', async () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
   assert.equal(await verify(agent, proofFor(privateKey)), true);
@@ -38,7 +38,7 @@ test('admits only a signed, unexpired proof bound to the exact agent, operator a
   assert.equal(await verify(agent, proofFor(privateKey, { tenantId: 'ten_other-tenant' })), false);
 });
 
-test('rejects altered, malformed, expired and unsigned admission proofs', () => {
+test('rejects altered, malformed, expired and unsigned admission proofs', async () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
   const valid = proofFor(privateKey);
@@ -55,7 +55,7 @@ test('rejects altered, malformed, expired and unsigned admission proofs', () => 
   })), false);
 });
 
-test('rejects proofs with an issue time too far in the future or excessive lifetime', () => {
+test('rejects proofs with an issue time too far in the future or excessive lifetime', async () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
   assert.equal(await verify(agent, proofFor(privateKey, {
@@ -66,7 +66,7 @@ test('rejects proofs with an issue time too far in the future or excessive lifet
   })), false);
 });
 
-test('requires a valid Ed25519 public key and clock configuration', () => {
+test('requires a valid Ed25519 public key and clock configuration', async () => {
   assert.throws(() => createEd25519AgentAdmissionVerifier({
     publicKey: 'not a public key'
   }), /invalid_agent_admission_verifier_configuration/);
@@ -76,7 +76,7 @@ test('requires a valid Ed25519 public key and clock configuration', () => {
   }), /invalid_agent_admission_verifier_configuration/);
 });
 
-test('consumes each valid admission nonce once and rejects proof replay', () => {
+test('consumes each valid admission nonce once and rejects proof replay', async () => {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
   const proof = proofFor(privateKey, { nonce: 'one-time-admission-nonce-2026-12-05' });
