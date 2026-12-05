@@ -2,7 +2,8 @@
  * DARK RITUAL MODULE
  * Provider-neutral OIDC Authorization Code + PKCE browser sessions.
  * Tokens and PKCE verifiers remain server-side; the browser receives only
- * an opaque HttpOnly session cookie. The in-memory store is local-beta only.
+ * an opaque HttpOnly session cookie. Storage is injected through an async
+ * adapter; the default in-memory adapter is local-beta only.
  */
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
