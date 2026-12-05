@@ -55,7 +55,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
     }
 
     const browserApiRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
-    const privateTaskRoute = /^\\/api\\/tasks\\/drt_[a-f0-9-]{36}$/.test(pathname);
+    const privateTaskRoute = pathname.startsWith('/api/tasks/drt_') && /^[a-f0-9-]{36}$/.test(pathname.slice('/api/tasks/drt_'.length));
     const authenticatedApiRequest = (request.method === 'POST' && browserApiRoutes.has(pathname)) ||
       (request.method === 'GET' && (pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
     if (authenticatedApiRequest) {
@@ -78,9 +78,9 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
           }
           chunks.push(chunk);
         }
-        let parsed;
+        let parsed = {};
         try {
-          parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+          if (request.method === 'POST') parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
         } catch {
           const body = JSON.stringify({ error: 'invalid_json' });
           response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
