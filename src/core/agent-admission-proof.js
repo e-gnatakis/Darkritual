@@ -41,7 +41,7 @@ export function createEd25519AgentAdmissionVerifier({ publicKey, clock = () => n
   }
   let key;
   try {
-    key = createPublicKey(publicKey);
+    key = publicKey?.type === 'public' ? publicKey : createPublicKey(publicKey);
   } catch {
     throw new TypeError('invalid_agent_admission_verifier_configuration');
   }
