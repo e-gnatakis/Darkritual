@@ -26,7 +26,7 @@ const MIME = new Map([
  * Create a local preview HTTP server with static-root confinement and safe defaults.
  * The caller controls the listening interface; the executable entry point binds only to loopback.
  */
-export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null, taskReader = null } = {}) {
+export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = null, catalogueReader = null, taskReader = null, browserApiHandler = null } = {}) {
   if (ritualReadOnlyClient !== null && typeof ritualReadOnlyClient.getNetworkStatus !== 'function') {
     throw new TypeError('invalid_ritual_read_only_client');
   }
@@ -36,15 +36,12 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
   if (taskReader !== null && typeof taskReader !== 'function') {
     throw new TypeError('invalid_public_task_reader');
   }
+  if (browserApiHandler !== null && typeof browserApiHandler !== 'function') {
+    throw new TypeError('invalid_authenticated_browser_api_handler');
+  }
   // Resolve once and convert setup failure into a controlled unavailable response.
   const rootPromise = realpath(rootDir).catch(() => null);
   return createServer(async (request, response) => {
-    if (!['GET', 'HEAD'].includes(request.method ?? '')) {
-      response.writeHead(405, { 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
-      response.end();
-      return;
-    }
-
     let pathname;
     try {
       pathname = decodeURIComponent(new URL(request.url ?? '/', 'http://127.0.0.1').pathname);
@@ -54,7 +51,67 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
+    const browserWriteRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers']);
+    if (request.method === 'POST' && browserWriteRoutes.has(pathname)) {
+      if (!browserApiHandler) {
+        const body = JSON.stringify({ error: 'browser_api_not_configured' });
+        response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+        response.end(body);
+        return;
+      }
+      try {
+        const chunks = [];
+        let size = 0;
+        for await (const chunk of request) {
+          size += chunk.length;
+          if (size > 64 * 1024) {
+            const body = JSON.stringify({ error: 'request_too_large' });
+            response.writeHead(413, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+            response.end(body);
+            return;
+          }
+          chunks.push(chunk);
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {
+          const body = JSON.stringify({ error: 'invalid_json' });
+          response.writeHead(400, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+          response.end(body);
+          return;
+        }
+        const result = await browserApiHandler({
+          method: request.method,
+          path: pathname,
+          headers: request.headers,
+          body: parsed
+        });
+        const body = JSON.stringify(result.body);
+        response.writeHead(result.status, {
+          'Content-Type': 'application/json; charset=utf-8',
+          'Content-Length': Buffer.byteLength(body),
+          'Cache-Control': 'no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'X-Frame-Options': 'DENY',
+          'Referrer-Policy': 'no-referrer'
+        });
+        response.end(body);
+      } catch {
+        if (!response.headersSent) {
+          const body = JSON.stringify({ error: 'request_failed' });
+          response.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' });
+          response.end(body);
+        }
+      }
+      return;
+    }
 
+    if (!['GET', 'HEAD'].includes(request.method ?? '')) {
+      response.writeHead(405, { 'Allow': 'GET, HEAD', 'Cache-Control': 'no-store' });
+      response.end();
+      return;
+    }
 
     if (pathname === '/api/tasks') {
       if (request.method !== 'GET') {
