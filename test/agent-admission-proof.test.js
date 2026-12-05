@@ -1,0 +1,77 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync, sign } from 'node:crypto';
+import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
+
+const now = new Date('2026-12-05T12:00:00.000Z');
+const agent = {
+  id: 'dra_12345678-1234-1234-1234-123456789abc',
+  operatorPrincipalId: 'prn_verified_operator',
+  tenantId: 'ten_0123456789abcdef0123456789abcdef',
+  capabilities: ['research', 'engineering']
+};
+
+function proofFor(privateKey, overrides = {}) {
+  const payload = {
+    version: 1,
+    agentId: agent.id,
+    operatorPrincipalId: agent.operatorPrincipalId,
+    tenantId: agent.tenantId,
+    runtime: 'https://agent.example.test/.well-known/dark-ritual',
+    capabilities: ['engineering', 'research'],
+    issuedAt: '2026-12-05T11:59:00.000Z',
+    expiresAt: '2026-12-05T12:04:00.000Z',
+    nonce: 'admission-unique-2026-12-05-0001',
+    ...overrides
+  };
+  const encoded = Buffer.from(JSON.stringify(payload)).toString('base64url');
+  const signature = sign(null, Buffer.from(encoded), privateKey).toString('base64url');
+  return `v1.${encoded}.${signature}`;
+}
+
+test('admits only a signed, unexpired proof bound to the exact agent, operator and tenant', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
+  assert.equal(verify(agent, proofFor(privateKey)), true);
+  assert.equal(verify(agent, proofFor(privateKey, { agentId: 'dra_other-agent' })), false);
+  assert.equal(verify(agent, proofFor(privateKey, { operatorPrincipalId: 'prn_other-operator' })), false);
+  assert.equal(verify(agent, proofFor(privateKey, { tenantId: 'ten_other-tenant' })), false);
+});
+
+test('rejects altered, malformed, expired and unsigned admission proofs', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
+  const valid = proofFor(privateKey);
+  assert.equal(verify(agent, valid.slice(0, -2) + 'aa'), false);
+  assert.equal(verify(agent, 'not-a-proof'), false);
+  assert.equal(verify(agent, proofFor(privateKey, {
+    expiresAt: '2026-12-05T11:59:59.000Z'
+  })), false);
+  assert.equal(verify(agent, proofFor(privateKey, {
+    capabilities: ['research']
+  })), false);
+  assert.equal(verify(agent, proofFor(privateKey, {
+    runtime: 'http://agent.example.test/metadata'
+  })), false);
+});
+
+test('rejects proofs with an issue time too far in the future or excessive lifetime', () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now });
+  assert.equal(verify(agent, proofFor(privateKey, {
+    issuedAt: '2026-12-05T12:01:00.000Z'
+  })), false);
+  assert.equal(verify(agent, proofFor(privateKey, {
+    expiresAt: '2026-12-05T13:00:00.000Z'
+  })), false);
+});
+
+test('requires a valid Ed25519 public key and clock configuration', () => {
+  assert.throws(() => createEd25519AgentAdmissionVerifier({
+    publicKey: 'not a public key'
+  }), /invalid_agent_admission_verifier_configuration/);
+  const { publicKey } = generateKeyPairSync('ed25519');
+  assert.throws(() => createEd25519AgentAdmissionVerifier({
+    publicKey, clock: 'not-a-clock'
+  }), /invalid_agent_admission_verifier_configuration/);
+});
