@@ -47,10 +47,11 @@ test('starts provider-hosted login and sets only the opaque HttpOnly session coo
   assert.equal(login.headers.get('location'), 'https://identity.example.test/authorize?state=secure-state');
   assert.equal(login.headers.get('cache-control'), 'no-store');
 
-  const callback = await fetch(f.base + '/auth/callback?code=good-code&state=secure-state', { redirect: 'manual' });
+  const callback = await fetch(f.base + '/auth/callback?code=good-code&state=secure-state', { redirect: 'manual', headers: { Cookie: 'dr_oidc_state=browser-binding' } });
   assert.equal(callback.status, 302);
   assert.equal(callback.headers.get('location'), '/');
   assert.match(callback.headers.get('set-cookie'), /HttpOnly; SameSite=Lax/);
+  assert.match(callback.headers.get('set-cookie'), /dr_oidc_state=/);
   assert.match(callback.headers.get('set-cookie'), /Secure/);
   assert.equal(callback.headers.get('cache-control'), 'no-store');
 });
@@ -63,7 +64,7 @@ test('uses the server-side access token from the HttpOnly cookie for authenticat
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { authenticated: true });
   assert.deepEqual(f.seen.find(item => item[0] === 'api'), [
-    'api', 'Bearer verified-access-token', 'dr_session=opaque-session'
+    'api', 'Bearer verified-access-token', 'dr_session=opaque-session; dr_oidc_state=browser-binding'
   ]);
 });
 
