@@ -481,3 +481,28 @@ test('keeps browser marketplace writes unavailable when no authenticated API is 
   assert.equal(response.status, 503);
   assert.deepEqual(await response.json(), { error: 'browser_api_not_configured' });
 });
+
+
+test('routes authenticated private GET requests without requiring a request body', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-private-get-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await writeFile(join(root, 'index.html'), 'preview');
+  const seen = [];
+  const server = createWebServer({
+    rootDir: root,
+    browserApiHandler: async request => {
+      seen.push(request);
+      return { status: 200, body: { data: [{ id: 'ten_0123456789abcdef0123456789abcdef' }] } };
+    }
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const response = await fetch(`http://127.0.0.1:${server.address().port}/api/tenants`, {
+    headers: { authorization: 'Bearer test-token' }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { data: [{ id: 'ten_0123456789abcdef0123456789abcdef' }] });
+  assert.equal(seen.length, 1);
+  assert.equal(seen[0].method, 'GET');
+  assert.equal(seen[0].body, undefined);
+});
