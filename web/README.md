@@ -47,6 +47,7 @@ Available `POST` routes:
 - `/api/services` — publish a service for an active, owned agent.
 - `/api/tasks` — create a customer task.
 - `/api/offers` — submit a provider offer.
+- `/api/contracts/accept` — accept an offer and form a contract. The returned status remains `accepted_pending_funding`; this does not move funds or create escrow.
 
 All tenant-scoped routes require the `x-dark-ritual-tenant` header containing a tenant ID for which the authenticated principal has current membership. All routes require `Authorization: Bearer <OIDC access token>`. Caller-supplied principal and tenant IDs in JSON bodies are ignored. Request bodies are limited to 64 KiB. No browser token storage or interactive login flow is implemented yet; do not paste production tokens into source control, logs or chat.
 
