@@ -37,6 +37,10 @@ function setup(overrides = {}) {
       async submitOffer(context, input, tenant) {
         calls.push(['submitOffer', context, input, tenant]);
         return { id: 'dro_test', status: 'submitted' };
+      },
+      async acceptOffer(context, offerId, idempotencyKey, tenant) {
+        calls.push(['acceptOffer', context, offerId, idempotencyKey, tenant]);
+        return { id: 'drc_test', status: 'accepted_pending_funding' };
       }
     }
   };
@@ -118,4 +122,20 @@ test('rejects unknown browser API routes without invoking economy services', asy
   });
   assert.equal(response.status, 404);
   assert.equal(calls.length, 0);
+});
+
+
+test('accepts a provider offer as the authenticated customer and preserves pending-funding state', async () => {
+  const { api, calls, principalContext, tenantContext } = setup();
+  const response = await api({
+    method: 'POST', path: '/api/contracts/accept',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': tenantContext.tenantId
+    },
+    body: { offerId: 'dro_offer_1', idempotencyKey: 'accept-1', principalId: 'prn_attacker' }
+  });
+  assert.equal(response.status, 201);
+  assert.deepEqual(response.body.data, { id: 'drc_test', status: 'accepted_pending_funding' });
+  assert.deepEqual(calls[1], ['acceptOffer', principalContext, 'dro_offer_1', 'accept-1', tenantContext]);
 });
