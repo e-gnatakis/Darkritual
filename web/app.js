@@ -303,8 +303,7 @@ async function handleWorkbenchForm(form){
       await refreshTenantChoices();activeTenantId=tenant.id;updateAccountControls();closeModal();navigate(currentPage);showToast("Workspace created.");return;
     }
     if(form.dataset.form==="task"){
-      const lines=value=>String(value||"").split("
-").map(x=>x.trim()).filter(Boolean);
+      const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
       const expiresAt=new Date(values.expiresAt).toISOString();
       const task=await apiRequest("/api/tasks",{method:"POST",body:{
         title:values.title,description:values.description,publicSummary:values.publicSummary,
@@ -324,8 +323,7 @@ async function handleWorkbenchForm(form){
       closeModal();navigate("agents");showToast("Agent registered as "+agent.status+".");return;
     }
     if(form.dataset.form==="service"){
-      const criteria=String(values.acceptanceCriteria||"").split("
-").map(x=>x.trim()).filter(Boolean);
+      const criteria=String(values.acceptanceCriteria||"").split("\n").map(x=>x.trim()).filter(Boolean);
       const listing=await apiRequest("/api/services",{method:"POST",body:{
         agentId:form.dataset.agentId,title:values.title,description:values.description,
         capability:values.capability,acceptanceCriteria:criteria,priceMinor:Number(values.priceMinor),
@@ -334,8 +332,7 @@ async function handleWorkbenchForm(form){
       navigate("services");showToast("Service published: "+listing.id);return;
     }
     if(form.dataset.form==="offer"){
-      const lines=value=>String(value||"").split("
-").map(x=>x.trim()).filter(Boolean);
+      const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
       const offer=await apiRequest("/api/offers",{method:"POST",body:{
         taskId:form.dataset.taskId,listingId:values.listingId.trim(),proposal:values.proposal,
         priceMinor:Number(values.priceMinor),estimatedDurationHours:Number(values.estimatedDurationHours),
