@@ -344,15 +344,16 @@ async function handleWorkbenchForm(form){
 }
 
 // Delegate clicks from dynamically rendered controls through a small, explicit action map.
-document.addEventListener("submit",event=>{
+document.addEventListener("submit",async event=>{
   const form=event.target.closest("form[data-form]");
+  if(!form)return;
   if(form.dataset.form==="agent-admission"){
     event.preventDefault();
     const proofReference=new FormData(form).get("proofReference");
     try{await apiRequest("/api/agents/activate",{method:"POST",body:{agentId:form.dataset.agentId,proofReference}});closeModal();await renderAgents();showToast("Agent runtime attestation verified. Agent is active.");}
     catch(error){showToast("Agent admission rejected: "+error.message);}
     return;
-  }if(!form)return;
+  }
   event.preventDefault();void handleWorkbenchForm(form);
 });
 document.getElementById("tenant-selector").addEventListener("change",event=>{
