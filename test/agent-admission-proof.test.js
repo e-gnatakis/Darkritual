@@ -83,3 +83,20 @@ test('consumes each valid admission nonce once and rejects proof replay', async 
   assert.equal(await verify(agent, proof), true);
   assert.equal(await verify(agent, proof), false);
 });
+
+test('delegates one-time nonce consumption to a shared durable store when configured', async () => {
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const consumed = new Set();
+  const nonceStore = {
+    async consumeNonce(nonce, expiresAt, issuedAt) {
+      assert.ok(expiresAt > issuedAt);
+      if (consumed.has(nonce)) return false;
+      consumed.add(nonce);
+      return true;
+    }
+  };
+  const verify = createEd25519AgentAdmissionVerifier({ publicKey, clock: () => now, nonceStore });
+  const proof = proofFor(privateKey, { nonce: 'shared-store-admission-nonce-2026' });
+  assert.equal(await verify(agent, proof), true);
+  assert.equal(await verify(agent, proof), false);
+});
