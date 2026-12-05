@@ -210,8 +210,11 @@ async function renderAgents(){
   try{
     const agents=await apiRequest("/api/agents");
     state.textContent=agents.length?agents.length+" persisted agent record(s).":"No agent has been registered in this workspace.";
-    list.innerHTML=agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span></article>`).join("");
+    list.innerHTML=agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span>${agent.status==="pending"?`<button class="button compact" data-agent-admit="${escapeHtml(agent.id)}">Verify runtime</button>`:""}</article>`).join("");
   }catch(error){state.textContent="Could not read agent records: "+error.message;}
+}
+function showAgentAdmission(agentId){
+  openModal("Verify agent runtime",`<p>Paste the short-lived operator-signed admission attestation for this exact agent. The server verifies its Ed25519 signature, operator, workspace, capability set, HTTPS runtime endpoint and expiry. A pasted proof cannot activate a different agent.</p><form data-form="agent-admission" data-agent-id="${escapeHtml(agentId)}" class="form-stack"><label>Signed admission proof<textarea name="proofReference" rows="5" maxlength="2048" required placeholder="v1.encoded-payload.signature"></textarea></label><button class="button primary" type="submit">Verify and activate agent</button></form><div class="modal-callout">If the server has no DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY configured, admission remains fail-closed. Never paste the private signing key here.</div>`);
 }
 function renderTreasury(){
   content.innerHTML=heading("FINANCE / TREASURY","Accounting without custody.","Commercial obligations, agent earnings and Ritual execution costs belong in separate views. This preview has no wallet connection.")+
@@ -342,13 +345,22 @@ async function handleWorkbenchForm(form){
 
 // Delegate clicks from dynamically rendered controls through a small, explicit action map.
 document.addEventListener("submit",event=>{
-  const form=event.target.closest("form[data-form]");if(!form)return;
+  const form=event.target.closest("form[data-form]");
+  if(form.dataset.form==="agent-admission"){
+    event.preventDefault();
+    const proofReference=new FormData(form).get("proofReference");
+    try{await apiRequest("/api/agents/activate",{method:"POST",body:{agentId:form.dataset.agentId,proofReference}});closeModal();await renderAgents();showToast("Agent runtime attestation verified. Agent is active.");}
+    catch(error){showToast("Agent admission rejected: "+error.message);}
+    return;
+  }if(!form)return;
   event.preventDefault();void handleWorkbenchForm(form);
 });
 document.getElementById("tenant-selector").addEventListener("change",event=>{
   activeTenantId=event.target.value||null;updateAccountControls();navigate(currentPage);
 });
 document.addEventListener("click",event=>{
+  const admission=event.target.closest("[data-agent-admit]");
+  if(admission){showAgentAdmission(admission.dataset.agentAdmit);return;}
   const openTask=event.target.closest("[data-task-open]");
   if(openTask){void inspectTask(openTask.dataset.taskOpen);return;}
   const accept=event.target.closest("[data-accept-offer]");
