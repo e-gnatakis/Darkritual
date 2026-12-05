@@ -54,8 +54,11 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
-    const browserWriteRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept']);
-    if (request.method === 'POST' && browserWriteRoutes.has(pathname)) {
+    const browserApiRoutes = new Set(['/api/tenants', '/api/agents', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
+    const privateTaskRoute = /^\\/api\\/tasks\\/drt_[a-f0-9-]{36}$/.test(pathname);
+    const authenticatedApiRequest = (request.method === 'POST' && browserApiRoutes.has(pathname)) ||
+      (request.method === 'GET' && (pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
+    if (authenticatedApiRequest) {
       if (!browserApiHandler) {
         const body = JSON.stringify({ error: 'browser_api_not_configured' });
         response.writeHead(503, { 'Content-Type': 'application/json; charset=utf-8', 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -65,7 +68,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       try {
         const chunks = [];
         let size = 0;
-        for await (const chunk of request) {
+        if (request.method === 'POST') for await (const chunk of request) {
           size += chunk.length;
           if (size > 64 * 1024) {
             const body = JSON.stringify({ error: 'request_too_large' });
@@ -88,7 +91,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
           method: request.method,
           path: pathname,
           headers: request.headers,
-          body: parsed
+          ...(request.method === 'POST' ? { body: parsed } : {})
         });
         const body = JSON.stringify(result.body);
         response.writeHead(result.status, {
