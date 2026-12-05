@@ -34,7 +34,7 @@ function parseCookies(header) {
 function secureHttps(value) {
   try {
     const url = new URL(value);
-    return url.protocol === 'https:' && !url.username && !url.password;
+    return url.protocol === 'https:' && !url.username && !url.password && !url.hash;
   } catch {
     return false;
   }
@@ -54,8 +54,8 @@ export function createOidcBrowserSession({
   secureCookies = true,
   sessionTtlMs = DEFAULT_SESSION_TTL_MS
 } = {}) {
-  if (!secureHttps(issuer) || typeof clientId !== 'string' || !/^[A-Za-z0-9._~-]{1,255}$/.test(clientId) ||
-      !secureHttps(redirectUri) || typeof authenticator?.authenticateAuthorizationHeader !== 'function' ||
+  if (!secureHttps(issuer) || new URL(issuer).search || typeof clientId !== 'string' || !/^[A-Za-z0-9._~-]{1,255}$/.test(clientId) ||
+      !secureHttps(redirectUri) || new URL(redirectUri).search || typeof authenticator?.authenticateAuthorizationHeader !== 'function' ||
       typeof fetchImpl !== 'function' || (jwksResolver !== undefined && typeof jwksResolver !== 'function') || typeof clock !== 'function' ||
       !Number.isSafeInteger(sessionTtlMs) || sessionTtlMs < 60_000 || sessionTtlMs > 86_400_000) {
     throw new TypeError('invalid_oidc_browser_session_configuration');
