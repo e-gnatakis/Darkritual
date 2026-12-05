@@ -96,7 +96,7 @@ test('uses browser-bound state, nonce and S256 PKCE before creating an opaque Ht
   assert.equal(f.getChallenge(), authorizationUrl.searchParams.get('code_challenge'));
   assert.equal(f.calls[1].options.redirect, 'error');
   assert.equal(f.calls[1].options.method, 'POST');
-  assert.equal(f.sessions.endSession(result.cookies[0].split(';')[0]).includes('Max-Age=0'), true);
+  assert.equal(f.sessions.endSession(result.cookies[0].split(';')[0]).every(value => value.includes('Max-Age=0')), true);
   assert.equal(f.sessions.authorizationHeaderFromCookie(result.cookies[0].split(';')[0]), null);
 });
 
