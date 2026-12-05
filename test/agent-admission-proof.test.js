@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, chmod, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, chmod, rm, writeFile, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -180,4 +180,30 @@ test('offline signer CLI refuses group-readable or world-readable private keys',
   assert.equal(result.status, 1);
   assert.match(result.stderr, /operator_private_key_permissions_too_open/);
   assert.equal(result.stderr.includes(keyPath), false);
+});
+
+test('offline signer CLI refuses a symlink as the operator private-key path', async t => {
+  if (process.platform === 'win32') return t.skip('symlink permissions differ on Windows');
+  const root = await mkdtemp(join(tmpdir(), 'dark-ritual-admission-signer-link-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const { privateKey } = generateKeyPairSync('ed25519', {
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+    publicKeyEncoding: { type: 'spki', format: 'pem' }
+  });
+  const agentPath = join(root, 'agent.json');
+  const realKeyPath = join(root, 'operator.pem');
+  const linkedKeyPath = join(root, 'operator-link.pem');
+  await writeFile(agentPath, JSON.stringify(agent));
+  await writeFile(realKeyPath, privateKey, { mode: 0o600 });
+  await chmod(realKeyPath, 0o600);
+  await symlink(realKeyPath, linkedKeyPath);
+  const result = spawnSync(process.execPath, [
+    resolve('scripts/sign-agent-admission-proof.js'),
+    agentPath,
+    'https://agent.example.test/runtime',
+    linkedKeyPath
+  ], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /admission_signing_input_unavailable/);
+  assert.equal(result.stderr.includes(linkedKeyPath), false);
 });
