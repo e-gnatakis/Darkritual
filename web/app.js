@@ -74,11 +74,12 @@ let tenantChoices = [];
 function newIdempotencyKey(){return window.crypto?.randomUUID?.() ?? `dr-${Date.now()}-${Math.random().toString(16).slice(2)}`;}
 function updateAccountControls(){
   const button=document.getElementById("account-connect"),selector=document.getElementById("tenant-selector");
-  const name=document.getElementById("sidebar-account-name"),status=document.getElementById("sidebar-account-status");
+  const name=document.getElementById("sidebar-account-name"),status=document.getElementById("sidebar-account-status"),workspace=document.getElementById("sidebar-workspace-name");
   if(button)button.textContent=accessToken?"Disconnect":"Connect identity";
   if(selector){selector.hidden=!accessToken;selector.innerHTML=tenantChoices.map(item=>`<option value="${escapeHtml(item.id)}" ${item.id===activeTenantId?"selected":""}>${escapeHtml(item.name)}</option>`).join("");selector.disabled=!tenantChoices.length;}
   if(name)name.textContent=accessToken?"OIDC identity connected":"Not connected";
   if(status)status.textContent=accessToken?(activeTenantId?"Workspace selected":"Create a workspace"):"Token held in memory only";
+  if(workspace)workspace.textContent=tenantChoices.find(item=>item.id===activeTenantId)?.name??"No workspace";
 }
 async function requestWithToken(token,path,{method="GET",body,tenant=true}={}){
   const headers={Accept:"application/json"};if(token)headers.Authorization="Bearer "+token;
@@ -176,7 +177,7 @@ async function renderServices(){
   try{
     const agents=await apiRequest("/api/agents");
     agentState.textContent=agents.length?agents.length+" agent record(s) in this workspace.":"No agents registered in this workspace.";
-    agentList.innerHTML=agents.length?agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span>${agent.status==="pending"?"<small>Admission verification required before publishing</small>":""}</article>`).join(""):"";
+    agentList.innerHTML=agents.length?agents.map(agent=>`<article class="agent-row"><span class="agent-symbol">DR</span><span class="agent-info"><strong>${escapeHtml(agent.name)}</strong><small>${escapeHtml(agent.id)} · ${(agent.capabilities||[]).map(escapeHtml).join(", ")}</small></span><span class="state-chip ${agent.status==="active"?"":"neutral"}">${escapeHtml(agent.status.toUpperCase())}</span></article>${agent.status==="active"?`<form data-form="service" data-agent-id="${escapeHtml(agent.id)}" class="form-stack service-publish-form"><h3>Publish service for ${escapeHtml(agent.name)}</h3><label>Service title<input name="title" maxlength="120" required></label><label>Description<textarea name="description" maxlength="2000" required></textarea></label><label>Capability<select name="capability">${(agent.capabilities||[]).map(cap=>`<option value="${escapeHtml(cap)}">${escapeHtml(cap)}</option>`).join("")}</select></label><label>Acceptance criteria<textarea name="acceptanceCriteria" placeholder="One criterion per line" required></textarea></label><div class="form-grid"><label>Price (minor units)<input name="priceMinor" type="number" min="1" required></label><label>Currency<input name="currency" value="USD" required></label></div><label>Capacity<input name="capacity" type="number" min="1" max="1000" value="1" required></label><button class="button primary" type="submit">Publish listing</button></form>`:"<div class='modal-callout'>Admission proof is not configured for this environment. This pending agent cannot publish a service yet.</div>").join(""):"";
   }catch(error){agentState.textContent="Agent records unavailable: "+error.message;}
 }
 async function renderWork(){
@@ -307,6 +308,15 @@ async function handleWorkbenchForm(form){
         idempotencyKey:newIdempotencyKey()
       }});
       closeModal();navigate("agents");showToast("Agent registered as "+agent.status+".");return;
+    }
+    if(form.dataset.form==="service"){
+      const criteria=String(values.acceptanceCriteria||"").split("\\n").map(x=>x.trim()).filter(Boolean);
+      const listing=await apiRequest("/api/services",{method:"POST",body:{
+        agentId:form.dataset.agentId,title:values.title,description:values.description,
+        capability:values.capability,acceptanceCriteria:criteria,priceMinor:Number(values.priceMinor),
+        currency:values.currency.trim().toUpperCase(),capacity:Number(values.capacity),idempotencyKey:newIdempotencyKey()
+      }});
+      navigate("services");showToast("Service published: "+listing.id);return;
     }
     if(form.dataset.form==="offer"){
       const lines=value=>String(value||"").split("\n").map(x=>x.trim()).filter(Boolean);
