@@ -52,7 +52,8 @@ export function createOidcBrowserSession({
   jwksResolver,
   clock = () => new Date(),
   secureCookies = true,
-  sessionTtlMs = DEFAULT_SESSION_TTL_MS
+  sessionTtlMs = DEFAULT_SESSION_TTL_MS,
+  sessionStore
 } = {}) {
   if (!secureHttps(issuer) || new URL(issuer).search || typeof clientId !== 'string' || !/^[A-Za-z0-9._~-]{1,255}$/.test(clientId) ||
       !secureHttps(redirectUri) || new URL(redirectUri).search || typeof authenticator?.authenticateAuthorizationHeader !== 'function' ||
@@ -63,6 +64,36 @@ export function createOidcBrowserSession({
 
   const pending = new Map();
   const sessions = new Map();
+  const store = sessionStore ?? {
+    async putPending(id, record) { pending.set(id, structuredClone(record)); },
+    async getPending(id, now) {
+      const record = pending.get(id);
+      if (!record || record.expiresAt <= now) { pending.delete(id); return null; }
+      return structuredClone(record);
+    },
+    async consumePending(id, now) {
+      const record = pending.get(id);
+      pending.delete(id);
+      return record && record.expiresAt > now ? structuredClone(record) : null;
+    },
+    async putSession(id, record) { sessions.set(id, structuredClone(record)); },
+    async getSession(id, now) {
+      const record = sessions.get(id);
+      if (!record || record.expiresAt <= now) { sessions.delete(id); return null; }
+      return structuredClone(record);
+    },
+    async deleteSession(id) { sessions.delete(id); },
+    async countPending(now) { return [...pending.values()].filter(record => record.expiresAt > now).length; },
+    async countSessions(now) { return [...sessions.values()].filter(record => record.expiresAt > now).length; },
+    async pruneExpired(now) {
+      for (const [id, record] of pending) if (record.expiresAt <= now) pending.delete(id);
+      for (const [id, record] of sessions) if (record.expiresAt <= now) sessions.delete(id);
+    }
+  };
+  if (['putPending', 'getPending', 'consumePending', 'putSession', 'getSession', 'deleteSession',
+    'countPending', 'countSessions', 'pruneExpired'].some(method => typeof store[method] !== 'function')) {
+    throw new TypeError('invalid_oidc_browser_session_store');
+  }
   let metadataPromise;
   let jwks;
   async function metadata() {
@@ -88,13 +119,13 @@ export function createOidcBrowserSession({
     const provider = await metadata();
     const now = clock();
     if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('invalid_session_clock');
-    for (const [key, value] of pending) if (value.expiresAt <= now.getTime()) pending.delete(key);
-    if (pending.size >= 1000) throw new Error('oidc_login_capacity_reached');
+    await store.pruneExpired(now.getTime());
+    if (await store.countPending(now.getTime()) >= 1000) throw new Error('oidc_login_capacity_reached');
     const state = randomToken();
     const nonce = randomToken();
     const verifier = randomToken(48);
     const browserBinding = randomToken();
-    pending.set(state, {
+    await store.putPending(state, {
       nonce, verifier, browserBinding, expiresAt: now.getTime() + PENDING_TTL_MS
     });
     const url = new URL(provider.authorization_endpoint);
@@ -120,15 +151,17 @@ export function createOidcBrowserSession({
         callback.pathname !== new URL(redirectUri).pathname ||
         !state || state.length > 256 || !code || code.length > 4096 ||
         callback.searchParams.has('error')) throw new Error('oidc_callback_rejected');
-    const challenge = pending.get(state);
+    const now = clock();
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime())) throw new Error('invalid_session_clock');
+    const challenge = await store.getPending(state, now.getTime());
     const browserBinding = parseCookies(requestCookieHeader).get(STATE_COOKIE_NAME);
     if (!challenge || !browserBinding || browserBinding.length !== challenge.browserBinding.length ||
         !timingSafeEqual(Buffer.from(browserBinding), Buffer.from(challenge.browserBinding))) {
       throw new Error('oidc_state_invalid_or_expired');
     }
-    pending.delete(state);
-    const now = clock();
-    if (!(now instanceof Date) || !Number.isFinite(now.getTime()) || challenge.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
+    const consumed = await store.consumePending(state, now.getTime());
+    if (!consumed || consumed.browserBinding !== challenge.browserBinding ||
+        consumed.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
 
     const provider = await metadata();
     const tokenBody = new URLSearchParams({
@@ -176,9 +209,9 @@ export function createOidcBrowserSession({
     if (!(sessionNow instanceof Date) || !Number.isFinite(sessionNow.getTime())) throw new Error('invalid_session_clock');
     const sessionId = randomToken();
     const tokenExpiry = sessionNow.getTime() + Math.min(tokens.expires_in * 1000, sessionTtlMs);
-    for (const [id, session] of sessions) if (session.expiresAt <= sessionNow.getTime()) sessions.delete(id);
-    if (sessions.size >= 10_000) throw new Error('oidc_session_capacity_reached');
-    sessions.set(sessionId, {
+    await store.pruneExpired(sessionNow.getTime());
+    if (await store.countSessions(sessionNow.getTime()) >= 10_000) throw new Error('oidc_session_capacity_reached');
+    await store.putSession(sessionId, {
       accessToken: tokens.access_token,
       principalId: principal.id,
       expiresAt: tokenExpiry
@@ -193,22 +226,23 @@ export function createOidcBrowserSession({
     });
   }
 
-  function authorizationHeaderFromCookie(header) {
+  async function authorizationHeaderFromCookie(header) {
     const sessionId = parseCookies(header).get(COOKIE_NAME);
     if (!sessionId || !/^[A-Za-z0-9_-]{40,64}$/.test(sessionId)) return null;
-    const session = sessions.get(sessionId);
     const now = clock();
-    if (!session || !(now instanceof Date) || !Number.isFinite(now.getTime()) || session.expiresAt <= now.getTime()) {
-      sessions.delete(sessionId);
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime())) return null;
+    const session = await store.getSession(sessionId, now.getTime());
+    if (!session || session.expiresAt <= now.getTime()) {
+      await store.deleteSession(sessionId);
       return null;
     }
     return 'Bearer ' + session.accessToken;
   }
 
-  function endSession(header) {
+  async function endSession(header) {
     const cookies = parseCookies(header);
     const sessionId = cookies.get(COOKIE_NAME);
-    if (sessionId) sessions.delete(sessionId);
+    if (sessionId) await store.deleteSession(sessionId);
     return [
       cookieHeader(COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 }),
       cookieHeader(STATE_COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 })
