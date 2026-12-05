@@ -69,8 +69,8 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
         return;
       }
       try {
-        const location = await oidcBrowserSession.startLogin();
-        response.writeHead(302, { Location: location, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
+        const login = await oidcBrowserSession.startLogin();
+        response.writeHead(302, { Location: login.url, 'Set-Cookie': login.cookie, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' });
         response.end();
       } catch {
         response.writeHead(503, { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -85,10 +85,10 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
         return;
       }
       try {
-        const result = await oidcBrowserSession.completeCallback({ url: request.url });
+        const result = await oidcBrowserSession.completeCallback({ url: request.url, cookieHeader: request.headers.cookie });
         response.writeHead(302, {
           Location: result.redirect,
-          'Set-Cookie': result.cookie,
+          'Set-Cookie': result.cookies,
           'Cache-Control': 'no-store',
           'Referrer-Policy': 'no-referrer'
         });
