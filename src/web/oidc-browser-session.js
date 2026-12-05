@@ -39,7 +39,9 @@ function secureHttps(value) {
     return false;
   }
 }
-function cookieHeader(name, value, { secure, maxAge }) {\n  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;\n}
+function cookieHeader(name, value, { secure, maxAge }) {
+  return `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${secure ? '; Secure' : ''}`;
+}
 
 export function createOidcBrowserSession({
   issuer,
@@ -102,7 +104,10 @@ export function createOidcBrowserSession({
     url.searchParams.set('nonce', nonce);
     url.searchParams.set('code_challenge', sha256Base64Url(verifier));
     url.searchParams.set('code_challenge_method', 'S256');
-    return Object.freeze({\n      url: url.toString(),\n      cookie: cookieHeader(STATE_COOKIE_NAME, browserBinding, { secure: secureCookies, maxAge: Math.floor(PENDING_TTL_MS / 1000) })\n    });
+    return Object.freeze({
+      url: url.toString(),
+      cookie: cookieHeader(STATE_COOKIE_NAME, browserBinding, { secure: secureCookies, maxAge: Math.floor(PENDING_TTL_MS / 1000) })
+    });
   }
 
   async function completeCallback({ url, cookieHeader: requestCookieHeader } = {}) {
@@ -113,7 +118,15 @@ export function createOidcBrowserSession({
         callback.pathname !== new URL(redirectUri).pathname ||
         !state || state.length > 256 || !code || code.length > 4096 ||
         callback.searchParams.has('error')) throw new Error('oidc_callback_rejected');
-    const challenge = pending.get(state);\n    const browserBinding = parseCookies(requestCookieHeader).get(STATE_COOKIE_NAME);\n    if (!challenge || !browserBinding || browserBinding.length !== challenge.browserBinding.length ||\n        !timingSafeEqual(Buffer.from(browserBinding), Buffer.from(challenge.browserBinding))) {\n      throw new Error('oidc_state_invalid_or_expired');\n    }\n    pending.delete(state);\n    const now = clock();\n    if (!(now instanceof Date) || !Number.isFinite(now.getTime()) || challenge.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
+    const challenge = pending.get(state);
+    const browserBinding = parseCookies(requestCookieHeader).get(STATE_COOKIE_NAME);
+    if (!challenge || !browserBinding || browserBinding.length !== challenge.browserBinding.length ||
+        !timingSafeEqual(Buffer.from(browserBinding), Buffer.from(challenge.browserBinding))) {
+      throw new Error('oidc_state_invalid_or_expired');
+    }
+    pending.delete(state);
+    const now = clock();
+    if (!(now instanceof Date) || !Number.isFinite(now.getTime()) || challenge.expiresAt <= now.getTime()) throw new Error('oidc_state_invalid_or_expired');
 
     const provider = await metadata();
     const tokenBody = new URLSearchParams({
@@ -153,7 +166,10 @@ export function createOidcBrowserSession({
       expiresAt: tokenExpiry
     });
     return Object.freeze({
-      cookies: [\n        cookieHeader(COOKIE_NAME, sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - now.getTime()) / 1000) }),\n        cookieHeader(STATE_COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 })\n      ],
+      cookies: [
+        cookieHeader(COOKIE_NAME, sessionId, { secure: secureCookies, maxAge: Math.floor((tokenExpiry - now.getTime()) / 1000) }),
+        cookieHeader(STATE_COOKIE_NAME, '', { secure: secureCookies, maxAge: 0 })
+      ],
       redirect: SAFE_REDIRECT,
       principalId: principal.id
     });
