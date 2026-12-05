@@ -5,6 +5,7 @@ import { createPostgresOidcSessionStore } from '../src/web/postgres-oidc-session
 function fakeDatabase() {
   const calls = [];
   const rows = new Map();
+  const admissionNonces = new Map();
   const query = async (sql, values = []) => {
     calls.push({ sql, values });
     if (sql.includes('INSERT INTO dark_ritual_oidc_sessions')) {
@@ -38,6 +39,16 @@ function fakeDatabase() {
     }
     if (sql.includes('DELETE FROM dark_ritual_oidc_sessions') && sql.includes('expires_at <= $1')) {
       for (const [key, row] of rows) if (row.expires_at <= values[0]) rows.delete(key);
+      return { rows: [], rowCount: 0 };
+    }
+    if (sql.includes('INSERT INTO dark_ritual_admission_nonces')) {
+      const key = values[0].toString('hex');
+      if (admissionNonces.has(key)) return { rows: [], rowCount: 0 };
+      admissionNonces.set(key, values[1]);
+      return { rows: [{ nonce_hash: values[0] }], rowCount: 1 };
+    }
+    if (sql.includes('DELETE FROM dark_ritual_admission_nonces')) {
+      for (const [key, expiry] of admissionNonces) if (expiry <= values[0]) admissionNonces.delete(key);
       return { rows: [], rowCount: 0 };
     }
     throw new Error('unexpected_test_query');
@@ -119,4 +130,19 @@ test('deletes sessions by opaque cookie and prunes expired records', async () =>
   await store.pruneExpired(expiresAt + 1);
   assert.equal(await store.getSession('expired-session-cookie', expiresAt + 1), null);
   assert.ok(db.calls.some(call => call.sql.includes('DELETE FROM dark_ritual_oidc_sessions') && call.sql.includes('expires_at <= $1')));
+});
+
+test('consumes agent admission nonces once using an atomic insert and stores only a digest', async () => {
+  const db = fakeDatabase();
+  const store = createPostgresOidcSessionStore({ query: db.query, encryptionKey: Buffer.alloc(32, 4) });
+  const nonce = 'durable-admission-nonce-2026-12-05';
+  const expiry = Date.now() + 60_000;
+  assert.equal(await store.consumeNonce(nonce, expiry), true);
+  assert.equal(await store.consumeNonce(nonce, expiry), false);
+  const insert = db.calls.find(call => call.sql.includes('INSERT INTO dark_ritual_admission_nonces'));
+  assert.ok(insert);
+  assert.ok(Buffer.isBuffer(insert.values[0]));
+  assert.notEqual(insert.values[0].toString(), nonce);
+  assert.match(insert.sql, /ON CONFLICT \(nonce_hash\) DO NOTHING/);
+  await assert.rejects(store.consumeNonce('short', expiry), /invalid_admission_nonce_record/);
 });
