@@ -15,6 +15,7 @@ import { createOidcPrincipalAuthenticator } from '../src/web/oidc-authenticator.
 import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
 import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
 import { createOidcBrowserSession } from '../src/web/oidc-browser-session.js';
+import { createPostgresOidcSessionStore } from '../src/web/postgres-oidc-session-store.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -411,65 +412,112 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
   });
 }
 
+/**
+ * Build the web runtime with host-injected persistence.
+ *
+ * A hosting adapter may pass a node-postgres-compatible query function and a
+ * dedicated 32-byte encryption key. The same durable store then backs browser
+ * sessions, OIDC state and agent-admission nonce replay protection.
+ *
+ * Event sourcing remains a separate adapter and is not made durable by this
+ * function; the default event store is still local JSONL.
+ */
+export async function createConfiguredWebServer({
+  env = process.env,
+  databaseQuery,
+  sessionEncryptionKey,
+  rootDir = defaultRoot
+} = {}) {
+  const dataDirectory = resolve(env.DARK_RITUAL_DATA_DIR ?? join(homedir(), '.dark-ritual'));
+  await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
+  await chmod(dataDirectory, 0o700);
+  const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
+
+  const durableConfigPresent = databaseQuery !== undefined || sessionEncryptionKey !== undefined;
+  if (durableConfigPresent && (typeof databaseQuery !== 'function' ||
+      !Buffer.isBuffer(sessionEncryptionKey) || sessionEncryptionKey.length !== 32)) {
+    throw new Error('incomplete_durable_session_store_configuration');
+  }
+  if (env.DARK_RITUAL_REQUIRE_DURABLE_SESSIONS === 'true' && !durableConfigPresent) {
+    throw new Error('durable_session_store_required');
+  }
+  const sessionStore = durableConfigPresent
+    ? createPostgresOidcSessionStore({ query: databaseQuery, encryptionKey: sessionEncryptionKey })
+    : undefined;
+
+  const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY?.replace(/\\\\n/g, '\\n');
+  const admissionVerifier = admissionPublicKey
+    ? createEd25519AgentAdmissionVerifier({
+        publicKey: admissionPublicKey,
+        ...(sessionStore ? { nonceStore: sessionStore } : {})
+      })
+    : undefined;
+  const services = createAuthenticatedEconomyServices({
+    eventStore,
+    ...(admissionVerifier ? { admissionVerifier } : {})
+  });
+  const catalogueReader = filters => services.directory.listListings(filters);
+  const taskReader = filters => services.negotiation.listOpenTasks(filters);
+
+  const oidcSettings = {
+    issuer: env.DARK_RITUAL_OIDC_ISSUER,
+    audience: env.DARK_RITUAL_OIDC_AUDIENCE,
+    jwksUri: env.DARK_RITUAL_OIDC_JWKS_URI
+  };
+  const oidcClientId = env.DARK_RITUAL_OIDC_CLIENT_ID;
+  const oidcRedirectUri = env.DARK_RITUAL_OIDC_REDIRECT_URI;
+  const configuredOidcFields = Object.values(oidcSettings).filter(Boolean).length;
+  const configuredBrowserLoginFields = [oidcClientId, oidcRedirectUri].filter(Boolean).length;
+  if ((configuredOidcFields !== 0 && configuredOidcFields !== 3) ||
+      (configuredBrowserLoginFields !== 0 && configuredBrowserLoginFields !== 2) ||
+      (configuredBrowserLoginFields === 2 && configuredOidcFields !== 3)) {
+    throw new Error('incomplete_oidc_configuration');
+  }
+  const oidcAuthenticator = configuredOidcFields === 3
+    ? createOidcPrincipalAuthenticator(oidcSettings)
+    : null;
+  const browserApiHandler = oidcAuthenticator
+    ? createAuthenticatedBrowserApi({
+        authenticator: oidcAuthenticator,
+        services,
+        resolveTenant: (principalContext, requestedTenantId) => resolveMcpTenantContext({
+          principalContext,
+          requestedTenantId,
+          tenantAccessControl: services.tenantAccessControl
+        })
+      })
+    : null;
+  const browserSession = oidcAuthenticator && configuredBrowserLoginFields === 2
+    ? createOidcBrowserSession({
+        issuer: oidcSettings.issuer,
+        clientId: oidcClientId,
+        redirectUri: oidcRedirectUri,
+        authenticator: oidcAuthenticator,
+        secureCookies: true,
+        ...(sessionStore ? { sessionStore } : {})
+      })
+    : null;
+  const server = createWebServer({
+    rootDir,
+    ritualReadOnlyClient: env.DARK_RITUAL_ENABLE_RITUAL_READ_ONLY === 'true'
+      ? new RitualReadOnlyClient()
+      : null,
+    catalogueReader,
+    taskReader,
+    browserApiHandler,
+    oidcBrowserSession: browserSession,
+    browserOrigin: browserSession ? new URL(oidcRedirectUri).origin : null
+  });
+  return Object.freeze({ server, services, eventStore, sessionStore });
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT ?? 4173);
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('invalid_port');
-  const ritualReadOnlyClient = process.env.DARK_RITUAL_ENABLE_RITUAL_READ_ONLY === 'true'
-    ? new RitualReadOnlyClient()
-    : null;
-  const dataDirectory = resolve(process.env.DARK_RITUAL_DATA_DIR ?? join(homedir(), '.dark-ritual'));
   void (async () => {
-    // Keep local event data private to the operating-system user.
-    await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
-    await chmod(dataDirectory, 0o700);
-    const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
-    const admissionPublicKey = process.env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY?.replace(/\\n/g, '\n');
-    const admissionVerifier = admissionPublicKey
-      ? createEd25519AgentAdmissionVerifier({ publicKey: admissionPublicKey })
-      : undefined;
-    const services = createAuthenticatedEconomyServices({ eventStore, ...(admissionVerifier ? { admissionVerifier } : {}) });
-    const catalogueReader = filters => services.directory.listListings(filters);
-    const taskReader = filters => services.negotiation.listOpenTasks(filters);
-
-    // Production browser writes remain disabled unless all three trusted OIDC
-    // settings are supplied. Partial configuration is a startup error.
-    const oidcSettings = {
-      issuer: process.env.DARK_RITUAL_OIDC_ISSUER,
-      audience: process.env.DARK_RITUAL_OIDC_AUDIENCE,
-      jwksUri: process.env.DARK_RITUAL_OIDC_JWKS_URI
-    };
-    const oidcClientId = process.env.DARK_RITUAL_OIDC_CLIENT_ID;
-    const oidcRedirectUri = process.env.DARK_RITUAL_OIDC_REDIRECT_URI;
-    const configuredOidcFields = Object.values(oidcSettings).filter(Boolean).length;
-    const configuredBrowserLoginFields = [oidcClientId, oidcRedirectUri].filter(Boolean).length;
-    if ((configuredOidcFields !== 0 && configuredOidcFields !== 3) ||
-        (configuredBrowserLoginFields !== 0 && configuredBrowserLoginFields !== 2) ||
-        (configuredBrowserLoginFields === 2 && configuredOidcFields !== 3)) {
-      throw new Error('incomplete_oidc_configuration');
-    }
-    const oidcAuthenticator = configuredOidcFields === 3 ? createOidcPrincipalAuthenticator(oidcSettings) : null;
-    const browserApiHandler = oidcAuthenticator
-      ? createAuthenticatedBrowserApi({
-          authenticator: oidcAuthenticator,
-          services,
-          resolveTenant: (principalContext, requestedTenantId) => resolveMcpTenantContext({
-            principalContext,
-            requestedTenantId,
-            tenantAccessControl: services.tenantAccessControl
-          })
-        })
-      : null;
-    const browserSession = oidcAuthenticator && configuredBrowserLoginFields === 2
-      ? createOidcBrowserSession({
-          issuer: oidcSettings.issuer, clientId: oidcClientId, redirectUri: oidcRedirectUri,
-          authenticator: oidcAuthenticator, secureCookies: true
-        })
-      : null;
-    const server = createWebServer({
-      ritualReadOnlyClient, catalogueReader, taskReader, browserApiHandler,
-      oidcBrowserSession: browserSession,
-      browserOrigin: browserSession ? new URL(oidcRedirectUri).origin : null
-    });
+    const { server } = await createConfiguredWebServer();
+    // The executable remains loopback-only until durable event storage,
+    // host ingress controls, and a production deployment configuration exist.
     server.listen(port, '127.0.0.1', () => {
       process.stdout.write(`DARK RITUAL local workbench listening on http://127.0.0.1:${port}\\n`);
     });
