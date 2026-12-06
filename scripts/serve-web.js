@@ -16,6 +16,7 @@ import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
 import { createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
 import { createOidcBrowserSession } from '../src/web/oidc-browser-session.js';
 import { createPostgresOidcSessionStore } from '../src/web/postgres-oidc-session-store.js';
+import { createNodePostgresTransaction, createPostgresEventStore } from '../src/core/postgres-event-store.js';
 
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const defaultRoot = resolve(projectRoot, 'web');
@@ -416,34 +417,44 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
  * Build the web runtime with host-injected persistence.
  *
  * A hosting adapter may pass a node-postgres-compatible query function and a
- * dedicated 32-byte encryption key. The same durable store then backs browser
- * sessions, OIDC state and agent-admission nonce replay protection.
- *
- * Event sourcing remains a separate adapter and is not made durable by this
- * function; the default event store is still local JSONL.
+ * dedicated 32-byte session key, plus a SERIALIZABLE transaction callback and
+ * a separate 32-byte event key. This keeps identity persistence and economy
+ * event persistence durable without bundling a database driver.
  */
 export async function createConfiguredWebServer({
   env = process.env,
   databaseQuery,
   sessionEncryptionKey,
+  databaseTransaction,
+  eventEncryptionKey,
   rootDir = defaultRoot
 } = {}) {
   const dataDirectory = resolve(env.DARK_RITUAL_DATA_DIR ?? join(homedir(), '.dark-ritual'));
   await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
   await chmod(dataDirectory, 0o700);
-  const eventStore = new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
-
-  const durableConfigPresent = databaseQuery !== undefined || sessionEncryptionKey !== undefined;
-  if (durableConfigPresent && (typeof databaseQuery !== 'function' ||
+  const sessionConfigPresent = databaseQuery !== undefined || sessionEncryptionKey !== undefined;
+  if (sessionConfigPresent && (typeof databaseQuery !== 'function' ||
       !Buffer.isBuffer(sessionEncryptionKey) || sessionEncryptionKey.length !== 32)) {
     throw new Error('incomplete_durable_session_store_configuration');
   }
-  if (env.DARK_RITUAL_REQUIRE_DURABLE_SESSIONS === 'true' && !durableConfigPresent) {
+  const eventConfigPresent = databaseTransaction !== undefined || eventEncryptionKey !== undefined;
+  if (eventConfigPresent && (typeof databaseTransaction !== 'function' ||
+      !Buffer.isBuffer(eventEncryptionKey) || eventEncryptionKey.length !== 32)) {
+    throw new Error('incomplete_durable_event_store_configuration');
+  }
+  const requireDurableStorage = env.DARK_RITUAL_REQUIRE_DURABLE_STORAGE === 'true';
+  if ((requireDurableStorage || env.DARK_RITUAL_REQUIRE_DURABLE_SESSIONS === 'true') && !sessionConfigPresent) {
     throw new Error('durable_session_store_required');
   }
-  const sessionStore = durableConfigPresent
+  if ((requireDurableStorage || env.DARK_RITUAL_REQUIRE_DURABLE_EVENTS === 'true') && !eventConfigPresent) {
+    throw new Error('durable_event_store_required');
+  }
+  const sessionStore = sessionConfigPresent
     ? createPostgresOidcSessionStore({ query: databaseQuery, encryptionKey: sessionEncryptionKey })
     : undefined;
+  const eventStore = eventConfigPresent
+    ? createPostgresEventStore({ transaction: databaseTransaction, encryptionKey: eventEncryptionKey })
+    : new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
 
   const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY?.replace(/\\\\n/g, '\\n');
   const admissionVerifier = admissionPublicKey
