@@ -63,7 +63,7 @@ test('skips migrations already recorded with matching checksums', async () => {
 });
 
 test('fails closed when an applied migration checksum differs from the checked-in file', async () => {
-  const pool = fakePool({ existing: new Map([['002_oidc_browser_sessions.sql', '0'.repeat(64)]) });
+  const pool = fakePool({ existing: new Map([['002_oidc_browser_sessions.sql', '0'.repeat(64)]]) });
   await assert.rejects(applyPostgresMigrations({ pool }), /migration_checksum_mismatch/);
   assert.equal(pool.released, 1);
   assert.ok(pool.calls.some(call => call.sql === 'SELECT pg_advisory_unlock($1)'));
