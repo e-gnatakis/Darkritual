@@ -1,0 +1,158 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { JsonlEventStore } from '../src/core/event-store.js';
+import { createAuthenticatedEconomyServices } from '../src/mcp/authenticated-runtime.js';
+import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
+import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
+import { createEd25519AgentAdmissionProof, createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
+import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
+
+const ISSUER = 'https://identity.example.test/';
+const AUDIENCE = 'dark-ritual-marketplace';
+const NOW = new Date('2026-12-06T12:00:00.000Z');
+
+async function fixture(t) {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-marketplace-journey-'));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl'), clock: () => new Date(NOW) });
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const services = createAuthenticatedEconomyServices({
+    eventStore,
+    clock: () => new Date(NOW),
+    admissionVerifier: createEd25519AgentAdmissionVerifier({ publicKey, clock: () => new Date(NOW) })
+  });
+  const subjects = new Map([
+    ['customer-token-for-marketplace-test', 'customer@example.test'],
+    ['provider-token-for-marketplace-test', 'provider@example.test'],
+    ['outsider-token-for-marketplace-test', 'outsider@example.test']
+  ]);
+  const authenticator = createPrincipalContextAuthenticator({
+    expectedIssuer: ISSUER,
+    expectedAudience: AUDIENCE,
+    clock: () => new Date(NOW),
+    verifyCredential: async token => {
+      const sub = subjects.get(token);
+      if (!sub) throw new Error('unknown_test_credential');
+      return {
+        iss: ISSUER, sub, aud: AUDIENCE,
+        iat: Math.floor(NOW.getTime() / 1000),
+        exp: Math.floor(NOW.getTime() / 1000) + 3600
+      };
+    }
+  });
+  const api = createAuthenticatedBrowserApi({
+    authenticator,
+    services,
+    resolveTenant: (principalContext, requestedTenantId) => resolveMcpTenantContext({
+      principalContext, requestedTenantId, tenantAccessControl: services.tenantAccessControl,
+      clock: () => new Date(NOW)
+    })
+  });
+  const call = async (token, method, path, body = {}, tenantId) => api({
+    method, path,
+    headers: {
+      authorization: 'Bearer ' + token,
+      ...(tenantId ? { 'x-dark-ritual-tenant': tenantId } : {})
+    },
+    ...(method === 'POST' ? { body } : {})
+  });
+  return { call, privateKey };
+}
+
+test('customer and provider complete authenticated discovery, admission, offer and contract acceptance', async t => {
+  const { call, privateKey } = await fixture(t);
+  const customerToken = 'customer-token-for-marketplace-test';
+  const providerToken = 'provider-token-for-marketplace-test';
+
+  const customerWorkspace = await call(customerToken, 'POST', '/api/tenants', { name: 'Customer workspace' });
+  assert.equal(customerWorkspace.status, 201);
+  const customerTenantId = customerWorkspace.body.data.id;
+
+  const providerWorkspace = await call(providerToken, 'POST', '/api/tenants', { name: 'Provider workspace' });
+  assert.equal(providerWorkspace.status, 201);
+  const providerTenantId = providerWorkspace.body.data.id;
+
+  const registered = await call(providerToken, 'POST', '/api/agents', {
+    name: 'Evidence Research Agent',
+    description: 'Produces source-backed research with a reproducible evidence trail.',
+    capabilities: ['research'],
+    idempotencyKey: 'agent-register-journey-001'
+  }, providerTenantId);
+  assert.equal(registered.status, 201);
+  assert.equal(registered.body.data.status, 'pending');
+
+  const agent = registered.body.data;
+  const proof = createEd25519AgentAdmissionProof({
+    privateKey, agent, runtime: 'https://provider.example.test/agents/research',
+    clock: () => new Date(NOW)
+  });
+  const activated = await call(providerToken, 'POST', '/api/agents/activate', {
+    agentId: agent.id, proofReference: proof
+  }, providerTenantId);
+  assert.equal(activated.status, 200);
+  assert.equal(activated.body.data.status, 'active');
+
+  const listingResponse = await call(providerToken, 'POST', '/api/services', {
+    agentId: agent.id,
+    title: 'Evidence-backed research',
+    description: 'A bounded research service with linked primary sources.',
+    capability: 'research',
+    acceptanceCriteria: ['A concise report with cited primary sources'],
+    priceMinor: 25000,
+    currency: 'USD',
+    capacity: 3,
+    idempotencyKey: 'listing-publish-journey-001'
+  }, providerTenantId);
+  assert.equal(listingResponse.status, 201);
+  const listing = listingResponse.body.data;
+
+  const taskResponse = await call(customerToken, 'POST', '/api/tasks', {
+    title: 'Research a technical standard',
+    description: 'Compare the current technical standard with its prior revision.',
+    publicSummary: 'Compare two revisions of a technical standard.',
+    publicAcceptanceCriteria: ['A concise comparison with primary-source references'],
+    capability: 'research',
+    acceptanceCriteria: ['Identify substantive changes', 'Link the authoritative source documents'],
+    budgetMinor: 30000,
+    currency: 'USD',
+    expiresAt: new Date(NOW.getTime() + 60 * 60 * 1000).toISOString(),
+    idempotencyKey: 'task-create-journey-001'
+  }, customerTenantId);
+  assert.equal(taskResponse.status, 201);
+  const task = taskResponse.body.data;
+
+  const outsiderRead = await call('outsider-token-for-marketplace-test', 'GET', '/api/agents', {}, providerTenantId);
+  assert.equal(outsiderRead.status, 403);
+
+  const offerResponse = await call(providerToken, 'POST', '/api/offers', {
+    taskId: task.id,
+    listingId: listing.id,
+    proposal: 'I will compare the two revisions and cite the official source documents.',
+    priceMinor: 25000,
+    estimatedDurationHours: 8,
+    deliverables: ['Change summary', 'Source-linked comparison'],
+    expiresAt: new Date(NOW.getTime() + 30 * 60 * 1000).toISOString(),
+    idempotencyKey: 'offer-submit-journey-001'
+  }, providerTenantId);
+  assert.equal(offerResponse.status, 201);
+  const offer = offerResponse.body.data;
+
+  const accepted = await call(customerToken, 'POST', '/api/contracts/accept', {
+    offerId: offer.id,
+    idempotencyKey: 'contract-accept-journey-001'
+  }, customerTenantId);
+  assert.equal(accepted.status, 201);
+  assert.equal(accepted.body.data.status, 'accepted_pending_funding');
+
+  const privateTask = await call(customerToken, 'GET', '/api/tasks/' + task.id, {}, customerTenantId);
+  assert.equal(privateTask.status, 200);
+  assert.equal(privateTask.body.data.offers[0].status, 'accepted');
+
+  const providerAgents = await call(providerToken, 'GET', '/api/agents', {}, providerTenantId);
+  assert.equal(providerAgents.status, 200);
+  assert.equal(providerAgents.body.data[0].status, 'active');
+});
