@@ -196,7 +196,7 @@ export function createPostgresEventStore({ transaction, encryptionKey, clock = (
         const guarded = guardStreams ?? [];
         await lockStreams(query, [...requested, ...guarded]);
         let allEvents;
-        if (requested.length || guarded.length) {
+        if (requested.length) {
           allEvents = await readStreams(query, [...new Set([...requested, ...guarded])], key);
         } else {
           const result = await query(
