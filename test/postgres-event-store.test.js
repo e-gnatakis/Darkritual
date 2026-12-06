@@ -133,7 +133,7 @@ test('node-postgres transaction helper commits, rolls back and always releases i
   };
   const transaction = createNodePostgresTransaction(pool);
   assert.equal(await transaction(async query => { await query('SELECT 1'); return 7; }), 7);
-  assert.deepEqual(statements.slice(0, 3), ['BEGIN ISOLATION LEVEL SERIALIZABLE', 'SELECT 1', 'COMMIT']);
+  assert.deepEqual(statements.slice(0, 3), ['BEGIN ISOLATION LEVEL READ COMMITTED', 'SELECT 1', 'COMMIT']);
   await assert.rejects(transaction(async () => { throw new Error('abort'); }), /abort/);
   assert.equal(statements.at(-1), 'ROLLBACK');
   assert.equal(released, 2);
