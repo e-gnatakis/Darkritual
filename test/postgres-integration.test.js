@@ -148,14 +148,14 @@ test("real PostgreSQL migrations, encrypted stores and concurrent event appends"
   assert.equal(rawEvent.rows.length, 1);
   assert.equal(rawEvent.rows[0].encrypted_event.includes("private-postgres-payload"), false);
 
-  // Hold the stream lock while both writers begin SERIALIZABLE transactions.
-  // Both writers therefore establish their transaction snapshots before the
-  // first writer commits, reproducing the advisory-lock/snapshot interaction.
+  // Hold the stream lock while both writers issue their first READ COMMITTED
+  // lock statement. Their subsequent stream reads must use fresh snapshots and
+  // observe the preceding writer's commit after the advisory lock is released.
   const holder = await pool.connect();
   let holderCommitted = false;
   let outcomes;
   try {
-    await holder.query("BEGIN ISOLATION LEVEL SERIALIZABLE");
+    await holder.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     await holder.query(
       "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
       [concurrentStream]
