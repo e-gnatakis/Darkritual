@@ -148,6 +148,15 @@ test('customer and provider complete authenticated discovery, admission, offer a
   assert.equal(accepted.status, 201);
   assert.equal(accepted.body.data.status, 'accepted_pending_funding');
 
+  const prematureDelivery = await call(providerToken, 'POST', '/api/deliveries', {
+    taskId: task.id,
+    summary: 'Attempted before funding',
+    evidenceRefs: ['https://provider.example.test/evidence'],
+    idempotencyKey: 'delivery-before-funding-001'
+  }, providerTenantId);
+  assert.equal(prematureDelivery.status, 400);
+  assert.deepEqual(prematureDelivery.body, { error: 'operation_rejected' });
+
   const privateTask = await call(customerToken, 'GET', '/api/tasks/' + task.id, {}, customerTenantId);
   assert.equal(privateTask.status, 200);
   assert.equal(privateTask.body.data.offers[0].status, 'accepted');
