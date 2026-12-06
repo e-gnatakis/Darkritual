@@ -423,12 +423,23 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
  */
 export async function createConfiguredWebServer({
   env = process.env,
+  pool,
   databaseQuery,
   sessionEncryptionKey,
   databaseTransaction,
   eventEncryptionKey,
   rootDir = defaultRoot
 } = {}) {
+  if (pool !== undefined) {
+    if (typeof pool?.query !== 'function' || typeof pool?.connect !== 'function' ||
+        databaseQuery !== undefined || databaseTransaction !== undefined) {
+      throw new Error('invalid_postgres_pool_configuration');
+    }
+    // node-postgres Pool supplies independent query connections for session
+    // records and a dedicated SERIALIZABLE client for event-store transactions.
+    databaseQuery = pool.query.bind(pool);
+    databaseTransaction = createNodePostgresTransaction(pool);
+  }
   const dataDirectory = resolve(env.DARK_RITUAL_DATA_DIR ?? join(homedir(), '.dark-ritual'));
   await mkdir(dataDirectory, { recursive: true, mode: 0o700 });
   await chmod(dataDirectory, 0o700);
