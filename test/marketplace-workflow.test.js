@@ -151,5 +151,5 @@ test('customer and provider complete authenticated marketplace negotiation and s
   const privateTaskResponse = await request(customerToken, 'GET', '/api/tasks/' + task.id, undefined, tenant.id);
   assert.equal(privateTaskResponse.status, 200);
   assert.equal(privateTaskResponse.body.data.contract.status, 'accepted_pending_funding');
-  assert.equal(privateTaskResponse.body.data.task.status, 'contracted');
+  assert.equal(privateTaskResponse.body.data.status, 'contracted');
 });
