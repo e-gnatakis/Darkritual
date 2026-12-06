@@ -10,6 +10,7 @@ import { resolveMcpTenantContext } from '../src/mcp/tenant-context.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { createEd25519AgentAdmissionProof, createEd25519AgentAdmissionVerifier } from '../src/core/agent-admission-proof.js';
 import { createAuthenticatedBrowserApi } from '../src/web/authenticated-api.js';
+import { createWebServer } from '../scripts/serve-web.js';
 
 const ISSUER = 'https://identity.example.test/';
 const AUDIENCE = 'dark-ritual-marketplace';
@@ -52,14 +53,52 @@ async function fixture(t) {
       clock: () => new Date(NOW)
     })
   });
-  const call = async (token, method, path, body = {}, tenantId) => api({
-    method, path,
-    headers: {
-      authorization: 'Bearer ' + token,
-      ...(tenantId ? { 'x-dark-ritual-tenant': tenantId } : {})
+  const sessions = new Map([
+    ['customer-session-cookie', 'customer-token-for-marketplace-test'],
+    ['provider-session-cookie', 'provider-token-for-marketplace-test'],
+    ['outsider-session-cookie', 'outsider-token-for-marketplace-test']
+  ]);
+  const browserSession = {
+    async startLogin() {
+      return { url: 'https://identity.example.test/authorize', cookie: 'dr_oidc_state=test; Path=/; HttpOnly; SameSite=Lax' };
     },
-    ...(method === 'POST' ? { body } : {})
+    async completeCallback() { throw new Error('not_used_in_marketplace_journey'); },
+    authorizationHeaderFromCookie(cookieHeader) {
+      const sessionCookie = cookieHeader?.split(';').map(value => value.trim())
+        .find(value => value.startsWith('dr_session='));
+      const token = sessionCookie ? sessions.get(sessionCookie.slice('dr_session='.length)) : null;
+      return token ? 'Bearer ' + token : null;
+    },
+    async endSession() { return 'dr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0'; }
+  };
+  const server = createWebServer({
+    browserApiHandler: api,
+    oidcBrowserSession: browserSession,
+    browserOrigin: 'http://127.0.0.1'
   });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const baseUrl = 'http://127.0.0.1:' + server.address().port;
+  const sessionByToken = new Map([
+    ['customer-token-for-marketplace-test', 'customer-session-cookie'],
+    ['provider-token-for-marketplace-test', 'provider-session-cookie'],
+    ['outsider-token-for-marketplace-test', 'outsider-session-cookie']
+  ]);
+  const call = async (token, method, path, body = {}, tenantId) => {
+    const response = await fetch(baseUrl + path, {
+      method,
+      headers: {
+        cookie: 'dr_session=' + sessionByToken.get(token),
+        ...(method === 'POST' ? {
+          origin: 'http://127.0.0.1',
+          'content-type': 'application/json'
+        } : {}),
+        ...(tenantId ? { 'x-dark-ritual-tenant': tenantId } : {})
+      },
+      ...(method === 'POST' ? { body: JSON.stringify(body) } : {})
+    });
+    return { status: response.status, body: await response.json() };
+  };
   return { call, privateKey };
 }
 
