@@ -3,7 +3,7 @@
  * PostgreSQL-backed append-only event store.
  *
  * The host supplies a transaction callback that executes each operation in a
- * SERIALIZABLE PostgreSQL transaction and passes a query(text, values) client.
+ * READ COMMITTED transaction protected by transaction-scoped stream locks.
  * Event bodies are AES-256-GCM encrypted before leaving the process.
  */
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from 'node:crypto';
@@ -114,10 +114,15 @@ async function insertEvent(query, record, key) {
 }
 
 /**
- * transaction(operation) must acquire a dedicated client, BEGIN SERIALIZABLE,
+ * transaction(operation) must acquire a dedicated client, BEGIN READ COMMITTED,
  * invoke operation(client.query.bind(client)), COMMIT on success and ROLLBACK
  * on error. Do not pass pool.query directly: multi-statement transactions must
- * use the same PostgreSQL connection.
+ * use the same PostgreSQL connection. Every operation acquires all relevant
+ * stream advisory locks in sorted order before reading. READ COMMITTED is
+ * intentional: after waiting for a lock, the following read must receive a
+ * fresh snapshot that includes the preceding writer's commit. SERIALIZABLE
+ * would pin a snapshot at the lock statement and can turn a normal version
+ * conflict into a raw unique-constraint error.
  */
 export function createPostgresEventStore({ transaction, encryptionKey, clock = () => new Date() } = {}) {
   if (typeof transaction !== 'function' || !Buffer.isBuffer(encryptionKey) ||
@@ -235,7 +240,7 @@ export function createNodePostgresTransaction(pool) {
     const client = await pool.connect();
     let began = false;
     try {
-      await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
+      await client.query('BEGIN ISOLATION LEVEL READ COMMITTED');
       began = true;
       const result = await operation(client.query.bind(client));
       await client.query('COMMIT');
