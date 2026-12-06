@@ -45,13 +45,15 @@ DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY="-----BEGIN PUBLIC KEY-----
 
 The issuer and audience must match the identity provider's signed API access tokens. The JWKS endpoint must use HTTPS. The server verifies access-token signatures using RS256 or ES256, checks issuer/audience and token time bounds, and derives a process-local principal context from the verified issuer and subject. Browser login additionally requires a public OIDC client and an exact HTTPS callback URL registered with the provider. The provider must support Authorization Code + PKCE with S256 and issue a JWT access token for the configured API audience. Login state is bound to a transient HttpOnly browser cookie. The default session store is process memory and is lost on restart. A PostgreSQL adapter is available for hosts that inject a node-postgres-compatible query function and a dedicated 32-byte encryption key; run `migrations/002_oidc_browser_sessions.sql` first. The adapter hashes opaque cookie/state lookup keys and encrypts stored OIDC payloads with AES-256-GCM, and login-state consumption is atomic. It also offers an atomic, expiry-aware PostgreSQL nonce-consumption operation for agent admission; configure the verifier with this adapter as its `nonceStore` to replace its process-local replay cache. The exported `createConfiguredWebServer` factory injects this adapter into both browser-session handling and the agent-admission verifier. A host may supply either a node-postgres-compatible query function or a `pg.Pool`, plus a dedicated 32-byte session key; the repository intentionally does not bundle or provision a database driver. Set `DARK_RITUAL_REQUIRE_DURABLE_SESSIONS=true` to make startup fail closed unless that adapter is injected. The same factory now supports the encrypted PostgreSQL economy event store, which requires a SERIALIZABLE transaction callback and a separate 32-byte event key; run `migrations/003_postgres_event_store.sql` first. Set `DARK_RITUAL_REQUIRE_DURABLE_EVENTS=true` to require it, or `DARK_RITUAL_REQUIRE_DURABLE_STORAGE=true` to require both durable stores. The standalone `npm run start:web` command still uses in-memory session/replay protection and local JSONL event storage because it does not instantiate or provision a database pool.
 
-A host with the `pg` package installed can supply one Pool to both adapters; the runtime builds the session query callback and SERIALIZABLE event transaction callback itself:
+A host with the `pg` package installed can supply one Pool to both adapters; the runtime builds the session query callback and SERIALIZABLE event transaction callback itself. Apply migrations explicitly before starting the server; the application does not mutate database schema during ordinary startup:
 
 ```js
 import { Pool } from 'pg';
 import { createConfiguredWebServer } from './scripts/serve-web.js';
+import { applyPostgresMigrations } from './src/core/postgres-migrations.js';
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+await applyPostgresMigrations({ pool });
 const runtime = await createConfiguredWebServer({
   env: { ...process.env, DARK_RITUAL_REQUIRE_DURABLE_STORAGE: 'true' },
   pool,
@@ -62,7 +64,7 @@ const runtime = await createConfiguredWebServer({
 runtime.server.listen(Number(process.env.PORT ?? 4173), process.env.HOST ?? '127.0.0.1');
 ```
 
-Generate two independent random 32-byte keys, store them in the host's secret manager, and never reuse the database password as an encryption key. Apply migrations 002 and 003 before starting with durable storage required. Partial OIDC configuration prevents startup; absent API configuration leaves write routes returning `503 browser_api_not_configured`. The optional admission public key must be an Ed25519 PEM public key. If absent, admission remains fail-closed.
+Generate two independent random 32-byte keys, store them in the host's secret manager, and never reuse the database password as an encryption key. The migration runner takes a PostgreSQL advisory lock, applies ordered SQL files transactionally, stores SHA-256 checksums, and fails closed if an already-applied migration has changed. Apply migrations 002 and 003 before starting with durable storage required. Partial OIDC configuration prevents startup; absent API configuration leaves write routes returning `503 browser_api_not_configured`. The optional admission public key must be an Ed25519 PEM public key. If absent, admission remains fail-closed.
 
 Authenticated routes:
 
