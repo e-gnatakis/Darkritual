@@ -53,3 +53,41 @@ test('configured web runtime rejects partial or malformed PostgreSQL persistence
     databaseQuery: async () => ({ rows: [] })
   }), /incomplete_durable_session_store_configuration/);
 });
+
+test('configured web runtime injects encrypted PostgreSQL event sourcing when durable storage is required', async t => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'dark-ritual-runtime-events-'));
+  t.after(() => rm(dataDirectory, { recursive: true, force: true }));
+  const statements = [];
+  const query = async (sql, values = []) => {
+    statements.push({ sql, values });
+    if (sql.includes('COALESCE(MAX(version)')) return { rows: [{ version: 0 }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  };
+  const transaction = operation => operation(query);
+  const runtime = await createConfiguredWebServer({
+    env: {
+      DARK_RITUAL_DATA_DIR: dataDirectory,
+      DARK_RITUAL_REQUIRE_DURABLE_STORAGE: 'true'
+    },
+    databaseQuery: query,
+    sessionEncryptionKey: Buffer.alloc(32, 31),
+    databaseTransaction: transaction,
+    eventEncryptionKey: Buffer.alloc(32, 32)
+  });
+  assert.equal(await runtime.eventStore.streamVersion('stream:durable'), 0);
+  assert.ok(statements.some(item => item.sql.includes('pg_advisory_xact_lock')));
+  assert.ok(statements.some(item => item.sql.includes('COALESCE(MAX(version)')));
+});
+
+test('configured web runtime refuses durable-storage mode when the event transaction adapter is missing', async t => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'dark-ritual-runtime-event-required-'));
+  t.after(() => rm(dataDirectory, { recursive: true, force: true }));
+  await assert.rejects(createConfiguredWebServer({
+    env: {
+      DARK_RITUAL_DATA_DIR: dataDirectory,
+      DARK_RITUAL_REQUIRE_DURABLE_STORAGE: 'true'
+    },
+    databaseQuery: async () => ({ rows: [] }),
+    sessionEncryptionKey: Buffer.alloc(32, 41)
+  }), /durable_event_store_required/);
+});
