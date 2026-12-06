@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { generateKeyPairSync } from 'node:crypto';
 import { createConfiguredWebServer } from '../scripts/serve-web.js';
 
 test('configured web runtime injects one PostgreSQL store for OIDC and agent-admission persistence', async t => {
@@ -143,4 +144,25 @@ test('configured web runtime rejects ambiguous pool and callback injection', asy
     pool,
     databaseQuery: async () => ({ rows: [] })
   }), /invalid_postgres_pool_configuration/);
+});
+
+
+test('configured web runtime normalizes singly and doubly escaped admission public-key PEM newlines', async t => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'dark-ritual-runtime-pem-'));
+  t.after(() => rm(dataDirectory, { recursive: true, force: true }));
+  const { publicKey } = generateKeyPairSync('ed25519', {
+    publicKeyEncoding: { type: 'spki', format: 'pem' },
+    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }
+  });
+  const singlyEscaped = publicKey.replace(/\n/g, '\\n');
+  const doublyEscaped = publicKey.replace(/\n/g, '\\\\n');
+
+  const single = await createConfiguredWebServer({
+    env: { DARK_RITUAL_DATA_DIR: join(dataDirectory, 'single'), DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY: singlyEscaped }
+  });
+  const double = await createConfiguredWebServer({
+    env: { DARK_RITUAL_DATA_DIR: join(dataDirectory, 'double'), DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY: doublyEscaped }
+  });
+  assert.ok(single.services.directory);
+  assert.ok(double.services.directory);
 });
