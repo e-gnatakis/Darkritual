@@ -70,7 +70,7 @@ test('fails closed when an applied migration checksum differs from the checked-i
 });
 
 test('rolls back a failed migration and releases the advisory lock and connection', async () => {
-  const pool = fakePool({ failOn: 'CREATE TABLE dark_ritual_events' });
+  const pool = fakePool({ failOn: 'CREATE TABLE IF NOT EXISTS dark_ritual_events' });
   await assert.rejects(applyPostgresMigrations({ pool }), /migration_sql_failed/);
   assert.ok(pool.calls.some(call => call.sql === 'ROLLBACK'));
   assert.ok(pool.calls.some(call => call.sql === 'SELECT pg_advisory_unlock($1)'));
