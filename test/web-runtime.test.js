@@ -130,7 +130,7 @@ test('configured web runtime accepts a node-postgres Pool and wires both durable
   assert.equal(await runtime.sessionStore.consumeNonce('pool-backed-admission-nonce', Date.now() + 60_000), true);
   assert.equal(await runtime.eventStore.streamVersion('pool:backed'), 0);
   assert.ok(statements.some(item => item.sql.includes('dark_ritual_admission_nonces')));
-  assert.ok(statements.some(item => item.sql === 'BEGIN ISOLATION LEVEL SERIALIZABLE'));
+  assert.ok(statements.some(item => item.sql === 'BEGIN ISOLATION LEVEL READ COMMITTED'));
   assert.ok(statements.some(item => item.sql === 'COMMIT'));
   assert.equal(released, 1);
 });
