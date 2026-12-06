@@ -91,3 +91,56 @@ test('configured web runtime refuses durable-storage mode when the event transac
     sessionEncryptionKey: Buffer.alloc(32, 41)
   }), /durable_event_store_required/);
 });
+
+
+test('configured web runtime accepts a node-postgres Pool and wires both durable stores', async t => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'dark-ritual-runtime-pool-'));
+  t.after(() => rm(dataDirectory, { recursive: true, force: true }));
+  const statements = [];
+  let released = 0;
+  const query = async (sql, values = []) => {
+    statements.push({ sql, values });
+    if (sql.includes('INSERT INTO dark_ritual_admission_nonces')) {
+      return { rows: [{ nonce_hash: values[0] }], rowCount: 1 };
+    }
+    if (sql.includes('COALESCE(MAX(version)')) return { rows: [{ version: 0 }], rowCount: 1 };
+    return { rows: [], rowCount: 0 };
+  };
+  const pool = {
+    query,
+    async connect() {
+      return {
+        query,
+        release() { released += 1; }
+      };
+    }
+  };
+  const runtime = await createConfiguredWebServer({
+    env: {
+      DARK_RITUAL_DATA_DIR: dataDirectory,
+      DARK_RITUAL_REQUIRE_DURABLE_STORAGE: 'true'
+    },
+    pool,
+    sessionEncryptionKey: Buffer.alloc(32, 51),
+    eventEncryptionKey: Buffer.alloc(32, 52)
+  });
+
+  assert.ok(runtime.sessionStore);
+  assert.equal(await runtime.sessionStore.consumeNonce('pool-backed-admission-nonce', Date.now() + 60_000), true);
+  assert.equal(await runtime.eventStore.streamVersion('pool:backed'), 0);
+  assert.ok(statements.some(item => item.sql.includes('dark_ritual_admission_nonces')));
+  assert.ok(statements.some(item => item.sql === 'BEGIN ISOLATION LEVEL SERIALIZABLE'));
+  assert.ok(statements.some(item => item.sql === 'COMMIT'));
+  assert.equal(released, 1);
+});
+
+test('configured web runtime rejects ambiguous pool and callback injection', async t => {
+  const dataDirectory = await mkdtemp(join(tmpdir(), 'dark-ritual-runtime-pool-invalid-'));
+  t.after(() => rm(dataDirectory, { recursive: true, force: true }));
+  const pool = { query: async () => ({ rows: [] }), connect: async () => ({ query: async () => ({ rows: [] }), release() {} }) };
+  await assert.rejects(createConfiguredWebServer({
+    env: { DARK_RITUAL_DATA_DIR: dataDirectory },
+    pool,
+    databaseQuery: async () => ({ rows: [] })
+  }), /invalid_postgres_pool_configuration/);
+});
