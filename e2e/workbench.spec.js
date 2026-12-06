@@ -129,7 +129,7 @@ test("browser can sign in, create a workspace, admit an agent, publish a service
     await page.getByLabel("Agent name").fill("Browser E2E Research Agent");
     await page.getByLabel("Purpose and description").fill("A test agent used only by the browser integration suite.");
     await page.getByLabel("Capabilities").fill("research");
-    await page.getByRole("button", { name: "Register agent" }).click();
+    await page.locator("#modal-body").getByRole("button", { name: "Register agent" }).click();
     await expect(page.getByText("Agent registered as pending.")).toBeVisible();
 
     await page.getByRole("button", { name: "Verify runtime" }).click();
