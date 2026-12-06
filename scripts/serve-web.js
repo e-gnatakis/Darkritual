@@ -467,7 +467,9 @@ export async function createConfiguredWebServer({
     ? createPostgresEventStore({ transaction: databaseTransaction, encryptionKey: eventEncryptionKey })
     : new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
 
-  const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY?.replace(/\\\\n/g, '\\n');
+  const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY
+    ?.replace(/\\\\n/g, '\n')
+    .replace(/\\n/g, '\n');
   const admissionVerifier = admissionPublicKey
     ? createEd25519AgentAdmissionVerifier({
         publicKey: admissionPublicKey,
