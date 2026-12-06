@@ -164,7 +164,7 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
           !Number.isSafeInteger(expiresAt) || !Number.isSafeInteger(now) || expiresAt <= now) {
         throw new TypeError('invalid_admission_nonce_record');
       }
-      const digest = createHash('sha256').update('dark-ritual:agent-admission:v1\\0' + nonce, 'utf8').digest();
+      const digest = createHash('sha256').update('dark-ritual:agent-admission:v1\0' + nonce, 'utf8').digest();
       const result = await query(
         `INSERT INTO dark_ritual_admission_nonces (nonce_hash, expires_at)
          VALUES ($1, $2)
