@@ -417,7 +417,7 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
  * Build the web runtime with host-injected persistence.
  *
  * A hosting adapter may pass a node-postgres-compatible query function and a
- * dedicated 32-byte session key, plus a SERIALIZABLE transaction callback and
+ * dedicated 32-byte session key, plus a READ COMMITTED transaction callback and
  * a separate 32-byte event key. This keeps identity persistence and economy
  * event persistence durable without bundling a database driver.
  */
@@ -436,7 +436,7 @@ export async function createConfiguredWebServer({
       throw new Error('invalid_postgres_pool_configuration');
     }
     // node-postgres Pool supplies independent query connections for session
-    // records and a dedicated SERIALIZABLE client for event-store transactions.
+    // records and a dedicated READ COMMITTED client for event-store transactions.
     databaseQuery = pool.query.bind(pool);
     databaseTransaction = createNodePostgresTransaction(pool);
   }
