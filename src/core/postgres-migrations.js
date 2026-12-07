@@ -137,6 +137,10 @@ export async function verifyPostgresMigrations({ pool, migrationsDirectory = DEF
     throw new Error('postgres_migrations_not_applied');
   }
   const recorded = new Map((result?.rows ?? []).map(row => [row.name, row.checksum]));
+  const expectedNames = new Set(migrations.map(migration => migration.name));
+  for (const name of recorded.keys()) {
+    if (!expectedNames.has(name)) throw new Error('database_migration_ahead_of_application');
+  }
   for (const migration of migrations) {
     const checksum = recorded.get(migration.name);
     if (checksum === undefined) throw new Error('postgres_migrations_not_applied');
