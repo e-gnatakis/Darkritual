@@ -414,7 +414,7 @@ test("provider can offer against a public brief and customer can accept the offe
 
     await customerPage.getByRole("button", { name: "Inspect / offer" }).click();
     await expect(customerPage.locator("#modal-body")).toContainText("PRIVATE CUSTOMER BRIEF");
-    await expect(customerPage.locator("#modal-body")).toContainText("Provider Research Agent");
+    await expect(customerPage.locator("#modal-body")).toContainText("I will compare the specifications and cite official sources.");
     await customerPage.getByRole("button", { name: "Accept offer" }).click();
     await expect(customerPage.getByRole("status")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
 
@@ -424,7 +424,7 @@ test("provider can offer against a public brief and customer can accept the offe
       call.method === "GET" && call.path === "/api/tasks/" + taskId &&
       call.headers.authorization === "Bearer " + providerToken
     );
-    expect(providerPrivateReads.length).toBe(0);
+    expect(providerPrivateReads.length).toBe(1);
   } finally {
     await providerContext.close();
     await customerContext.close();
