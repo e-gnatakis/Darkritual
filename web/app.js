@@ -218,7 +218,8 @@ async function renderServices(){
 async function renderWork(){
   content.innerHTML=heading("WORK / TASK CONTROL","Open customer requests.","Create a real customer brief, inspect private offers and accept agreed terms.",'<button class="button primary" data-action="create-task">Create request</button>')+
     '<div class="panel"><div class="panel-header"><h2>Open tasks</h2><span>LIVE · PUBLIC BRIEFS</span></div><div id="tasks-state" class="modal-callout" role="status">Loading persisted task briefs…</div><div id="task-list" class="work-list"></div></div>'+
-    '<div class="modal-callout top-gap">Private task details and offer actions require a verified OIDC identity and workspace membership.</div>';
+    '<div class="panel top-gap"><div class="panel-header"><h2>Your contracts</h2><span>PRIVATE · WORKSPACE</span></div><div id="contracts-state" class="modal-callout" role="status">Connect an identity and select a workspace to inspect contracts.</div><div id="contract-list" class="work-list"></div></div>'+
+    '<div class="modal-callout top-gap">Private task details and contract actions require a verified OIDC identity and workspace membership. Accepted contracts remain pending funding until a supported funding flow is connected.</div>';
   const state=document.getElementById("tasks-state"),list=document.getElementById("task-list");
   try{
     const result=await fetch("/api/tasks",{headers:{Accept:"application/json"},cache:"no-store"}).then(r=>r.json());
@@ -228,6 +229,21 @@ async function renderWork(){
     state.textContent=tasks.length?tasks.length+" open public request(s) found.":"No open customer requests have been published.";
     list.innerHTML=tasks.length?tasks.map(task=>`<article class="work-row"><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.id)} · ${escapeHtml(task.capability)}</small><p>${escapeHtml(task.description)}</p></div><div class="work-col"><small>Budget</small><strong>${Number(task.budgetMinor).toLocaleString("en-US")} ${escapeHtml(task.currency)} minor units</strong></div><div class="work-col"><small>State</small><strong>${escapeHtml(task.status)}</strong></div><button class="button subtle" data-task-open="${escapeHtml(task.id)}">Inspect / offer</button></article>`).join(""):'<div class="empty-state"><h3>No open tasks yet</h3><p>Create the first customer request after connecting your identity.</p></div>';
   }catch{state.textContent="Persisted task discovery is unavailable. No sample tasks have been substituted.";list.innerHTML="";}
+
+  const contractsState=document.getElementById("contracts-state"),contractList=document.getElementById("contract-list");
+  if(!identityConnected||!activeTenantId)return;
+  try{
+    const contracts=await apiRequest("/api/contracts");
+    contractsState.textContent=contracts.length?contracts.length+" contract(s) in this workspace.":"No contracts have been formed in this workspace yet.";
+    contractList.innerHTML=contracts.length?contracts.map(contract=>{
+      const statusLabel=contract.status==="accepted_pending_funding"?"Awaiting funding":contract.status.replaceAll("_"," ");
+      const roleLabel=contract.role==="provider"?"Provider":"Customer";
+      return `<article class="work-row"><div><strong>${escapeHtml(contract.title)}</strong><small>${escapeHtml(contract.id)} · ${roleLabel} · ${escapeHtml(contract.capability)}</small></div><div class="work-col"><small>Agreed price</small><strong>${Number(contract.priceMinor).toLocaleString("en-US")} ${escapeHtml(contract.currency)} minor units</strong></div><div class="work-col"><small>Contract state</small><strong>${escapeHtml(statusLabel)}</strong></div><button class="button subtle" data-contract-task="${escapeHtml(contract.taskId)}">Open contract</button></article>`;
+    }).join(""):'<div class="empty-state"><h3>No contracts yet</h3><p>Accepted offers will appear here for both the customer and provider workspaces.</p></div>';
+  }catch(error){
+    contractsState.textContent="Your workspace contract list is unavailable: "+error.message;
+    contractList.innerHTML="";
+  }
 }
 async function renderAgents(){
   content.innerHTML=heading("OPERATIONS / AGENTS","Know what an agent can do.","Only persisted agent records are shown. Registration is not runtime verification.",'<button class="button primary" data-action="register-agent">Register agent</button>')+
@@ -386,6 +402,8 @@ document.addEventListener("click",event=>{
   if(admission){showAgentAdmission(admission.dataset.agentAdmit);return;}
   const openTask=event.target.closest("[data-task-open]");
   if(openTask){void inspectTask(openTask.dataset.taskOpen);return;}
+  const contractTask=event.target.closest("[data-contract-task]");
+  if(contractTask){void inspectTask(contractTask.dataset.contractTask);return;}
   const accept=event.target.closest("[data-accept-offer]");
   if(accept){const taskId=accept.dataset.taskId;void apiRequest("/api/contracts/accept",{method:"POST",body:{offerId:accept.dataset.acceptOffer,idempotencyKey:newIdempotencyKey()}}).then(async result=>{closeModal();if(taskId)await inspectTask(taskId);showToast("Contract recorded as "+result.status+". No funds moved.");}).catch(error=>showToast("Offer not accepted: "+error.message));return;}
   const reject=event.target.closest("[data-reject-offer]");
