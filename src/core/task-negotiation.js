@@ -316,15 +316,35 @@ export class TaskNegotiation {
   async rejectOffer(context, offerId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { offers, tasks } = await this.#state();
-    const offer = offers.get(offerId);
-    if (!offer) throw new Error('offer_not_found');
-    const task = tasks.get(offer.taskId);
-    if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
-    if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
-    if (offer.status !== 'submitted' || task.status === 'contracted') throw new Error('offer_not_rejectable');
-    await this.#append('offer.rejected', actor, { offerId }, tenantContext);
-    return { ...offer, status: 'rejected' };
+
+    // Rejection competes with acceptance for the same offer. Decide against the
+    // event stream inside the same transaction that appends the rejection so a
+    // stale read cannot reject an offer after a contract has already formed.
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'offer.rejected',
+      actor,
+      ...(tenantContext && this.#tenantAccessControl ? {
+        guard: createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock }),
+        guardStreams: ['tenancy:global']
+      } : {}),
+      decide: events => {
+        const { offers, tasks } = project(events);
+        const offer = offers.get(offerId);
+        if (!offer) throw new Error('offer_not_found');
+        const task = tasks.get(offer.taskId);
+        if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+        if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
+        if (offer.status !== 'submitted' || task.status === 'contracted') {
+          throw new Error('offer_not_rejectable');
+        }
+        return {
+          append: true,
+          payload: { offerId },
+          value: { ...offer, status: 'rejected' }
+        };
+      }
+    });
   }
 
   async acceptOffer(context, offerId, idempotencyKey, tenantContext) {
