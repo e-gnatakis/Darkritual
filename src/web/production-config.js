@@ -70,11 +70,10 @@ export function readProductionWebConfig(env = process.env) {
     throw new Error('invalid_production_database_url');
   }
   if (!['postgres:', 'postgresql:'].includes(databaseUrl.protocol) ||
-      !databaseUrl.hostname || databaseUrl.username.length === 0 ||
+      !databaseUrl.hostname || databaseUrl.pathname.length < 2 || databaseUrl.username.length === 0 ||
       databaseUrl.password.length === 0 || databaseUrl.hash ||
-      databaseUrl.searchParams.get('sslmode') !== 'require' &&
-      databaseUrl.searchParams.get('sslmode') !== 'verify-ca' &&
-      databaseUrl.searchParams.get('sslmode') !== 'verify-full') {
+      databaseUrl.searchParams.getAll('sslmode').length !== 1 ||
+      !['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
     throw new Error('invalid_production_database_url');
   }
 
