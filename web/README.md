@@ -80,6 +80,7 @@ Authenticated routes:
 - `GET /api/tasks/:taskId` — read a private task, offers and contract only after party/tenant authorization.
 - `POST /api/offers` — submit a provider offer.
 - `POST /api/offers/reject` — reject an offer as the task customer.
+- `POST /api/offers/withdraw` — withdraw a still-submitted offer as its owning provider before the customer accepts it.
 - `POST /api/contracts/accept` — accept an offer and form a contract. The returned status remains `accepted_pending_funding`; this does not move funds or create escrow.
 - `POST /api/deliveries` — submit delivery summary and evidence references as the contracted provider (only when the task is funded/in progress).
 - `POST /api/deliveries/revision` — request a bounded revision as the customer.
