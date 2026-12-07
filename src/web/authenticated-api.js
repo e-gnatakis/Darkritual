@@ -63,6 +63,11 @@ const ROUTES = Object.freeze({
     invoke: (services, principal, body, tenant) => services.negotiation.rejectOffer(principal, body.offerId, tenant),
     fields: ['offerId'], tenant: true
   },
+  'POST /api/offers/withdraw': {
+    status: 200,
+    invoke: (services, principal, body, tenant) => services.negotiation.withdrawOffer(principal, body.offerId, tenant),
+    fields: ['offerId'], tenant: true
+  },
   'POST /api/deliveries': {
     status: 201,
     invoke: (services, principal, body, tenant) => services.delivery.submitDelivery(principal, body.taskId, body, tenant),
@@ -109,6 +114,7 @@ export function createAuthenticatedBrowserApi({ authenticator, services, resolve
       typeof services.negotiation.submitOffer !== 'function' ||
       typeof services.negotiation.acceptOffer !== 'function' ||
       typeof services.negotiation.rejectOffer !== 'function' ||
+      typeof services.negotiation.withdrawOffer !== 'function' ||
       typeof services.delivery.submitDelivery !== 'function' ||
       typeof services.delivery.requestRevision !== 'function' ||
       typeof services.delivery.acceptDelivery !== 'function' ||
