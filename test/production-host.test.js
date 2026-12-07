@@ -72,13 +72,51 @@ test('starts only after database health and migration verification, requiring du
   assert.deepEqual(h.calls.map(call => call[0]), ['pool', 'query', 'verify_migrations', 'compose', 'listen']);
   assert.equal(h.calls.at(-1)[1], 4173);
   assert.equal(h.calls.at(-1)[2], '0.0.0.0');
+  assert.equal(h.calls[0][1].connectionString, validEnv().DATABASE_URL);
+  assert.equal(h.calls[0][1].max, 10);
+  assert.equal(h.calls[0][1].connectionTimeoutMillis, 5000);
+  assert.equal(h.calls[0][1].idleTimeoutMillis, 30000);
+  assert.equal(h.calls[0][1].application_name, 'dark-ritual-web');
   assert.equal(h.captured.env.DARK_RITUAL_REQUIRE_DURABLE_STORAGE, 'true');
   assert.equal(h.captured.pool, host.pool);
+  assert.equal(h.captured.env.DARK_RITUAL_OIDC_ISSUER, validEnv().DARK_RITUAL_OIDC_ISSUER);
   assert.equal(h.captured.sessionEncryptionKey.length, 32);
+  assert.equal(h.captured.eventEncryptionKey.length, 32);
+  const sessionKey = h.captured.sessionEncryptionKey;
+  const eventKey = h.captured.eventEncryptionKey;
   await host.close();
+  assert.equal(sessionKey.every(byte => byte === 0), true);
+  assert.equal(eventKey.every(byte => byte === 0), true);
   assert.deepEqual(h.calls.slice(-3).map(call => call[0]), ['close_idle', 'server_close', 'pool_end']);
   await host.close();
   assert.equal(h.calls.filter(call => call[0] === 'pool_end').length, 1);
+});
+
+test('requires a PostgreSQL Pool implementation before reading configuration', async () => {
+  await assert.rejects(
+    startProductionWebHost({ env: validEnv() }),
+    /production_postgres_driver_required/
+  );
+});
+
+test('closes the pool and zeroes keys if composition fails after database preflight', async () => {
+  const h = harness();
+  let sessionKey;
+  let eventKey;
+  const createConfiguredWebServerImpl = async options => {
+    sessionKey = options.sessionEncryptionKey;
+    eventKey = options.eventEncryptionKey;
+    throw new Error('composition_failed');
+  };
+  await assert.rejects(startProductionWebHost({
+    env: validEnv(), Pool: h.Pool,
+    createConfiguredWebServerImpl, verifyMigrations: h.verifyMigrations
+  }), /composition_failed/);
+  assert.equal(sessionKey.every(byte => byte === 0), true);
+  assert.equal(eventKey.every(byte => byte === 0), true);
+  assert.deepEqual(h.calls.map(call => call[0]), [
+    'pool', 'query', 'verify_migrations', 'pool_end'
+  ]);
 });
 
 test('rejects invalid configuration before creating a database pool', async () => {
