@@ -51,6 +51,8 @@ test('production config rejects non-TLS or credential-free database URLs', () =>
   for (const databaseUrl of [
     'postgresql://user:pass@db.example.test:5432/app',
     'postgresql://user:pass@db.example.test:5432/app?sslmode=disable',
+    'postgresql://user:pass@db.example.test:5432/?sslmode=require',
+    'postgresql://user:pass@db.example.test:5432/app?sslmode=require&sslmode=disable',
     'https://user:pass@db.example.test/app',
     'postgresql://db.example.test:5432/app?sslmode=require'
   ]) {
