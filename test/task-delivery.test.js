@@ -224,8 +224,8 @@ test('concurrent delivery submissions create only one active delivery', async t 
   assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
   const rejected = attempts.find(result => result.status === 'rejected');
   assert.match(rejected.reason.message, /delivery_already_submitted/);
-  const events = await f.delivery.getTask(f.task.id);
-  assert.equal(events.status, 'submitted');
+  const taskView = await f.delivery.getTask(f.task.id);
+  assert.equal(taskView.status, 'submitted');
   const journal = await f.negotiation.getTask(f.task.id);
   assert.equal(journal.status, 'submitted');
   const events = await f.eventStore.read({ streamId: 'economy:global' });
@@ -240,18 +240,18 @@ test('delivery acceptance and revision cannot both win concurrent decisions', as
     summary: 'Delivery to review',
     evidenceRefs: ['sha256:race-delivery']
   });
-  const decisions = await Promise.allSettled([
+  const outcomes = await Promise.allSettled([
     f.delivery.acceptDelivery(f.customer, f.task.id, 'race-delivery-accept-0001'),
     f.delivery.requestRevision(f.customer, f.task.id, 'Please revise the methodology.', 'race-delivery-revision-0001')
   ]);
-  assert.equal(decisions.filter(result => result.status === 'fulfilled').length, 1);
-  assert.equal(decisions.filter(result => result.status === 'rejected').length, 1);
+  assert.equal(outcomes.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(outcomes.filter(result => result.status === 'rejected').length, 1);
   const finalTask = await f.delivery.getTask(f.task.id);
   assert.ok(['accepted', 'in_progress'].includes(finalTask.status));
   const events = await f.eventStore.read({ streamId: 'economy:global' });
-  const decisions = events.filter(event => ['task.delivery_accepted', 'task.delivery_revision_requested'].includes(event.type) &&
+  const eventDecisions = events.filter(event => ['task.delivery_accepted', 'task.delivery_revision_requested'].includes(event.type) &&
     event.payload.taskId === f.task.id);
-  assert.equal(decisions.length, 1);
+  assert.equal(eventDecisions.length, 1);
 });
 
 test('a dispute opening and delivery acceptance cannot both commit', async t => {
@@ -270,7 +270,7 @@ test('a dispute opening and delivery acceptance cannot both commit', async t => 
   const finalTask = await f.delivery.getTask(f.task.id);
   assert.ok(['accepted', 'disputed'].includes(finalTask.status));
   const events = await f.eventStore.read({ streamId: 'economy:global' });
-  const decisions = events.filter(event => ['task.delivery_accepted', 'task.dispute_opened'].includes(event.type) &&
+  const eventDecisions = events.filter(event => ['task.delivery_accepted', 'task.dispute_opened'].includes(event.type) &&
     event.payload.taskId === f.task.id);
   assert.equal(decisions.length, 1);
 });
