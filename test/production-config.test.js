@@ -63,6 +63,7 @@ test('production config rejects non-TLS or credential-free database URLs', () =>
 test('production config rejects insecure OIDC endpoints and malformed browser callback', () => {
   for (const [name, value, code] of [
     ['DARK_RITUAL_OIDC_ISSUER', 'http://identity.example.test/', /invalid_production_oidc_issuer/],
+    ['DARK_RITUAL_OIDC_ISSUER', 'https://identity.example.test/?tenant=attacker', /invalid_production_oidc_issuer/],
     ['DARK_RITUAL_OIDC_JWKS_URI', 'http://identity.example.test/keys', /invalid_production_oidc_jwks_uri/],
     ['DARK_RITUAL_OIDC_REDIRECT_URI', 'http://app.example.test/callback', /invalid_production_oidc_redirect_uri/],
     ['DARK_RITUAL_OIDC_REDIRECT_URI', 'https://app.example.test/callback?next=/admin', /invalid_production_oidc_redirect_uri/]
