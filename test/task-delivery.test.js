@@ -272,7 +272,7 @@ test('a dispute opening and delivery acceptance cannot both commit', async t => 
   const events = await f.eventStore.read({ streamId: 'economy:global' });
   const eventDecisions = events.filter(event => ['task.delivery_accepted', 'task.dispute_opened'].includes(event.type) &&
     event.payload.taskId === f.task.id);
-  assert.equal(decisions.length, 1);
+  assert.equal(eventDecisions.length, 1);
 });
 
 test('idempotency keys are mandatory for delivery and dispute mutations', async t => {
