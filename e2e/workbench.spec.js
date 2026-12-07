@@ -244,6 +244,9 @@ test("provider can offer against a public brief and customer can accept the offe
     if (request.method === "GET" && request.path === "/api/contracts") {
       return { status: 200, body: { data: structuredClone(contracts.filter(contract => contract.owner === token).map(({ owner, ...contract }) => contract)) } };
     }
+    if (request.method === "GET" && request.path === "/api/offers") {
+      return { status: 200, body: { data: structuredClone(offers.filter(offer => offer.owner === token).map(({ owner, ...offer }) => offer)) } };
+    }
     if (request.method === "POST" && request.path === "/api/agents") {
       if (token !== providerToken) return { status: 403, body: { error: "forbidden" } };
       const agent = { id: providerAgentId, ...request.body, owner: token, status: "pending" };
@@ -494,7 +497,13 @@ test("provider can offer against a public brief and customer can accept the offe
     await expect(customerPage.locator("#modal-body").getByRole("button", { name: "Reject" })).toHaveCount(0);
     await expect(customerPage.locator("#modal-body").getByRole("button", { name: "Accept offer" })).toHaveCount(0);
 
+    await providerPage.locator("#modal-close").click();
+    await providerPage.locator('[data-page="work"]').click();
+    await expect(providerPage.locator("#provider-offer-list")).toContainText("Rejected");
+    await expect(providerPage.locator("#provider-offer-list")).toContainText("I will independently assess the second proposal.");
+
     expect(apiCalls.some(call => call.method === "GET" && call.path === "/api/contracts")).toBe(true);
+    expect(apiCalls.some(call => call.method === "GET" && call.path === "/api/offers")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/offers")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/contracts/accept")).toBe(true);
     const providerPrivateReads = apiCalls.filter(call =>
