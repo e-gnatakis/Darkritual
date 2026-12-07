@@ -207,6 +207,63 @@ test('delivery, acceptance, revision and dispute commands return original result
   assert.deepEqual(acceptedReplay, accepted);
 });
 
+test('concurrent delivery submissions create only one active delivery', async t => {
+  const f = await fixture(t);
+  const attempts = await Promise.allSettled([
+    f.delivery.submitDelivery(f.provider, f.task.id, {
+      idempotencyKey: 'concurrent-submit-delivery-0001',
+      summary: 'First concurrent submission',
+      evidenceRefs: ['sha256:concurrent-first']
+    }),
+    f.delivery.submitDelivery(f.provider, f.task.id, {
+      idempotencyKey: 'concurrent-submit-delivery-0002',
+      summary: 'Second concurrent submission',
+      evidenceRefs: ['sha256:concurrent-second']
+    })
+  ]);
+  assert.equal(attempts.filter(result => result.status === 'fulfilled').length, 1);
+  const rejected = attempts.find(result => result.status === 'rejected');
+  assert.match(rejected.reason.message, /delivery_already_submitted/);
+  const events = await f.delivery.getTask(f.task.id);
+  assert.equal(events.status, 'submitted');
+  const journal = await f.negotiation.getTask(f.task.id);
+  assert.equal(journal.status, 'submitted');
+});
+
+test('delivery acceptance and revision cannot both win concurrent decisions', async t => {
+  const f = await fixture(t);
+  await f.delivery.submitDelivery(f.provider, f.task.id, {
+    idempotencyKey: 'race-delivery-submit-0001',
+    summary: 'Delivery to review',
+    evidenceRefs: ['sha256:race-delivery']
+  });
+  const decisions = await Promise.allSettled([
+    f.delivery.acceptDelivery(f.customer, f.task.id, 'race-delivery-accept-0001'),
+    f.delivery.requestRevision(f.customer, f.task.id, 'Please revise the methodology.', 'race-delivery-revision-0001')
+  ]);
+  assert.equal(decisions.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(decisions.filter(result => result.status === 'rejected').length, 1);
+  const finalTask = await f.delivery.getTask(f.task.id);
+  assert.ok(['accepted', 'in_progress'].includes(finalTask.status));
+});
+
+test('a dispute opening and delivery acceptance cannot both commit', async t => {
+  const f = await fixture(t);
+  await f.delivery.submitDelivery(f.provider, f.task.id, {
+    idempotencyKey: 'race-dispute-submit-0001',
+    summary: 'Delivery that may be disputed',
+    evidenceRefs: ['sha256:race-dispute']
+  });
+  const decisions = await Promise.allSettled([
+    f.delivery.acceptDelivery(f.customer, f.task.id, 'race-dispute-accept-0001'),
+    f.delivery.openDispute(f.customer, f.task.id, 'The evidence does not meet the agreed criteria.', [], 'race-dispute-open-0001')
+  ]);
+  assert.equal(decisions.filter(result => result.status === 'fulfilled').length, 1);
+  assert.equal(decisions.filter(result => result.status === 'rejected').length, 1);
+  const finalTask = await f.delivery.getTask(f.task.id);
+  assert.ok(['accepted', 'disputed'].includes(finalTask.status));
+});
+
 test('idempotency keys are mandatory for delivery and dispute mutations', async t => {
   const f = await fixture(t);
   await assert.rejects(f.delivery.submitDelivery(f.provider, f.task.id, {
