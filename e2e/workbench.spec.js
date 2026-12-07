@@ -525,3 +525,97 @@ test("provider can offer against a public brief and customer can accept the offe
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+
+test("provider can withdraw a pending offer and see its terminal status", async ({ page }) => {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const tenantId = "ten_" + "d".repeat(32);
+  const token = "e2e-withdraw-provider";
+  const apiCalls = [];
+  const offer = {
+    id: "dro_00000000-0000-4000-8000-000000000099",
+    taskId: "drt_00000000-0000-4000-8000-000000000099",
+    taskTitle: "Review a protocol proposal",
+    publicSummary: "Review the public protocol proposal.",
+    capability: "research",
+    budgetMinor: 30000,
+    currency: "USD",
+    taskStatus: "negotiating",
+    priceMinor: 24000,
+    estimatedDurationHours: 6,
+    proposal: "I will deliver a source-linked review.",
+    deliverables: ["Review report"],
+    expiresAt: new Date(Date.now() + 30 * 60 * 1000).toISOString(),
+    status: "submitted",
+    createdAt: new Date().toISOString()
+  };
+  const browserSession = {
+    async startLogin() {
+      return {
+        url: origin + "/",
+        cookie: "dr_session=withdraw-session; Path=/; HttpOnly; SameSite=Lax"
+      };
+    },
+    async completeCallback() { throw new Error("not_used_by_test_identity_provider"); },
+    authorizationHeaderFromCookie(cookieHeader) {
+      return cookieHeader?.split(";").map(value => value.trim())
+        .some(value => value === "dr_session=withdraw-session")
+        ? "Bearer " + token
+        : null;
+    },
+    async endSession() {
+      return "dr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+    }
+  };
+  const browserApiHandler = async request => {
+    apiCalls.push(request);
+    if (request.headers.authorization !== "Bearer " + token) {
+      return { status: 401, body: { error: "authentication_required" } };
+    }
+    if (request.method === "GET" && request.path === "/api/tenants") {
+      return { status: 200, body: { data: [{ id: tenantId, name: "Provider Workspace" }] } };
+    }
+    if (request.method === "GET" && request.path === "/api/contracts") {
+      return { status: 200, body: { data: [] } };
+    }
+    if (request.method === "GET" && request.path === "/api/offers") {
+      return { status: 200, body: { data: [structuredClone(offer)] } };
+    }
+    if (request.method === "POST" && request.path === "/api/offers/withdraw") {
+      if (request.body.offerId !== offer.id || offer.status !== "submitted") {
+        return { status: 409, body: { error: "offer_not_withdrawable" } };
+      }
+      offer.status = "withdrawn";
+      return { status: 200, body: { data: structuredClone(offer) } };
+    }
+    return { status: 404, body: { error: "not_found" } };
+  };
+  const server = createWebServer({
+    browserApiHandler,
+    oidcBrowserSession: browserSession,
+    browserOrigin: origin,
+    catalogueReader: async () => [],
+    taskReader: async () => []
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+  try {
+    await page.goto(origin);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page.getByLabel("Active workspace")).toHaveValue(tenantId);
+    await page.locator('[data-page="work"]').click();
+    await expect(page.locator("#provider-offer-list")).toContainText("submitted");
+    await page.getByRole("button", { name: "Withdraw offer" }).click();
+    await expect(page.locator("#toast")).toContainText("Offer withdrawn.");
+    await expect(page.locator("#provider-offer-list")).toContainText("Withdrawn");
+    await expect(page.locator("#provider-offer-list").getByRole("button", { name: "Withdraw offer" })).toHaveCount(0);
+    expect(apiCalls.some(call =>
+      call.method === "POST" && call.path === "/api/offers/withdraw"
+    )).toBe(true);
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
+});
