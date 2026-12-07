@@ -482,6 +482,35 @@ export class TaskNegotiation {
       contract: contractView
     };
   }
+  async listContractsForPrincipal(context, tenantContext) {
+    const actor = principal(context, {
+      authenticatedOnly: this.#requireAuthenticatedPrincipalContext,
+      clock: this.#clock
+    });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
+    const { contracts } = await this.#state(tenantContext, actor);
+
+    return [...contracts.values()]
+      .filter(contract => tenantScope
+        ? ((contract.customerPrincipalId === actor.id && contract.customerTenantId === tenantScope.tenantId) ||
+           (contract.providerPrincipalId === actor.id && contract.providerTenantId === tenantScope.tenantId))
+        : (contract.customerPrincipalId === actor.id || contract.providerPrincipalId === actor.id))
+      .map(contract => ({
+        id: contract.id,
+        taskId: contract.taskId,
+        offerId: contract.offerId,
+        role: contract.customerPrincipalId === actor.id ? 'customer' : 'provider',
+        title: contract.terms.title,
+        capability: contract.terms.capability,
+        priceMinor: contract.terms.priceMinor,
+        currency: contract.terms.currency,
+        estimatedDurationHours: contract.terms.estimatedDurationHours,
+        status: contract.status,
+        acceptedAt: contract.acceptedAt
+      }))
+      .sort((left, right) => right.acceptedAt.localeCompare(left.acceptedAt));
+  }
+
   async listOpenTasks({ capability, currency, maxBudgetMinor } = {}) {
     if (maxBudgetMinor !== undefined && (!Number.isSafeInteger(maxBudgetMinor) || maxBudgetMinor < 0)) {
       throw new Error('invalid_max_budget');
