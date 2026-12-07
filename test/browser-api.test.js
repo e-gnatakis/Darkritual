@@ -37,6 +37,10 @@ function setup(overrides = {}) {
       async listAgents(input) { calls.push(['listAgents', input]); return [{ id: 'dra_test', status: 'pending' }]; }
     },
     negotiation: {
+      async listContractsForPrincipal(context, tenant) {
+        calls.push(['listContractsForPrincipal', context, tenant]);
+        return [{ id: 'drc_test', role: 'provider', status: 'accepted_pending_funding' }];
+      },
       async createTask(context, input, tenant) {
         calls.push(['createTask', context, input, tenant]);
         return { id: 'drt_test', status: 'open' };
@@ -170,6 +174,23 @@ test('lists only tenants belonging to the authenticated principal', async () => 
   assert.equal(response.status, 200);
   assert.equal(response.body.data[0].id, 'ten_0123456789abcdef0123456789abcdef');
   assert.deepEqual(calls[0], ['listTenants', principalContext]);
+});
+
+test('lists authenticated contracts through the selected tenant capability', async () => {
+  const { api, calls, principalContext, tenantContext } = setup();
+  const response = await api({
+    method: 'GET', path: '/api/contracts',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': tenantContext.tenantId
+    }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, [{
+    id: 'drc_test', role: 'provider', status: 'accepted_pending_funding'
+  }]);
+  assert.deepEqual(calls[0], ['resolveTenant', principalContext, tenantContext.tenantId]);
+  assert.deepEqual(calls[1], ['listContractsForPrincipal', principalContext, tenantContext]);
 });
 
 test('loads a private task only after server-side tenant membership resolution', async () => {
