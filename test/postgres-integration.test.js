@@ -7,6 +7,7 @@ import {
   createPostgresEventStore
 } from "../src/core/postgres-event-store.js";
 import { createPostgresOidcSessionStore } from "../src/web/postgres-oidc-session-store.js";
+import { TaskDelivery } from "../src/core/task-delivery.js";
 
 const databaseUrl = process.env.DARK_RITUAL_TEST_DATABASE_URL;
 
@@ -55,7 +56,7 @@ test("real PostgreSQL migrations, encrypted stores and concurrent event appends"
 
   t.after(async () => {
     await pool.query("DELETE FROM dark_ritual_events WHERE stream_id = ANY($1::text[])", [
-      [eventStream, concurrentStream]
+      [eventStream, concurrentStream, "economy:global"]
     ]).catch(() => {});
     await pool.query("DELETE FROM dark_ritual_oidc_sessions WHERE token_hash = $1", [
       digest("session", sessionToken)
@@ -147,6 +148,73 @@ test("real PostgreSQL migrations, encrypted stores and concurrent event appends"
   );
   assert.equal(rawEvent.rows.length, 1);
   assert.equal(rawEvent.rows[0].encrypted_event.includes("private-postgres-payload"), false);
+
+  // Exercise the real delivery lifecycle through PostgreSQL's atomic event transaction.
+  const deliveryTaskId = "drt_" + randomUUID();
+  const deliveryContractId = "drc_" + randomUUID();
+  const customer = { type: "principal", id: "customer-postgres-integration" };
+  const provider = { type: "principal", id: "provider-postgres-integration" };
+  let economyVersion = await eventStore.streamVersion("economy:global");
+  await eventStore.append({
+    streamId: "economy:global",
+    expectedVersion: economyVersion++,
+    type: "task.created",
+    actor: customer,
+    payload: {
+      task: {
+        id: deliveryTaskId,
+        title: "PostgreSQL delivery race",
+        description: "Integration-only task",
+        capability: "research",
+        acceptanceCriteria: ["A verifiable report"],
+        budgetMinor: 1000,
+        currency: "USD",
+        customerPrincipalId: customer.id,
+        status: "open"
+      }
+    }
+  });
+  await eventStore.append({
+    streamId: "economy:global",
+    expectedVersion: economyVersion++,
+    type: "task.contract_formed",
+    actor: customer,
+    payload: {
+      taskId: deliveryTaskId,
+      contract: {
+        id: deliveryContractId,
+        taskId: deliveryTaskId,
+        customerPrincipalId: customer.id,
+        providerPrincipalId: provider.id,
+        terms: { priceMinor: 1000, currency: "USD" },
+        status: "accepted_pending_funding"
+      }
+    }
+  });
+  await eventStore.append({
+    streamId: "economy:global",
+    expectedVersion: economyVersion,
+    type: "escrow.funded",
+    actor: customer,
+    payload: { contractId: deliveryContractId }
+  });
+  const delivery = new TaskDelivery({ eventStore });
+  await delivery.submitDelivery(provider, deliveryTaskId, {
+    idempotencyKey: "postgres-delivery-submit-0001",
+    summary: "Integration delivery",
+    evidenceRefs: ["sha256:postgres-delivery"]
+  });
+  const deliveryDecisions = await Promise.allSettled([
+    delivery.acceptDelivery(customer, deliveryTaskId, "postgres-delivery-accept-0001"),
+    delivery.requestRevision(customer, deliveryTaskId, "Clarify the method.", "postgres-delivery-revision-0001")
+  ]);
+  assert.equal(deliveryDecisions.filter(result => result.status === "fulfilled").length, 1);
+  assert.equal(deliveryDecisions.filter(result => result.status === "rejected").length, 1);
+  const deliveryEvents = await eventStore.read({ streamId: "economy:global" });
+  assert.equal(deliveryEvents.filter(event =>
+    ["task.delivery_accepted", "task.delivery_revision_requested"].includes(event.type) &&
+    event.payload.taskId === deliveryTaskId
+  ).length, 1);
 
   // Hold the stream lock while both writers issue their first READ COMMITTED
   // lock statement. Their subsequent stream reads must use fresh snapshots and
