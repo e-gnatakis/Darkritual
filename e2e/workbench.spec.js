@@ -267,7 +267,8 @@ test("provider can offer against a public brief and customer can accept the offe
     }
     if (request.method === "POST" && request.path === "/api/tasks") {
       if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
-      const task = { id: taskId, ...request.body, owner: token, status: "open" };
+      const nextTaskId = tasks.length === 0 ? taskId : "drt_00000000-0000-4000-8000-000000000003";
+      const task = { id: nextTaskId, ...request.body, owner: token, status: "open" };
       tasks.push(task);
       return { status: 201, body: { data: task } };
     }
@@ -284,7 +285,9 @@ test("provider can offer against a public brief and customer can accept the offe
         return { status: 403, body: { error: "forbidden" } };
       }
       const offer = {
-        id: "dro_00000000-0000-4000-8000-000000000002",
+        id: offers.length === 0
+          ? "dro_00000000-0000-4000-8000-000000000002"
+          : "dro_00000000-0000-4000-8000-000000000003",
         ...request.body,
         owner: token,
         status: "submitted",
@@ -321,9 +324,11 @@ test("provider can offer against a public brief and customer can accept the offe
       return { status: 201, body: { data: contract } };
     }
     if (request.method === "POST" && request.path === "/api/offers/reject") {
-      if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
       const offer = offers.find(item => item.id === request.body.offerId);
-      if (!offer) return { status: 404, body: { error: "not_found" } };
+      const task = offer && tasks.find(item => item.id === offer.taskId);
+      if (token !== customerToken || !task || task.owner !== token || offer.status !== "submitted") {
+        return { status: 403, body: { error: "forbidden" } };
+      }
       offer.status = "rejected";
       return { status: 200, body: { data: offer } };
     }
@@ -448,6 +453,46 @@ test("provider can offer against a public brief and customer can accept the offe
     await providerPage.getByRole("button", { name: "Open contract" }).click();
     await expect(providerPage.locator("#modal-body")).toContainText("PRIVATE CUSTOMER BRIEF");
     await expect(providerPage.locator("#modal-body")).toContainText("accepted_pending_funding");
+
+    // A second independent task exercises the customer rejection path. The UI
+    // must reload the task so a rejected offer loses its actionable controls.
+    await customerPage.locator("#modal-close").click();
+    await customerPage.getByRole("button", { name: "Create request" }).click();
+    await customerPage.getByLabel("Request title").fill("Review a second protocol proposal");
+    await customerPage.getByLabel("Public summary").fill("Review a second public protocol proposal.");
+    await customerPage.getByLabel("Private task brief").fill("PRIVATE SECOND BRIEF: customer-only review context.");
+    await customerPage.getByLabel("Capability identifier").fill("research");
+    await customerPage.getByLabel("Private acceptance criteria").fill("Assess the proposal against the public specification.");
+    await customerPage.getByLabel("Public acceptance outline").fill("Provide a concise assessment.");
+    await customerPage.getByLabel("Budget (minor units)").fill("28000");
+    await customerPage.getByLabel("Currency").fill("USD");
+    const secondDeadline = new Date(Date.now() + 60 * 60 * 1000);
+    const secondLocalDeadline = new Date(secondDeadline.getTime() - secondDeadline.getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16);
+    await customerPage.getByLabel("Offer deadline").fill(secondLocalDeadline);
+    await customerPage.getByRole("button", { name: "Publish customer request" }).click();
+    await expect(customerPage.locator("#task-list")).toContainText("Review a second protocol proposal");
+
+    await providerPage.locator("#modal-close").click();
+    await providerPage.locator('[data-page="work"]').click();
+    await expect(providerPage.locator("#task-list")).toContainText("Review a second public protocol proposal.");
+    await providerPage.getByRole("button", { name: "Inspect / offer" }).click();
+    await providerPage.getByLabel("Active listing ID").fill(listingId);
+    await providerPage.getByLabel("Proposal").fill("I will independently assess the second proposal.");
+    await providerPage.getByLabel("Price (minor units)").fill("22000");
+    await providerPage.getByLabel("Duration (hours)").fill("4");
+    await providerPage.getByLabel("Deliverables").fill("Assessment summary");
+    await providerPage.getByLabel("Offer expires").fill(localOfferDeadline);
+    await providerPage.getByRole("button", { name: "Submit offer" }).click();
+    await expect(providerPage.locator("#modal-body")).toContainText("Your offer has been submitted");
+
+    await customerPage.getByRole("button", { name: "Inspect / offer" }).click();
+    await expect(customerPage.locator("#modal-body")).toContainText("I will independently assess the second proposal.");
+    await customerPage.getByRole("button", { name: "Reject" }).click();
+    await expect(customerPage.locator("#toast")).toContainText("Offer rejected.");
+    await expect(customerPage.locator("#modal-body")).toContainText("rejected");
+    await expect(customerPage.locator("#modal-body").getByRole("button", { name: "Reject" })).toHaveCount(0);
+    await expect(customerPage.locator("#modal-body").getByRole("button", { name: "Accept offer" })).toHaveCount(0);
 
     expect(apiCalls.some(call => call.method === "GET" && call.path === "/api/contracts")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/offers")).toBe(true);
