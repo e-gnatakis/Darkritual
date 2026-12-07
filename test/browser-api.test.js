@@ -58,6 +58,7 @@ function setup(overrides = {}) {
         return { id: 'drc_test', status: 'accepted_pending_funding' };
       },
       async rejectOffer(context, offerId, tenant) { calls.push(['rejectOffer', context, offerId, tenant]); return { id: offerId, status: 'rejected' }; },
+      async withdrawOffer(context, offerId, tenant) { calls.push(['withdrawOffer', context, offerId, tenant]); return { id: offerId, status: 'withdrawn' }; },
       async getTaskForPrincipal(context, taskId, tenant) { calls.push(['getTaskForPrincipal', context, taskId, tenant]); return { id: taskId, offers: [] }; }
     },
     delivery: {
@@ -191,6 +192,24 @@ test('lists provider offers through the selected tenant capability', async () =>
   assert.deepEqual(response.body.data, [{ id: 'dro_test', status: 'submitted' }]);
   assert.deepEqual(f.calls.find(call => call[0] === 'listOffersForPrincipal'), [
     'listOffersForPrincipal', f.principalContext, f.tenantContext
+  ]);
+});
+
+test('withdraws a provider offer through the selected tenant capability', async () => {
+  const f = setup();
+  const response = await f.api({
+    method: 'POST',
+    path: '/api/offers/withdraw',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': 'ten_0123456789abcdef0123456789abcdef'
+    },
+    body: { offerId: 'dro_test' }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, { id: 'dro_test', status: 'withdrawn' });
+  assert.deepEqual(f.calls.find(call => call[0] === 'withdrawOffer'), [
+    'withdrawOffer', f.principalContext, 'dro_test', f.tenantContext
   ]);
 });
 
