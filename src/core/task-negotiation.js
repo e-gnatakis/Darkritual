@@ -246,6 +246,12 @@ export class TaskNegotiation {
           tenantId: tenantScope?.tenantId ?? null
         })
       : null;
+    if (idempotency) {
+      const prior = findIdempotentEvent(
+        await this.#store.read({ streamId: STREAM_ID }), idempotency
+      );
+      if (prior) return structuredClone(prior.payload.offer);
+    }
 
     // Listing ownership is checked by the directory before entering the
     // negotiation transaction. Task state, capacity-independent duplicate
@@ -260,7 +266,6 @@ export class TaskNegotiation {
     if (tenantScope && listing.tenantId !== tenantScope.tenantId) {
       throw new Error('tenant_scope_mismatch');
     }
-    if (listing.capability === undefined) throw new Error('listing_not_owned_or_inactive');
 
     return this.#store.transact({
       streamId: STREAM_ID,
