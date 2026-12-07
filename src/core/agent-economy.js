@@ -126,7 +126,8 @@ export class AgentEconomyDirectory {
     const agent = agents.get(agentId);
     if (!agent || agent.operatorPrincipalId !== actor.id) throw new Error('agent_not_owned_by_principal');
     if (agent.status !== 'pending') throw new Error('agent_not_pending');
-    if (this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
+    // Admission may verify a durable cryptographic challenge; failures never activate the agent.
+    if (await this.#admissionVerifier(structuredClone(agent), proofReference) !== true) throw new Error('admission_failed');
     await this.#append('agent.activated', actor, { agentId, proofReferenceHash: 'redacted' });
     return { ...agent, status: 'active', activatedAt: this.#clock().toISOString() };
   }
