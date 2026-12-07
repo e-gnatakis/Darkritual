@@ -107,6 +107,41 @@ test('rejects expired and incompatible offers and supports task cancellation', a
 
 
 
+test('serializes task cancellation against contract acceptance', async t => {
+  const f = await fixture(t);
+  const task = await f.negotiation.createTask(f.customer, taskInput('2026-12-10T10:00:00.000Z'));
+  const offer = await f.negotiation.submitOffer(f.owner,
+    offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
+
+  const results = await Promise.allSettled([
+    f.negotiation.acceptOffer(f.customer, offer.id, 'accept-cancel-race-0001'),
+    f.negotiation.cancelTask(f.customer, task.id)
+  ]);
+  const successful = results.filter(result => result.status === 'fulfilled');
+  const rejected = results.filter(result => result.status === 'rejected');
+  assert.equal(successful.length, 1);
+  assert.equal(rejected.length, 1);
+
+  const privateTask = await f.negotiation.getTaskForPrincipal(f.customer, task.id);
+  if (successful[0].value.status === 'accepted_pending_funding') {
+    assert.equal(privateTask.status, 'contracted');
+    assert.equal(privateTask.contract.id, successful[0].value.id);
+    assert.equal(privateTask.offers[0].status, 'accepted');
+    assert.match(rejected[0].reason.message, /task_not_cancellable/);
+  } else {
+    assert.equal(successful[0].value.status, 'cancelled');
+    assert.equal(privateTask.status, 'cancelled');
+    assert.equal(privateTask.contract, null);
+    assert.notEqual(privateTask.offers[0].status, 'accepted');
+    assert.match(rejected[0].reason.message, /offer_not_acceptible|task_already_contracted/);
+  }
+
+  const events = await f.eventStore.read({ streamId: 'economy:global' });
+  assert.equal(events.filter(event =>
+    event.type === 'task.contract_formed' || event.type === 'task.cancelled'
+  ).length, 1);
+});
+
 test('serializes competing offer acceptances so only one contract can form', async t => {
   const f = await fixture(t);
   const task = await f.negotiation.createTask(f.customer, taskInput('2026-12-10T10:00:00.000Z'));
