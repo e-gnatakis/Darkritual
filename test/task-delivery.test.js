@@ -65,7 +65,7 @@ async function fixture(t) {
   const delivery = new TaskDelivery({
     eventStore, disputeResolverPrincipalId: resolver.id
   });
-  return { provider, customer, resolver, task, contract, delivery, negotiation };
+  return { provider, customer, resolver, task, contract, delivery, negotiation, eventStore };
 }
 
 test('task reads enforce party access and public discovery hides private task fields', async t => {
@@ -228,6 +228,9 @@ test('concurrent delivery submissions create only one active delivery', async t 
   assert.equal(events.status, 'submitted');
   const journal = await f.negotiation.getTask(f.task.id);
   assert.equal(journal.status, 'submitted');
+  const events = await f.eventStore.read({ streamId: 'economy:global' });
+  assert.equal(events.filter(event => event.type === 'task.delivery_submitted' &&
+    event.payload.taskId === f.task.id).length, 1);
 });
 
 test('delivery acceptance and revision cannot both win concurrent decisions', async t => {
@@ -245,6 +248,10 @@ test('delivery acceptance and revision cannot both win concurrent decisions', as
   assert.equal(decisions.filter(result => result.status === 'rejected').length, 1);
   const finalTask = await f.delivery.getTask(f.task.id);
   assert.ok(['accepted', 'in_progress'].includes(finalTask.status));
+  const events = await f.eventStore.read({ streamId: 'economy:global' });
+  const decisions = events.filter(event => ['task.delivery_accepted', 'task.delivery_revision_requested'].includes(event.type) &&
+    event.payload.taskId === f.task.id);
+  assert.equal(decisions.length, 1);
 });
 
 test('a dispute opening and delivery acceptance cannot both commit', async t => {
@@ -262,6 +269,10 @@ test('a dispute opening and delivery acceptance cannot both commit', async t => 
   assert.equal(decisions.filter(result => result.status === 'rejected').length, 1);
   const finalTask = await f.delivery.getTask(f.task.id);
   assert.ok(['accepted', 'disputed'].includes(finalTask.status));
+  const events = await f.eventStore.read({ streamId: 'economy:global' });
+  const decisions = events.filter(event => ['task.delivery_accepted', 'task.dispute_opened'].includes(event.type) &&
+    event.payload.taskId === f.task.id);
+  assert.equal(decisions.length, 1);
 });
 
 test('idempotency keys are mandatory for delivery and dispute mutations', async t => {
