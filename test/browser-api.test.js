@@ -41,6 +41,10 @@ function setup(overrides = {}) {
         calls.push(['listContractsForPrincipal', context, tenant]);
         return [{ id: 'drc_test', role: 'provider', status: 'accepted_pending_funding' }];
       },
+      async listOffersForPrincipal(context, tenant) {
+        calls.push(['listOffersForPrincipal', context, tenant]);
+        return [{ id: 'dro_test', status: 'submitted' }];
+      },
       async createTask(context, input, tenant) {
         calls.push(['createTask', context, input, tenant]);
         return { id: 'drt_test', status: 'open' };
@@ -174,6 +178,20 @@ test('lists only tenants belonging to the authenticated principal', async () => 
   assert.equal(response.status, 200);
   assert.equal(response.body.data[0].id, 'ten_0123456789abcdef0123456789abcdef');
   assert.deepEqual(calls[0], ['listTenants', principalContext]);
+});
+
+test('lists provider offers through the selected tenant capability', async () => {
+  const f = fixture();
+  const response = await f.api({
+    method: 'GET',
+    path: '/api/offers',
+    headers: { authorization: 'Bearer valid-token', 'x-dark-ritual-tenant': 'ten_test' }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, [{ id: 'dro_test', status: 'submitted' }]);
+  assert.deepEqual(f.calls.find(call => call[0] === 'listOffersForPrincipal'), [
+    'listOffersForPrincipal', f.principalContext, f.tenantContext
+  ]);
 });
 
 test('lists authenticated contracts through the selected tenant capability', async () => {
