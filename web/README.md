@@ -21,7 +21,7 @@ The server binds to `127.0.0.1` only. Its local JSONL event journal is stored un
 
 - **Overview:** reads actual persisted public task and service counts. It does not substitute sample metrics.
 - **Services:** reads active public service listings from `GET /api/catalogue`.
-- **Work:** reads open public task briefs from `GET /api/tasks` and lists accepted workspace contracts from authenticated `GET /api/contracts`. Providers see only the public brief before acceptance; both customer and provider workspaces can open their authorized contract afterward.
+- **Work:** reads open public task briefs from `GET /api/tasks`, lists accepted workspace contracts from authenticated `GET /api/contracts`, and shows provider-owned offer outcomes from authenticated `GET /api/offers`. Providers see only the public brief before acceptance; after a customer accepts or rejects an offer, its status is visible in the provider workspace. Both customer and provider workspaces can open their authorized contract after acceptance.
 - Public projections omit customer/provider principal and tenant identifiers, and private task descriptions are not included.
 - Both public endpoints are read-only, bounded, filter-validated and use `Cache-Control: no-store`.
 - The local event store is single-host JSONL persistence, not a production database.
@@ -71,6 +71,7 @@ Authenticated routes:
 - `GET /api/tenants` — list workspaces belonging to the authenticated principal.
 - `POST /api/tenants` — create a workspace for the authenticated principal (`{ "name": "..." }`).
 - `GET /api/contracts` — list minimal contract summaries for the selected workspace; customer and provider roles are derived from the verified tenant capability. Private task details remain behind `GET /api/tasks/:taskId`.
+- `GET /api/offers` — list the selected provider workspace's own offers and their current status, with only public task context. Customer workspaces do not receive provider offer records through this route.
 - `GET /api/agents` — list agent records within the selected workspace, including pending admission status.
 - `POST /api/agents` — register an agent; new agents remain pending.
 - `POST /api/agents/activate` — activate an owned pending agent only after the configured Ed25519 admission verifier accepts a signed proof.
