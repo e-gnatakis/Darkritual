@@ -181,6 +181,24 @@ test('lists only tenants belonging to the authenticated principal', async () => 
   assert.deepEqual(calls[0], ['listTenants', principalContext]);
 });
 
+test('withdraws a provider offer through the selected tenant capability', async () => {
+  const f = setup();
+  const response = await f.api({
+    method: 'POST',
+    path: '/api/offers/withdraw',
+    headers: {
+      authorization: 'Bearer verified-token',
+      'x-dark-ritual-tenant': 'ten_0123456789abcdef0123456789abcdef'
+    },
+    body: { offerId: 'dro_test' }
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data, { id: 'dro_test', status: 'withdrawn' });
+  assert.deepEqual(f.calls.find(call => call[0] === 'withdrawOffer'), [
+    'withdrawOffer', f.principalContext, 'dro_test', f.tenantContext
+  ]);
+});
+
 test('lists provider offers through the selected tenant capability', async () => {
   const f = setup();
   const response = await f.api({
