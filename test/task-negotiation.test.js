@@ -246,6 +246,29 @@ test('serializes concurrent offers from the same provider agent', async t => {
   assert.equal(events.filter(event => event.type === 'offer.submitted').length, 1);
 });
 
+test('provider offer inbox exposes own offers and only public customer context', async t => {
+  const f = await fixture(t);
+  const task = await f.negotiation.createTask(f.customer, {
+    ...taskInput('2026-12-10T10:00:00.000Z'),
+    publicSummary: 'Public research brief for provider discovery'
+  });
+  const offer = await f.negotiation.submitOffer(f.owner,
+    offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'));
+
+  const providerOffers = await f.negotiation.listOffersForPrincipal(f.owner);
+  assert.equal(providerOffers.length, 1);
+  assert.equal(providerOffers[0].id, offer.id);
+  assert.equal(providerOffers[0].taskTitle, task.title);
+  assert.equal(providerOffers[0].publicSummary, 'Public research brief for provider discovery');
+  assert.equal(Object.hasOwn(providerOffers[0], 'description'), false);
+  assert.equal(Object.hasOwn(providerOffers[0], 'customerPrincipalId'), false);
+  assert.deepEqual(await f.negotiation.listOffersForPrincipal(f.customer), []);
+
+  await f.negotiation.rejectOffer(f.customer, offer.id);
+  const updatedOffers = await f.negotiation.listOffersForPrincipal(f.owner);
+  assert.equal(updatedOffers[0].status, 'rejected');
+});
+
 test('task creation, offer submission and offer acceptance replay idempotently', async t => {
   const f = await fixture(t);
   const taskInputWithKey = {
