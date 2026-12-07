@@ -200,6 +200,7 @@ test("provider can offer against a public brief and customer can accept the offe
   const listings = [];
   const tasks = [];
   const offers = [];
+  const contracts = [];
   const apiCalls = [];
 
   const browserSession = {
@@ -240,6 +241,9 @@ test("provider can offer against a public brief and customer can accept the offe
     if (request.method === "GET" && request.path === "/api/agents") {
       return { status: 200, body: { data: structuredClone(agents.filter(agent => agent.owner === token)) } };
     }
+    if (request.method === "GET" && request.path === "/api/contracts") {
+      return { status: 200, body: { data: structuredClone(contracts.filter(contract => contract.owner === token).map(({ owner, ...contract }) => contract)) } };
+    }
     if (request.method === "POST" && request.path === "/api/agents") {
       if (token !== providerToken) return { status: 403, body: { error: "forbidden" } };
       const agent = { id: providerAgentId, ...request.body, owner: token, status: "pending" };
@@ -271,8 +275,8 @@ test("provider can offer against a public brief and customer can accept the offe
     if (request.method === "GET" && privateTaskMatch) {
       const task = tasks.find(item => item.id === privateTaskMatch[1]);
       if (!task) return { status: 404, body: { error: "not_found" } };
-      if (token !== task.owner) return { status: 403, body: { error: "forbidden" } };
-      return { status: 200, body: { data: { ...task, offers: structuredClone(offers), contract: null } } };
+      if (token !== task.owner && token !== task.contract?.providerToken) return { status: 403, body: { error: "forbidden" } };
+      return { status: 200, body: { data: { ...task, offers: structuredClone(offers), contract: task.contract ?? null } } };
     }
     if (request.method === "POST" && request.path === "/api/offers") {
       if (token !== providerToken || !tasks.some(task => task.id === request.body.taskId && task.owner !== token) ||
@@ -294,7 +298,26 @@ test("provider can offer against a public brief and customer can accept the offe
       const offer = offers.find(item => item.id === request.body.offerId);
       if (!offer) return { status: 404, body: { error: "not_found" } };
       offer.status = "accepted";
-      const contract = { id: "drc_00000000-0000-4000-8000-000000000002", status: "accepted_pending_funding" };
+      const task = tasks.find(item => item.id === offer.taskId);
+      task.status = "contracted";
+      const contract = {
+        id: "drc_00000000-0000-4000-8000-000000000002",
+        taskId: task.id,
+        offerId: offer.id,
+        status: "accepted_pending_funding",
+        providerToken
+      };
+      task.contract = contract;
+      contracts.push(
+        { id: contract.id, taskId: task.id, offerId: offer.id, role: "provider", title: task.title,
+          capability: task.capability, priceMinor: offer.priceMinor, currency: offer.currency,
+          estimatedDurationHours: offer.estimatedDurationHours, status: contract.status,
+          acceptedAt: new Date().toISOString(), owner: providerToken },
+        { id: contract.id, taskId: task.id, offerId: offer.id, role: "customer", title: task.title,
+          capability: task.capability, priceMinor: offer.priceMinor, currency: offer.currency,
+          estimatedDurationHours: offer.estimatedDurationHours, status: contract.status,
+          acceptedAt: new Date().toISOString(), owner: customerToken }
+      );
       return { status: 201, body: { data: contract } };
     }
     if (request.method === "POST" && request.path === "/api/offers/reject") {
@@ -312,7 +335,7 @@ test("provider can offer against a public brief and customer can accept the offe
     oidcBrowserSession: browserSession,
     browserOrigin: origin,
     catalogueReader: async () => structuredClone(listings),
-    taskReader: async () => tasks.map(task => ({
+    taskReader: async () => tasks.filter(task => task.status !== "contracted").map(task => ({
       id: task.id,
       title: task.title,
       description: task.publicSummary,
@@ -418,13 +441,21 @@ test("provider can offer against a public brief and customer can accept the offe
     await customerPage.getByRole("button", { name: "Accept offer" }).click();
     await expect(customerPage.locator("#toast")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
 
+    await providerPage.locator('[data-page="work"]').click();
+    await expect(providerPage.locator("#contract-list")).toContainText("Compare protocol specifications");
+    await expect(providerPage.locator("#contract-list")).toContainText("Awaiting funding");
+    await providerPage.getByRole("button", { name: "Open contract" }).click();
+    await expect(providerPage.locator("#modal-body")).toContainText("PRIVATE CUSTOMER BRIEF");
+    await expect(providerPage.locator("#modal-body")).toContainText("accepted_pending_funding");
+
+    expect(apiCalls.some(call => call.method === "GET" && call.path === "/api/contracts")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/offers")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/contracts/accept")).toBe(true);
     const providerPrivateReads = apiCalls.filter(call =>
       call.method === "GET" && call.path === "/api/tasks/" + taskId &&
       call.headers.authorization === "Bearer " + providerToken
     );
-    expect(providerPrivateReads.length).toBe(1);
+    expect(providerPrivateReads.length).toBe(2);
   } finally {
     await providerContext.close();
     await customerContext.close();
