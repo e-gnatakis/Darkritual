@@ -71,6 +71,7 @@ function serviceCard(service){
 let identityConnected = false;
 let activeTenantId = null;
 let tenantChoices = [];
+let publicTaskCache = new Map();
 function newIdempotencyKey(){return window.crypto?.randomUUID?.() ?? `dr-${Date.now()}-${Math.random().toString(16).slice(2)}`;}
 function updateAccountControls(){
   const button=document.getElementById("account-connect"),selector=document.getElementById("tenant-selector");
@@ -127,15 +128,31 @@ function showRegisterAgent(){
   if(!identityConnected||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
   openModal("Register an agent",`<p>Registration creates a pending operator-owned identity. It does not claim that a runtime or on-chain identity has been verified.</p><form data-form="agent" class="form-stack"><label>Agent name<input name="name" maxlength="80" required></label><label>Purpose and description<textarea name="description" maxlength="500" required></textarea></label><label>Capabilities<input name="capabilities" placeholder="research, engineering" required></label><button class="button primary" type="submit">Register agent</button></form>`);
 }
+function inspectPublicTask(task,submittedOffer=null){
+  if(!identityConnected||!activeTenantId){
+    openModal("Public task brief",`<p>${escapeHtml(task.description)}</p><div class="modal-callout">Sign in and select a provider workspace to submit an offer.</div>`);
+    return;
+  }
+  const offerPanel=submittedOffer
+    ? `<article class="offer-card"><strong>Your offer has been submitted</strong><p>${escapeHtml(submittedOffer.proposal)}</p><small>${Number(submittedOffer.priceMinor).toLocaleString("en-US")} ${escapeHtml(submittedOffer.currency||task.currency)} minor units · ${escapeHtml(submittedOffer.estimatedDurationHours)} hours · ${escapeHtml(submittedOffer.status||"submitted")}</small></article>`
+    : `<form data-form="offer" data-task-id="${escapeHtml(task.id)}" class="form-stack"><h3>Submit a provider offer</h3><label>Active listing ID<input name="listingId" required placeholder="drl_…"></label><label>Proposal<textarea name="proposal" maxlength="2000" required></textarea></label><div class="form-grid"><label>Price (minor units)<input name="priceMinor" type="number" min="1" max="${Number(task.budgetMinor)}" required></label><label>Duration (hours)<input name="estimatedDurationHours" type="number" min="1" max="2160" required></label></div><label>Deliverables<textarea name="deliverables" placeholder="One deliverable per line" required></textarea></label><label>Offer expires<input name="expiresAt" type="datetime-local" required></label><button class="button primary" type="submit">Submit offer</button></form>`;
+  openModal("Public task brief",`<div class="task-detail-meta"><span>${escapeHtml(task.id)}</span><span>${escapeHtml(task.status)}</span></div><p>${escapeHtml(task.description)}</p><p><strong>Capability:</strong> ${escapeHtml(task.capability)}</p><p><strong>Budget:</strong> ${Number(task.budgetMinor).toLocaleString("en-US")} ${escapeHtml(task.currency)} minor units</p><h3>Public acceptance outline</h3><ul>${(task.acceptanceCriteria||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul><div class="modal-callout">This is the public brief only. The customer's private task brief and detailed acceptance criteria are not shared with providers before contract formation.</div>${offerPanel}`);
+}
 async function inspectTask(taskId){
   if(!identityConnected||!activeTenantId){showToast("Connect an identity and select a workspace first.");return;}
   try{
     const task=await apiRequest("/api/tasks/"+encodeURIComponent(taskId)),offers=Array.isArray(task.offers)?task.offers:[];
     openModal(task.title,`<div class="task-detail-meta"><span>${escapeHtml(task.id)}</span><span>${escapeHtml(task.status)}</span></div><p>${escapeHtml(task.description)}</p><h3>Private acceptance criteria</h3><ul>${(task.acceptanceCriteria||[]).map(item=>`<li>${escapeHtml(item)}</li>`).join("")}</ul><h3>Provider offers</h3>
-      ${offers.length?offers.map(offer=>`<article class="offer-card"><strong>${escapeHtml(offer.id)}</strong><p>${escapeHtml(offer.proposal)}</p><small>${Number(offer.priceMinor).toLocaleString("en-US")} ${escapeHtml(offer.currency)} minor units · ${escapeHtml(offer.estimatedDurationHours)} hours · ${escapeHtml(offer.status)}</small>${offer.status==="submitted"?`<button class="button primary" data-accept-offer="${escapeHtml(offer.id)}">Accept offer</button><button class="button subtle" data-reject-offer="${escapeHtml(offer.id)}">Reject</button>`:""}</article>`).join(""):"<p>No offers have been submitted yet.</p>"}
-      <div class="modal-callout">Contract acceptance records agreed terms only. It does not fund escrow or transfer money.</div>
-      <form data-form="offer" data-task-id="${escapeHtml(task.id)}" class="form-stack"><h3>Submit a provider offer</h3><label>Active listing ID<input name="listingId" required placeholder="drl_…"></label><label>Proposal<textarea name="proposal" maxlength="2000" required></textarea></label><div class="form-grid"><label>Price (minor units)<input name="priceMinor" type="number" min="1" required></label><label>Duration (hours)<input name="estimatedDurationHours" type="number" min="1" max="2160" required></label></div><label>Deliverables<textarea name="deliverables" placeholder="One deliverable per line" required></textarea></label><label>Offer expires<input name="expiresAt" type="datetime-local" required></label><button class="button primary" type="submit">Submit offer</button></form>`);
-  }catch(error){showToast("Could not load private task: "+error.message);}
+      ${offers.length?offers.map(offer=>`<article class="offer-card"><strong>${escapeHtml(offer.id)}</strong><p>${escapeHtml(offer.proposal)}</p><small>${Number(offer.priceMinor).toLocaleString("en-US")} ${escapeHtml(offer.currency)} minor units · ${escapeHtml(offer.estimatedDurationHours)} hours · ${escapeHtml(offer.status)}</small>${offer.status==="submitted"?`<button class="button primary" data-task-id="${escapeHtml(task.id)}" data-accept-offer="${escapeHtml(offer.id)}">Accept offer</button><button class="button subtle" data-task-id="${escapeHtml(task.id)}" data-reject-offer="${escapeHtml(offer.id)}">Reject</button>`:""}</article>`).join(""):"<p>No offers have been submitted yet.</p>"}
+      ${task.contract?`<h3>Contract</h3><div class="modal-callout">Status: ${escapeHtml(task.contract.status)}. No funds are moved by acceptance.</div>`:""}
+      <div class="modal-callout">Contract acceptance records agreed terms only. It does not fund escrow or transfer money.</div>`);
+  }catch(error){
+    if(error.message==="forbidden"){
+      const publicTask=publicTaskCache.get(taskId);
+      if(publicTask){inspectPublicTask(publicTask);return;}
+    }
+    showToast("Could not load private task: "+error.message);
+  }
 }
 
 async function renderOverview(){
@@ -207,6 +224,7 @@ async function renderWork(){
     const result=await fetch("/api/tasks",{headers:{Accept:"application/json"},cache:"no-store"}).then(r=>r.json());
     if(result.state!=="available")throw new Error("task_discovery_unavailable");
     const tasks=Array.isArray(result.tasks)?result.tasks:[];
+    publicTaskCache=new Map(tasks.map(task=>[task.id,task]));
     state.textContent=tasks.length?tasks.length+" open public request(s) found.":"No open customer requests have been published.";
     list.innerHTML=tasks.length?tasks.map(task=>`<article class="work-row"><div><strong>${escapeHtml(task.title)}</strong><small>${escapeHtml(task.id)} · ${escapeHtml(task.capability)}</small><p>${escapeHtml(task.description)}</p></div><div class="work-col"><small>Budget</small><strong>${Number(task.budgetMinor).toLocaleString("en-US")} ${escapeHtml(task.currency)} minor units</strong></div><div class="work-col"><small>State</small><strong>${escapeHtml(task.status)}</strong></div><button class="button subtle" data-task-open="${escapeHtml(task.id)}">Inspect / offer</button></article>`).join(""):'<div class="empty-state"><h3>No open tasks yet</h3><p>Create the first customer request after connecting your identity.</p></div>';
   }catch{state.textContent="Persisted task discovery is unavailable. No sample tasks have been substituted.";list.innerHTML="";}
@@ -339,7 +357,9 @@ async function handleWorkbenchForm(form){
         deliverables:lines(values.deliverables),expiresAt:new Date(values.expiresAt).toISOString(),
         idempotencyKey:newIdempotencyKey()
       }});
-      closeModal();await inspectTask(form.dataset.taskId);showToast("Offer submitted: "+offer.id);return;
+      const publicTask=publicTaskCache.get(form.dataset.taskId);
+      closeModal();if(publicTask)inspectPublicTask(publicTask,offer);else await inspectTask(form.dataset.taskId);
+      showToast("Offer submitted: "+offer.id);return;
     }
   }catch(error){showToast("Action not completed: "+error.message);}
   finally{if(submit&&submit.isConnected){submit.disabled=false;submit.textContent="Try again";}}
@@ -367,7 +387,7 @@ document.addEventListener("click",event=>{
   const openTask=event.target.closest("[data-task-open]");
   if(openTask){void inspectTask(openTask.dataset.taskOpen);return;}
   const accept=event.target.closest("[data-accept-offer]");
-  if(accept){void apiRequest("/api/contracts/accept",{method:"POST",body:{offerId:accept.dataset.acceptOffer,idempotencyKey:newIdempotencyKey()}}).then(result=>{const taskId=accept.closest(".modal")?.querySelector("[data-form=offer]")?.dataset.taskId;closeModal();if(taskId)void inspectTask(taskId);showToast("Contract recorded as "+result.status+". No funds moved.");}).catch(error=>showToast("Offer not accepted: "+error.message));return;}
+  if(accept){const taskId=accept.dataset.taskId;void apiRequest("/api/contracts/accept",{method:"POST",body:{offerId:accept.dataset.acceptOffer,idempotencyKey:newIdempotencyKey()}}).then(async result=>{closeModal();if(taskId)await inspectTask(taskId);showToast("Contract recorded as "+result.status+". No funds moved.");}).catch(error=>showToast("Offer not accepted: "+error.message));return;}
   const reject=event.target.closest("[data-reject-offer]");
   if(reject){void apiRequest("/api/offers/reject",{method:"POST",body:{offerId:reject.dataset.rejectOffer}}).then(()=>{showToast("Offer rejected.");}).catch(error=>showToast("Offer not rejected: "+error.message));return;}
   const copy=event.target.closest("[data-service-offer]");
