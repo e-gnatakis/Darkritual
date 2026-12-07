@@ -181,6 +181,13 @@ test('customer and provider complete authenticated discovery, admission, offer a
   assert.equal(offerResponse.status, 201);
   const offer = offerResponse.body.data;
 
+  const providerOfferInbox = await call(providerToken, 'GET', '/api/offers', {}, providerTenantId);
+  assert.equal(providerOfferInbox.status, 200);
+  assert.equal(providerOfferInbox.body.data.length, 1);
+  assert.equal(providerOfferInbox.body.data[0].status, 'submitted');
+  assert.equal(Object.hasOwn(providerOfferInbox.body.data[0], 'customerPrincipalId'), false);
+  assert.equal(Object.hasOwn(providerOfferInbox.body.data[0], 'description'), false);
+
   const accepted = await call(customerToken, 'POST', '/api/contracts/accept', {
     offerId: offer.id,
     idempotencyKey: 'contract-accept-journey-001'
@@ -190,6 +197,9 @@ test('customer and provider complete authenticated discovery, admission, offer a
 
   const providerContracts = await call(providerToken, 'GET', '/api/contracts', {}, providerTenantId);
   assert.equal(providerContracts.status, 200);
+  const providerOffersAfterAcceptance = await call(providerToken, 'GET', '/api/offers', {}, providerTenantId);
+  assert.equal(providerOffersAfterAcceptance.status, 200);
+  assert.equal(providerOffersAfterAcceptance.body.data[0].status, 'accepted');
   assert.deepEqual(providerContracts.body.data, [{
     id: accepted.body.data.id,
     taskId: task.id,
