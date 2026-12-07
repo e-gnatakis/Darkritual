@@ -491,23 +491,29 @@ export class TaskNegotiation {
     const { contracts } = await this.#state(tenantContext, actor);
 
     return [...contracts.values()]
-      .filter(contract => tenantScope
-        ? ((contract.customerPrincipalId === actor.id && contract.customerTenantId === tenantScope.tenantId) ||
-           (contract.providerPrincipalId === actor.id && contract.providerTenantId === tenantScope.tenantId))
-        : (contract.customerPrincipalId === actor.id || contract.providerPrincipalId === actor.id))
-      .map(contract => ({
-        id: contract.id,
-        taskId: contract.taskId,
-        offerId: contract.offerId,
-        role: contract.customerPrincipalId === actor.id ? 'customer' : 'provider',
-        title: contract.terms.title,
-        capability: contract.terms.capability,
-        priceMinor: contract.terms.priceMinor,
-        currency: contract.terms.currency,
-        estimatedDurationHours: contract.terms.estimatedDurationHours,
-        status: contract.status,
-        acceptedAt: contract.acceptedAt
-      }))
+      .map(contract => {
+        const isCustomer = tenantScope
+          ? contract.customerTenantId === tenantScope.tenantId
+          : contract.customerPrincipalId === actor.id;
+        const isProvider = tenantScope
+          ? contract.providerTenantId === tenantScope.tenantId
+          : contract.providerPrincipalId === actor.id;
+        if (!isCustomer && !isProvider) return null;
+        return {
+          id: contract.id,
+          taskId: contract.taskId,
+          offerId: contract.offerId,
+          role: isCustomer ? 'customer' : 'provider',
+          title: contract.terms.title,
+          capability: contract.terms.capability,
+          priceMinor: contract.terms.priceMinor,
+          currency: contract.terms.currency,
+          estimatedDurationHours: contract.terms.estimatedDurationHours,
+          status: contract.status,
+          acceptedAt: contract.acceptedAt
+        };
+      })
+      .filter(Boolean)
       .sort((left, right) => right.acceptedAt.localeCompare(left.acceptedAt));
   }
 
