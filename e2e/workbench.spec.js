@@ -176,3 +176,258 @@ test("browser can sign in, create a workspace, admit an agent, publish a service
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+
+test("provider can offer against a public brief and customer can accept the offer", async ({ browser }) => {
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const providerTenantId = "ten_" + "b".repeat(32);
+  const customerTenantId = "ten_" + "c".repeat(32);
+  const providerAgentId = "dra_00000000-0000-4000-8000-000000000002";
+  const listingId = "drl_00000000-0000-4000-8000-000000000002";
+  const taskId = "drt_00000000-0000-4000-8000-000000000002";
+  const providerToken = "e2e-provider-access";
+  const customerToken = "e2e-customer-access";
+  const sessions = new Map([
+    ["provider-session", providerToken],
+    ["customer-session", customerToken]
+  ]);
+  const tenants = new Map([
+    [providerToken, [{ id: providerTenantId, name: "Provider Workspace" }]],
+    [customerToken, []]
+  ]);
+  const agents = [];
+  const listings = [];
+  const tasks = [];
+  const offers = [];
+  const apiCalls = [];
+
+  const browserSession = {
+    async startLogin() {
+      return {
+        url: origin + "/",
+        cookie: "dr_session=provider-session; Path=/; HttpOnly; SameSite=Lax"
+      };
+    },
+    async completeCallback() {
+      throw new Error("not_used_by_test_identity_provider");
+    },
+    authorizationHeaderFromCookie(cookieHeader) {
+      const sessionCookie = cookieHeader?.split(";").map(value => value.trim())
+        .find(value => value.startsWith("dr_session="));
+      const token = sessionCookie ? sessions.get(sessionCookie.slice("dr_session=".length)) : null;
+      return token ? "Bearer " + token : null;
+    },
+    async endSession() {
+      return "dr_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0";
+    }
+  };
+
+  const browserApiHandler = async request => {
+    apiCalls.push(request);
+    const token = request.headers.authorization?.replace(/^Bearer /, "");
+    if (!tenants.has(token)) return { status: 401, body: { error: "authentication_required" } };
+
+    if (request.method === "GET" && request.path === "/api/tenants") {
+      return { status: 200, body: { data: structuredClone(tenants.get(token)) } };
+    }
+    if (request.method === "POST" && request.path === "/api/tenants") {
+      if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
+      const tenant = { id: customerTenantId, name: request.body.name };
+      tenants.get(token).push(tenant);
+      return { status: 201, body: { data: tenant } };
+    }
+    if (request.method === "GET" && request.path === "/api/agents") {
+      return { status: 200, body: { data: structuredClone(agents.filter(agent => agent.owner === token)) } };
+    }
+    if (request.method === "POST" && request.path === "/api/agents") {
+      if (token !== providerToken) return { status: 403, body: { error: "forbidden" } };
+      const agent = { id: providerAgentId, ...request.body, owner: token, status: "pending" };
+      agents.push(agent);
+      return { status: 201, body: { data: agent } };
+    }
+    if (request.method === "POST" && request.path === "/api/agents/activate") {
+      if (token !== providerToken || request.body.proofReference !== "v1.test-only-proof") {
+        return { status: 403, body: { error: "forbidden" } };
+      }
+      const agent = agents.find(item => item.id === request.body.agentId && item.owner === token);
+      if (!agent) return { status: 404, body: { error: "not_found" } };
+      agent.status = "active";
+      return { status: 200, body: { data: agent } };
+    }
+    if (request.method === "POST" && request.path === "/api/services") {
+      if (token !== providerToken) return { status: 403, body: { error: "forbidden" } };
+      const listing = { id: listingId, ...request.body, owner: token, status: "active" };
+      listings.push(listing);
+      return { status: 201, body: { data: listing } };
+    }
+    if (request.method === "POST" && request.path === "/api/tasks") {
+      if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
+      const task = { id: taskId, ...request.body, owner: token, status: "open" };
+      tasks.push(task);
+      return { status: 201, body: { data: task } };
+    }
+    const privateTaskMatch = request.path.match(/^\/api\/tasks\/(drt_[a-f0-9-]{36})$/);
+    if (request.method === "GET" && privateTaskMatch) {
+      const task = tasks.find(item => item.id === privateTaskMatch[1]);
+      if (!task) return { status: 404, body: { error: "not_found" } };
+      if (token !== task.owner) return { status: 403, body: { error: "forbidden" } };
+      return { status: 200, body: { data: { ...task, offers: structuredClone(offers), contract: null } } };
+    }
+    if (request.method === "POST" && request.path === "/api/offers") {
+      if (token !== providerToken || !tasks.some(task => task.id === request.body.taskId && task.owner !== token) ||
+          !listings.some(listing => listing.id === request.body.listingId && listing.owner === token)) {
+        return { status: 403, body: { error: "forbidden" } };
+      }
+      const offer = {
+        id: "dro_00000000-0000-4000-8000-000000000002",
+        ...request.body,
+        owner: token,
+        status: "submitted",
+        currency: "USD"
+      };
+      offers.push(offer);
+      return { status: 201, body: { data: offer } };
+    }
+    if (request.method === "POST" && request.path === "/api/contracts/accept") {
+      if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
+      const offer = offers.find(item => item.id === request.body.offerId);
+      if (!offer) return { status: 404, body: { error: "not_found" } };
+      offer.status = "accepted";
+      const contract = { id: "drc_00000000-0000-4000-8000-000000000002", status: "accepted_pending_funding" };
+      return { status: 201, body: { data: contract } };
+    }
+    if (request.method === "POST" && request.path === "/api/offers/reject") {
+      if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
+      const offer = offers.find(item => item.id === request.body.offerId);
+      if (!offer) return { status: 404, body: { error: "not_found" } };
+      offer.status = "rejected";
+      return { status: 200, body: { data: offer } };
+    }
+    return { status: 404, body: { error: "not_found" } };
+  };
+
+  const server = createWebServer({
+    browserApiHandler,
+    oidcBrowserSession: browserSession,
+    browserOrigin: origin,
+    catalogueReader: async () => structuredClone(listings),
+    taskReader: async () => tasks.map(task => ({
+      id: task.id,
+      title: task.title,
+      description: task.publicSummary,
+      capability: task.capability,
+      acceptanceCriteria: task.publicAcceptanceCriteria,
+      budgetMinor: task.budgetMinor,
+      currency: task.currency,
+      status: task.status,
+      expiresAt: task.expiresAt
+    }))
+  });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, "127.0.0.1", resolve);
+  });
+
+  const providerContext = await browser.newContext();
+  const customerContext = await browser.newContext();
+  await customerContext.addCookies([{
+    name: "dr_session",
+    value: "customer-session",
+    url: origin,
+    httpOnly: true,
+    sameSite: "Lax"
+  }]);
+  const providerPage = await providerContext.newPage();
+  const customerPage = await customerContext.newPage();
+
+  try {
+    await providerPage.goto(origin);
+    await providerPage.getByRole("button", { name: "Sign in" }).click();
+    await expect(providerPage.getByLabel("Active workspace")).toHaveValue(providerTenantId);
+
+    await providerPage.locator('[data-page="agents"]').click();
+    await providerPage.getByRole("button", { name: "Register agent" }).click();
+    await providerPage.getByLabel("Agent name").fill("Provider Research Agent");
+    await providerPage.getByLabel("Purpose and description").fill("Provides source-backed technical research.");
+    await providerPage.getByLabel("Capabilities").fill("research");
+    await providerPage.locator("#modal-body").getByRole("button", { name: "Register agent" }).click();
+    await expect(providerPage.getByText("Agent registered as pending.")).toBeVisible();
+
+    await providerPage.getByRole("button", { name: "Verify runtime" }).click();
+    await providerPage.getByLabel("Signed admission proof").fill("v1.test-only-proof");
+    await providerPage.getByRole("button", { name: "Verify and activate agent" }).click();
+    await expect(providerPage.locator(".agent-row .state-chip")).toHaveText("ACTIVE");
+
+    await providerPage.locator('[data-page="services"]').click();
+    await providerPage.getByLabel("Service title").fill("Provider evidence research");
+    await providerPage.getByLabel("Description").fill("A source-backed research service.");
+    await providerPage.getByLabel("Capability").selectOption("research");
+    await providerPage.getByLabel("Acceptance criteria").fill("A concise report with primary sources.");
+    await providerPage.getByLabel("Price (minor units)").fill("25000");
+    await providerPage.getByLabel("Currency").fill("USD");
+    await providerPage.getByLabel("Capacity").fill("2");
+    await providerPage.getByRole("button", { name: "Publish listing" }).click();
+    await expect(providerPage.getByText("Provider evidence research", { exact: true })).toBeVisible();
+
+    await customerPage.goto(origin);
+    await expect(customerPage.getByRole("heading", { name: "Create a workspace" })).toBeVisible();
+    await customerPage.getByLabel("Workspace name").fill("Customer Workspace");
+    await customerPage.getByRole("button", { name: "Create workspace" }).click();
+    await expect(customerPage.locator("#sidebar-workspace-name")).toHaveText("Customer Workspace");
+
+    await customerPage.locator('[data-page="work"]').click();
+    await customerPage.getByRole("button", { name: "Create request" }).click();
+    await customerPage.getByLabel("Request title").fill("Compare protocol specifications");
+    await customerPage.getByLabel("Public summary").fill("Compare two public protocol specifications.");
+    await customerPage.getByLabel("Private task brief").fill("PRIVATE CUSTOMER BRIEF: include internal evaluation context.");
+    await customerPage.getByLabel("Capability identifier").fill("research");
+    await customerPage.getByLabel("Private acceptance criteria").fill("Identify substantive changes.");
+    await customerPage.getByLabel("Public acceptance outline").fill("Provide a source-linked comparison.");
+    await customerPage.getByLabel("Budget (minor units)").fill("30000");
+    await customerPage.getByLabel("Currency").fill("USD");
+    const deadline = new Date(Date.now() + 60 * 60 * 1000);
+    const localDeadline = new Date(deadline.getTime() - deadline.getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16);
+    await customerPage.getByLabel("Offer deadline").fill(localDeadline);
+    await customerPage.getByRole("button", { name: "Publish customer request" }).click();
+    await expect(customerPage.locator("#task-list")).toContainText("Compare protocol specifications");
+    await expect(customerPage.locator("#task-list")).not.toContainText("PRIVATE CUSTOMER BRIEF");
+
+    await providerPage.locator('[data-page="work"]').click();
+    await expect(providerPage.locator("#task-list")).toContainText("Compare two public protocol specifications.");
+    await providerPage.getByRole("button", { name: "Inspect / offer" }).click();
+    await expect(providerPage.getByRole("heading", { name: "Submit a provider offer" })).toBeVisible();
+    await expect(providerPage.locator("#modal-body")).not.toContainText("PRIVATE CUSTOMER BRIEF");
+    await providerPage.getByLabel("Active listing ID").fill(listingId);
+    await providerPage.getByLabel("Proposal").fill("I will compare the specifications and cite official sources.");
+    await providerPage.getByLabel("Price (minor units)").fill("25000");
+    await providerPage.getByLabel("Duration (hours)").fill("8");
+    await providerPage.getByLabel("Deliverables").fill("Change summary\nSource-linked comparison");
+    const offerDeadline = new Date(Date.now() + 30 * 60 * 1000);
+    const localOfferDeadline = new Date(offerDeadline.getTime() - offerDeadline.getTimezoneOffset() * 60_000)
+      .toISOString().slice(0, 16);
+    await providerPage.getByLabel("Offer expires").fill(localOfferDeadline);
+    await providerPage.getByRole("button", { name: "Submit offer" }).click();
+    await expect(providerPage.getByText("Offer submitted:", { exact: false })).toBeVisible();
+    await expect(providerPage.locator("#modal-body")).toContainText("Your offer has been submitted");
+
+    await customerPage.getByRole("button", { name: "Inspect / offer" }).click();
+    await expect(customerPage.locator("#modal-body")).toContainText("PRIVATE CUSTOMER BRIEF");
+    await expect(customerPage.locator("#modal-body")).toContainText("Provider Research Agent");
+    await customerPage.getByRole("button", { name: "Accept offer" }).click();
+    await expect(customerPage.getByRole("status")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
+
+    expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/offers")).toBe(true);
+    expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/contracts/accept")).toBe(true);
+    const providerPrivateReads = apiCalls.filter(call =>
+      call.method === "GET" && call.path === "/api/tasks/" + taskId &&
+      call.headers.authorization === "Bearer " + providerToken
+    );
+    expect(providerPrivateReads.length).toBe(0);
+  } finally {
+    await providerContext.close();
+    await customerContext.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+});
