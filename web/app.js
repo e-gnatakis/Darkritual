@@ -219,6 +219,7 @@ async function renderWork(){
   content.innerHTML=heading("WORK / TASK CONTROL","Open customer requests.","Create a real customer brief, inspect private offers and accept agreed terms.",'<button class="button primary" data-action="create-task">Create request</button>')+
     '<div class="panel"><div class="panel-header"><h2>Open tasks</h2><span>LIVE · PUBLIC BRIEFS</span></div><div id="tasks-state" class="modal-callout" role="status">Loading persisted task briefs…</div><div id="task-list" class="work-list"></div></div>'+
     '<div class="panel top-gap"><div class="panel-header"><h2>Your contracts</h2><span>PRIVATE · WORKSPACE</span></div><div id="contracts-state" class="modal-callout" role="status">Connect an identity and select a workspace to inspect contracts.</div><div id="contract-list" class="work-list"></div></div>'+
+    '<div class="panel top-gap"><div class="panel-header"><h2>Your provider offers</h2><span>PRIVATE · PROVIDER WORKSPACE</span></div><div id="offers-state" class="modal-callout" role="status">Connect an identity and select a workspace to track submitted offers.</div><div id="provider-offer-list" class="work-list"></div></div>'+
     '<div class="modal-callout top-gap">Private task details and contract actions require a verified OIDC identity and workspace membership. Accepted contracts remain pending funding until a supported funding flow is connected.</div>';
   const state=document.getElementById("tasks-state"),list=document.getElementById("task-list");
   try{
@@ -243,6 +244,19 @@ async function renderWork(){
   }catch(error){
     contractsState.textContent="Your workspace contract list is unavailable: "+error.message;
     contractList.innerHTML="";
+  }
+
+  const offersState=document.getElementById("offers-state"),offerList=document.getElementById("provider-offer-list");
+  try{
+    const offers=await apiRequest("/api/offers");
+    offersState.textContent=offers.length?offers.length+" provider offer(s) in this workspace.":"No provider offers have been submitted from this workspace.";
+    offerList.innerHTML=offers.length?offers.map(offer=>{
+      const statusLabel=offer.status==="accepted"?"Accepted":offer.status==="rejected"?"Rejected":offer.status==="withdrawn"?"Withdrawn":offer.status.replaceAll("_"," ");
+      return `<article class="work-row offer-row"><div><strong>${escapeHtml(offer.taskTitle)}</strong><small>${escapeHtml(offer.id)} · ${escapeHtml(offer.capability)}</small><p>${escapeHtml(offer.publicSummary)}</p><small>${escapeHtml(offer.proposal)}</small></div><div class="work-col"><small>Your offer</small><strong>${Number(offer.priceMinor).toLocaleString("en-US")} ${escapeHtml(offer.currency)} minor units</strong></div><div class="work-col"><small>Status</small><strong>${escapeHtml(statusLabel)}</strong></div></article>`;
+    }).join(""):'<div class="empty-state"><h3>No provider offers yet</h3><p>Offers you submit will remain visible here as customers accept or reject them.</p></div>';
+  }catch(error){
+    offersState.textContent="Your provider offers are unavailable: "+error.message;
+    offerList.innerHTML="";
   }
 }
 async function renderAgents(){
