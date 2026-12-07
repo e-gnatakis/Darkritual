@@ -187,6 +187,31 @@ test('customer and provider complete authenticated discovery, admission, offer a
   assert.equal(accepted.status, 201);
   assert.equal(accepted.body.data.status, 'accepted_pending_funding');
 
+  const providerContracts = await call(providerToken, 'GET', '/api/contracts', {}, providerTenantId);
+  assert.equal(providerContracts.status, 200);
+  assert.deepEqual(providerContracts.body.data, [{
+    id: accepted.body.data.id,
+    taskId: task.id,
+    offerId: offer.id,
+    role: 'provider',
+    title: 'Research a technical standard',
+    capability: 'research',
+    priceMinor: 25000,
+    currency: 'USD',
+    estimatedDurationHours: 8,
+    status: 'accepted_pending_funding',
+    acceptedAt: NOW.toISOString()
+  }]);
+
+  const customerContracts = await call(customerToken, 'GET', '/api/contracts', {}, customerTenantId);
+  assert.equal(customerContracts.status, 200);
+  assert.equal(customerContracts.body.data.length, 1);
+  assert.equal(customerContracts.body.data[0].role, 'customer');
+  assert.equal(customerContracts.body.data[0].id, accepted.body.data.id);
+
+  const outsiderContracts = await call('outsider-token-for-marketplace-test', 'GET', '/api/contracts', {}, providerTenantId);
+  assert.equal(outsiderContracts.status, 403);
+
   const prematureDelivery = await call(providerToken, 'POST', '/api/deliveries', {
     taskId: task.id,
     summary: 'Attempted before funding',
