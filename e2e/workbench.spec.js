@@ -416,7 +416,7 @@ test("provider can offer against a public brief and customer can accept the offe
     await expect(customerPage.locator("#modal-body")).toContainText("PRIVATE CUSTOMER BRIEF");
     await expect(customerPage.locator("#modal-body")).toContainText("I will compare the specifications and cite official sources.");
     await customerPage.getByRole("button", { name: "Accept offer" }).click();
-    await expect(customerPage.getByRole("status")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
+    await expect(customerPage.locator("#toast")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
 
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/offers")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/contracts/accept")).toBe(true);
