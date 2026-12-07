@@ -118,6 +118,7 @@ export function createAuthenticatedBrowserApi({ authenticator, services, resolve
       typeof services.delivery.submitDelivery !== 'function' ||
       typeof services.delivery.requestRevision !== 'function' ||
       typeof services.delivery.acceptDelivery !== 'function' ||
+      typeof services.delivery.getTaskForPrincipal !== 'function' ||
       typeof services.tenantAccessControl.createTenant !== 'function' ||
       typeof services.tenantAccessControl.listTenants !== 'function' ||
       typeof resolveTenant !== 'function') {
@@ -141,8 +142,18 @@ export function createAuthenticatedBrowserApi({ authenticator, services, resolve
         dynamicTaskId = match[0];
         route = {
           tenant: true,
-          invoke: (svc, principal, _body, tenant) =>
-            svc.negotiation.getTaskForPrincipal(principal, dynamicTaskId, tenant)
+          invoke: async (svc, principal, _body, tenant) => {
+            const task = await svc.negotiation.getTaskForPrincipal(principal, dynamicTaskId, tenant);
+            if (!task) return null;
+            if (!task.contract) return { ...task, delivery: null, dispute: null };
+            const deliveryTask = await svc.delivery.getTaskForPrincipal(principal, dynamicTaskId, tenant);
+            if (!deliveryTask) return null;
+            return {
+              ...task,
+              delivery: deliveryTask.delivery ?? null,
+              dispute: deliveryTask.dispute ?? null
+            };
+          }
         };
       }
     }
