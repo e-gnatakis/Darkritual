@@ -238,7 +238,6 @@ export class TaskNegotiation {
         input.deliverables.length > 10 || input.deliverables.some(item => !validateText(item, 500))) {
       throw new Error('invalid_deliverables');
     }
-    const now = this.#clock();
     const idempotency = input.idempotencyKey
       ? createIdempotencyMetadata(actor.id, input.idempotencyKey, 'offer.submit', {
           taskId: input.taskId, listingId: input.listingId, priceMinor: input.priceMinor,
@@ -247,57 +246,86 @@ export class TaskNegotiation {
           tenantId: tenantScope?.tenantId ?? null
         })
       : null;
-    if (idempotency) {
-      const prior = findIdempotentEvent(
-        await this.#store.read({ streamId: STREAM_ID }), idempotency
-      );
-      if (prior) return structuredClone(prior.payload.offer);
-    }
-    const { tasks, offers } = await this.#state();
-    const task = tasks.get(input.taskId);
-    if (!task || !['open', 'negotiating'].includes(task.status)) throw new Error('task_not_open_for_offers');
-    if (new Date(task.expiresAt).getTime() <= now.getTime()) throw new Error('task_expired');
-    if (task.customerPrincipalId === actor.id) throw new Error('customer_cannot_bid_on_own_task');
 
+    // Listing ownership is checked by the directory before entering the
+    // negotiation transaction. Task state, capacity-independent duplicate
+    // offer rules and idempotency are then rechecked against the locked stream.
     const listing = typeof this.#directory.getListingForPrincipal === 'function'
       ? await this.#directory.getListingForPrincipal(context, input.listingId, tenantContext)
       : (await this.#directory.listListings())
         .find(item => item.id === input.listingId && item.providerPrincipalId === actor.id);
-    if (!listing || listing.providerPrincipalId !== actor.id) throw new Error('listing_not_owned_or_inactive');
-    if (tenantScope && listing.tenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
-    if (listing.capability !== task.capability || listing.currency !== task.currency) {
-      throw new Error('listing_incompatible_with_task');
+    if (!listing || listing.providerPrincipalId !== actor.id) {
+      throw new Error('listing_not_owned_or_inactive');
     }
-    if (input.priceMinor > task.budgetMinor) throw new Error('offer_exceeds_task_budget');
+    if (tenantScope && listing.tenantId !== tenantScope.tenantId) {
+      throw new Error('tenant_scope_mismatch');
+    }
+    if (listing.capability === undefined) throw new Error('listing_not_owned_or_inactive');
 
-    const duplicate = [...offers.values()].some(item =>
-      item.taskId === task.id && item.providerAgentId === listing.providerAgentId &&
-      ['submitted', 'accepted'].includes(item.status)
-    );
-    if (duplicate) throw new Error('provider_already_has_active_offer');
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'offer.submitted',
+      actor,
+      ...(tenantContext && this.#tenantAccessControl ? {
+        guard: createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock }),
+        guardStreams: ['tenancy:global']
+      } : {}),
+      decide: events => {
+        if (idempotency) {
+          const prior = findIdempotentEvent(events, idempotency);
+          if (prior) return { append: false, value: prior.payload.offer };
+        }
 
-    const expiresAt = futureDate(input.expiresAt, now, Math.min(
-      7 * 24 * 60 * 60 * 1000,
-      new Date(task.expiresAt).getTime() - now.getTime()
-    ));
-    const offer = {
-      id: 'dro_' + randomUUID(),
-      taskId: task.id,
-      listingId: listing.id,
-      providerAgentId: listing.providerAgentId,
-      providerPrincipalId: actor.id,
-      ...(tenantScope ? { providerTenantId: tenantScope.tenantId } : {}),
-      priceMinor: input.priceMinor,
-      currency: task.currency,
-      estimatedDurationHours: input.estimatedDurationHours,
-      proposal: input.proposal.trim(),
-      deliverables: input.deliverables.map(item => item.trim()),
-      expiresAt,
-      status: 'submitted',
-      createdAt: now.toISOString()
-    };
-    await this.#append('offer.submitted', actor, { offer, ...(idempotency ? { idempotency } : {}) }, tenantContext);
-    return structuredClone(offer);
+        const now = this.#clock();
+        const { tasks, offers } = project(events);
+        const task = tasks.get(input.taskId);
+        if (!task || !['open', 'negotiating'].includes(task.status)) {
+          throw new Error('task_not_open_for_offers');
+        }
+        if (new Date(task.expiresAt).getTime() <= now.getTime()) {
+          throw new Error('task_expired');
+        }
+        if (task.customerPrincipalId === actor.id) {
+          throw new Error('customer_cannot_bid_on_own_task');
+        }
+        if (listing.capability !== task.capability || listing.currency !== task.currency) {
+          throw new Error('listing_incompatible_with_task');
+        }
+        if (input.priceMinor > task.budgetMinor) throw new Error('offer_exceeds_task_budget');
+
+        const duplicate = [...offers.values()].some(item =>
+          item.taskId === task.id && item.providerAgentId === listing.providerAgentId &&
+          ['submitted', 'accepted'].includes(item.status)
+        );
+        if (duplicate) throw new Error('provider_already_has_active_offer');
+
+        const expiresAt = futureDate(input.expiresAt, now, Math.min(
+          7 * 24 * 60 * 60 * 1000,
+          new Date(task.expiresAt).getTime() - now.getTime()
+        ));
+        const offer = {
+          id: 'dro_' + randomUUID(),
+          taskId: task.id,
+          listingId: listing.id,
+          providerAgentId: listing.providerAgentId,
+          providerPrincipalId: actor.id,
+          ...(tenantScope ? { providerTenantId: tenantScope.tenantId } : {}),
+          priceMinor: input.priceMinor,
+          currency: task.currency,
+          estimatedDurationHours: input.estimatedDurationHours,
+          proposal: input.proposal.trim(),
+          deliverables: input.deliverables.map(item => item.trim()),
+          expiresAt,
+          status: 'submitted',
+          createdAt: now.toISOString()
+        };
+        return {
+          append: true,
+          payload: { offer, ...(idempotency ? { idempotency } : {}) },
+          value: offer
+        };
+      }
+    });
   }
 
   async withdrawOffer(context, offerId, tenantContext) {
