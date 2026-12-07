@@ -479,13 +479,37 @@ export class TaskNegotiation {
   async cancelTask(context, taskId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { tasks } = await this.#state();
-    const task = tasks.get(taskId);
-    if (!task || task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
-    if (tenantScope && task.customerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
-    if (!['open', 'negotiating'].includes(task.status)) throw new Error('task_not_cancellable');
-    await this.#append('task.cancelled', actor, { taskId }, tenantContext);
-    return { ...task, status: 'cancelled' };
+
+    // Cancellation competes with offer acceptance. Decide against the same
+    // locked event-stream snapshot that appends the cancellation so a stale
+    // read cannot cancel a task after its contract has already formed.
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'task.cancelled',
+      actor,
+      ...(tenantContext && this.#tenantAccessControl ? {
+        guard: createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock }),
+        guardStreams: ['tenancy:global']
+      } : {}),
+      decide: events => {
+        const { tasks } = project(events);
+        const task = tasks.get(taskId);
+        if (!task || task.customerPrincipalId !== actor.id) {
+          throw new Error('customer_authorization_required');
+        }
+        if (tenantScope && task.customerTenantId !== tenantScope.tenantId) {
+          throw new Error('tenant_scope_mismatch');
+        }
+        if (!['open', 'negotiating'].includes(task.status)) {
+          throw new Error('task_not_cancellable');
+        }
+        return {
+          append: true,
+          payload: { taskId },
+          value: { ...task, status: 'cancelled' }
+        };
+      }
+    });
   }
 
   // Public task reads expose only the discovery brief. Customer-private description,
