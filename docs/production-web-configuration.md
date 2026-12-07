@@ -2,7 +2,7 @@
 
 The production configuration parser lives in `src/web/production-config.js`. It is deliberately separate from the local preview server: parsing configuration does not create a listener, connect to a database, run migrations, or start a production process.
 
-This is an implementation step, **not a production deployment recipe**. The production host bootstrap, dependency lockfile update, migration orchestration, reverse-proxy controls, and shutdown lifecycle must be completed and tested before exposing the service.
+This is an implementation step, **not a production deployment recipe**. The PostgreSQL driver lockfile update, executable adapter, explicit migration command, reverse-proxy controls, and deployment smoke tests must be completed before exposing the service.
 
 ## Required environment
 
@@ -31,6 +31,8 @@ The parser rejects non-TLS database URLs, insecure OIDC endpoints, malformed cal
 ## Current implementation boundary
 
 The parser returns encoded key material so callers can decode it only at the point of use. `decodeProductionEncryptionKey()` returns a new Buffer; the caller owns it and should zero it during shutdown after all dependent stores are closed.
+
+The tested host lifecycle now exists in `src/web/production-host.js`. It requires an injected PostgreSQL Pool, health-checks the database, verifies all checked-in migration checksums without writing schema changes, forces durable session/event stores, binds only after those checks pass, and closes the HTTP server and Pool on shutdown. It zeroes its in-memory encryption-key buffers when closed. The executable adapter and locked `pg` dependency are still outstanding.
 
 The production entry point must still:
 - load the `pg` driver as a locked production dependency;
