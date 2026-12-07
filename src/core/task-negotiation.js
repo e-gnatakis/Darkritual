@@ -557,6 +557,43 @@ export class TaskNegotiation {
       contract: contractView
     };
   }
+  async listOffersForPrincipal(context, tenantContext) {
+    const actor = principal(context, {
+      authenticatedOnly: this.#requireAuthenticatedPrincipalContext,
+      clock: this.#clock
+    });
+    const tenantScope = await this.#tenantScope(actor, tenantContext);
+    const { tasks, offers } = await this.#state(tenantContext, actor);
+
+    return [...offers.values()]
+      .filter(offer => tenantScope
+        ? offer.providerTenantId === tenantScope.tenantId
+        : offer.providerPrincipalId === actor.id)
+      .map(offer => {
+        const task = tasks.get(offer.taskId);
+        if (!task) return null;
+        return {
+          id: offer.id,
+          taskId: task.id,
+          taskTitle: task.title,
+          publicSummary: task.publicSummary ?? task.title,
+          capability: task.capability,
+          budgetMinor: task.budgetMinor,
+          currency: task.currency,
+          taskStatus: task.status,
+          priceMinor: offer.priceMinor,
+          estimatedDurationHours: offer.estimatedDurationHours,
+          proposal: offer.proposal,
+          deliverables: structuredClone(offer.deliverables),
+          expiresAt: offer.expiresAt,
+          status: offer.status,
+          createdAt: offer.createdAt
+        };
+      })
+      .filter(Boolean)
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  }
+
   async listContractsForPrincipal(context, tenantContext) {
     const actor = principal(context, {
       authenticatedOnly: this.#requireAuthenticatedPrincipalContext,
