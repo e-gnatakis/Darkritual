@@ -185,7 +185,7 @@ test('lists provider offers through the selected tenant capability', async () =>
   const response = await f.api({
     method: 'GET',
     path: '/api/offers',
-    headers: { authorization: 'Bearer valid-token', 'x-dark-ritual-tenant': 'ten_test' }
+    headers: { authorization: 'Bearer verified-token', 'x-dark-ritual-tenant': 'ten_0123456789abcdef0123456789abcdef' }
   });
   assert.equal(response.status, 200);
   assert.deepEqual(response.body.data, [{ id: 'dro_test', status: 'submitted' }]);
