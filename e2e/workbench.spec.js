@@ -519,6 +519,33 @@ test("provider can offer against a public brief and customer can accept the offe
     await expect(providerPage.locator("#provider-offer-list")).toContainText("Rejected");
     await expect(providerPage.locator("#provider-offer-list")).toContainText("I will independently assess the second proposal.");
 
+    // A rejected offer must not block a fresh proposal for the same task.
+    await providerPage.getByRole("button", { name: "Inspect / offer" }).click();
+    await expect(providerPage.getByRole("heading", { name: "Submit a provider offer" })).toBeVisible();
+    await providerPage.getByLabel("Active listing ID").fill(listingId);
+    await providerPage.getByLabel("Proposal").fill("I will submit a revised offer after the first proposal was rejected.");
+    await providerPage.getByLabel("Price (minor units)").fill("21000");
+    await providerPage.getByLabel("Duration (hours)").fill("5");
+    await providerPage.getByLabel("Deliverables").fill("Revised assessment");
+    await providerPage.getByLabel("Offer expires").fill(localOfferDeadline);
+    await providerPage.getByRole("button", { name: "Submit offer" }).click();
+    await expect(providerPage.locator("#modal-body")).toContainText("Your offer has been submitted");
+    await expect(providerPage.locator("#modal-body")).not.toContainText("PRIVATE SECOND BRIEF");
+
+    await customerPage.locator("#modal-close").click();
+    await customerPage.getByRole("button", { name: "Inspect / offer" }).click();
+    await expect(customerPage.locator("#modal-body")).toContainText("rejected");
+    await expect(customerPage.locator("#modal-body")).toContainText("I will submit a revised offer after the first proposal was rejected.");
+    await expect(customerPage.locator("#modal-body").getByRole("button", { name: "Accept offer" })).toHaveCount(1);
+    await customerPage.getByRole("button", { name: "Accept offer" }).click();
+    await expect(customerPage.locator("#toast")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
+
+    await providerPage.locator("#modal-close").click();
+    await providerPage.locator('[data-page="work"]').click();
+    await expect(providerPage.locator("#contract-list")).toContainText("Review a second protocol proposal");
+    await expect(providerPage.locator("#provider-offer-list")).toContainText("Rejected");
+    await expect(providerPage.locator("#provider-offer-list")).toContainText("Accepted");
+
     expect(apiCalls.some(call => call.method === "GET" && call.path === "/api/contracts")).toBe(true);
     expect(apiCalls.some(call => call.method === "GET" && call.path === "/api/offers")).toBe(true);
     expect(apiCalls.some(call => call.method === "POST" && call.path === "/api/offers")).toBe(true);
