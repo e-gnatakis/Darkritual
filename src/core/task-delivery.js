@@ -84,8 +84,9 @@ export class TaskDelivery {
   #tenantAccessControl;
 
   constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null, requireAuthenticatedPrincipalContext = false, tenantAccessControl = null } = {}) {
-    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
-      throw new TypeError('event_store_required');
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function' ||
+        typeof eventStore.transact !== 'function') {
+      throw new TypeError('atomic_event_store_required');
     }
     if (typeof clock !== 'function' || typeof requireAuthenticatedPrincipalContext !== 'boolean' ||
         (disputeResolverPrincipalId !== null &&
@@ -136,21 +137,6 @@ export class TaskDelivery {
     }));
   }
 
-  async #append(type, actor, payload, tenantContext = null) {
-    const version = await this.#store.streamVersion(STREAM_ID);
-    const guard = tenantContext && this.#tenantAccessControl
-      ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
-      : undefined;
-    return this.#store.append({
-      streamId: STREAM_ID, expectedVersion: version, type, actor, payload,
-      ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
-    });
-  }
-
-  async #prior(metadata) {
-    return findIdempotentEvent(await this.#store.read({ streamId: STREAM_ID }), metadata);
-  }
-
   async #transact(type, actor, decide, tenantContext = null) {
     if (typeof this.#store.transact !== 'function') {
       throw new Error('atomic_event_transactions_required');
@@ -197,11 +183,11 @@ export class TaskDelivery {
       const contract = contracts.get(task.contractId);
       if (contract.providerPrincipalId !== actor.id) throw new Error('provider_authorization_required');
       this.#assertPartyTenant(tenantScope, actor, contract);
+      const prior = task.deliveryId ? deliveries.get(task.deliveryId) : null;
+      if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
       if (!['funded', 'in_progress'].includes(task.status)) {
         throw new Error('task_not_deliverable:' + task.status);
       }
-      const prior = task.deliveryId ? deliveries.get(task.deliveryId) : null;
-      if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
       const revisionCount = task.revisionCount ?? 0;
       const delivery = {
         id: 'drd_' + randomUUID(),
