@@ -59,7 +59,7 @@ function setup(overrides = {}) {
       },
       async rejectOffer(context, offerId, tenant) { calls.push(['rejectOffer', context, offerId, tenant]); return { id: offerId, status: 'rejected' }; },
       async withdrawOffer(context, offerId, tenant) { calls.push(['withdrawOffer', context, offerId, tenant]); return { id: offerId, status: 'withdrawn' }; },
-      async getTaskForPrincipal(context, taskId, tenant) { calls.push(['getTaskForPrincipal', context, taskId, tenant]); return { id: taskId, offers: [] }; }
+      async getTaskForPrincipal(context, taskId, tenant) { calls.push(['getTaskForPrincipal', context, taskId, tenant]); return { id: taskId, offers: [], contract: { id: 'drc_test' } }; }
     },
     delivery: {
       async submitDelivery(context, taskId, input, tenant) {
@@ -73,6 +73,10 @@ function setup(overrides = {}) {
       async acceptDelivery(context, taskId, key, tenant) {
         calls.push(['acceptDelivery', context, taskId, key, tenant]);
         return { taskId, status: 'accepted' };
+      },
+      async getTaskForPrincipal(context, taskId, tenant) {
+        calls.push(['deliveryGetTaskForPrincipal', context, taskId, tenant]);
+        return { id: taskId, delivery: { id: 'drd_test', status: 'submitted' }, dispute: null };
       }
     }
   };
@@ -256,8 +260,11 @@ test('loads a private task only after server-side tenant membership resolution',
     headers: { authorization: 'Bearer verified-token', 'x-dark-ritual-tenant': tenantContext.tenantId }
   });
   assert.equal(response.status, 200);
+  assert.deepEqual(response.body.data.delivery, { id: 'drd_test', status: 'submitted' });
+  assert.equal(response.body.data.dispute, null);
   assert.deepEqual(calls[0], ['resolveTenant', principalContext, tenantContext.tenantId]);
   assert.deepEqual(calls[1], ['getTaskForPrincipal', principalContext, taskId, tenantContext]);
+  assert.deepEqual(calls[2], ['deliveryGetTaskForPrincipal', principalContext, taskId, tenantContext]);
 });
 
 test('submits provider delivery evidence through authenticated delivery service', async () => {
