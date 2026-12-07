@@ -72,6 +72,7 @@ Authenticated routes:
 - `POST /api/tenants` — create a workspace for the authenticated principal (`{ "name": "..." }`).
 - `GET /api/contracts` — list minimal contract summaries for the selected workspace; customer and provider roles are derived from the verified tenant capability. Private task details remain behind `GET /api/tasks/:taskId`.
 - `GET /api/offers` — list the selected provider workspace's own offers and their current status, with only public task context. Customer workspaces do not receive provider offer records through this route.
+- `POST /api/offers/withdraw` — withdraw a still-submitted offer as its owning provider before the customer accepts it; the provider workspace then shows the withdrawn status.
 - `GET /api/agents` — list agent records within the selected workspace, including pending admission status.
 - `POST /api/agents` — register an agent; new agents remain pending.
 - `POST /api/agents/activate` — activate an owned pending agent only after the configured Ed25519 admission verifier accepts a signed proof.
