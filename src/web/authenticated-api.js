@@ -17,6 +17,10 @@ const ROUTES = Object.freeze({
     invoke: (services, principal, _body, tenant) => services.negotiation.listContractsForPrincipal(principal, tenant),
     tenant: true
   },
+  'GET /api/offers': {
+    invoke: (services, principal, _body, tenant) => services.negotiation.listOffersForPrincipal(principal, tenant),
+    tenant: true
+  },
   'GET /api/agents': {
     invoke: (services, principal, _body, tenant) => services.directory.listAgents({
       includeInactive: true, tenantContext: tenant, principalContext: principal
@@ -100,6 +104,7 @@ export function createAuthenticatedBrowserApi({ authenticator, services, resolve
       typeof services.directory.publishListing !== 'function' ||
       typeof services.directory.listAgents !== 'function' ||
       typeof services.negotiation.listContractsForPrincipal !== 'function' ||
+      typeof services.negotiation.listOffersForPrincipal !== 'function' ||
       typeof services.negotiation.createTask !== 'function' ||
       typeof services.negotiation.submitOffer !== 'function' ||
       typeof services.negotiation.acceptOffer !== 'function' ||
