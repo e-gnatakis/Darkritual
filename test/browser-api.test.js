@@ -181,7 +181,7 @@ test('lists only tenants belonging to the authenticated principal', async () => 
 });
 
 test('lists provider offers through the selected tenant capability', async () => {
-  const f = fixture();
+  const f = setup();
   const response = await f.api({
     method: 'GET',
     path: '/api/offers',
