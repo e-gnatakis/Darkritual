@@ -441,6 +441,7 @@ test("provider can offer against a public brief and customer can accept the offe
     await customerPage.getByRole("button", { name: "Accept offer" }).click();
     await expect(customerPage.locator("#toast")).toContainText("Contract recorded as accepted_pending_funding. No funds moved.");
 
+    await providerPage.locator("#modal-close").click();
     await providerPage.locator('[data-page="work"]').click();
     await expect(providerPage.locator("#contract-list")).toContainText("Compare protocol specifications");
     await expect(providerPage.locator("#contract-list")).toContainText("Awaiting funding");
