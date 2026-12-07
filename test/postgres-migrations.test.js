@@ -80,3 +80,55 @@ test('rolls back a failed migration and releases the advisory lock and connectio
 test('rejects invalid pools before opening a database connection', async () => {
   await assert.rejects(applyPostgresMigrations({ pool: {} }), /invalid_postgres_migration_pool/);
 });
+
+test('verifies all checked-in migrations without writing schema changes', async () => {
+  const applied = fakePool();
+  const result = await applyPostgresMigrations({ pool: applied });
+  const calls = [];
+  const readOnlyPool = {
+    async query(sql) {
+      calls.push(sql);
+      return { rows: [...applied.rows].map(([name, checksum]) => ({ name, checksum })) };
+    }
+  };
+  const { verifyPostgresMigrations } = await import('../src/core/postgres-migrations.js');
+  const verified = await verifyPostgresMigrations({ pool: readOnlyPool });
+  assert.deepEqual(verified.verified, result.applied);
+  assert.equal(calls.length, 1);
+  assert.match(calls[0], /^SELECT name, checksum/);
+});
+
+test('fails closed when migrations are missing or the migration table is unavailable', async () => {
+  const { verifyPostgresMigrations } = await import('../src/core/postgres-migrations.js');
+  await assert.rejects(verifyPostgresMigrations({
+    pool: { async query() { return { rows: [] }; } }
+  }), /postgres_migrations_not_applied/);
+  await assert.rejects(verifyPostgresMigrations({
+    pool: { async query() { throw new Error('relation_missing'); } }
+  }), /postgres_migrations_not_applied/);
+});
+
+test('fails closed on checksum drift during read-only migration verification', async () => {
+  const { verifyPostgresMigrations } = await import('../src/core/postgres-migrations.js');
+  await assert.rejects(verifyPostgresMigrations({
+    pool: { async query() {
+      return { rows: [
+        { name: '002_oidc_browser_sessions.sql', checksum: '0'.repeat(64) },
+        { name: '003_postgres_event_store.sql', checksum: '0'.repeat(64) }
+      ] };
+    } }
+  }), /migration_checksum_mismatch/);
+});
+
+test('fails closed when the database contains a migration unknown to this application version', async () => {
+  const { verifyPostgresMigrations } = await import('../src/core/postgres-migrations.js');
+  await assert.rejects(verifyPostgresMigrations({
+    pool: { async query() {
+      return { rows: [
+        { name: '002_oidc_browser_sessions.sql', checksum: '0'.repeat(64) },
+        { name: '003_postgres_event_store.sql', checksum: '0'.repeat(64) },
+        { name: '999_future_schema.sql', checksum: 'f'.repeat(64) }
+      ] };
+    } }
+  }), /database_migration_ahead_of_application/);
+});
