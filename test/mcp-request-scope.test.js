@@ -94,6 +94,28 @@ test('rejects asynchronous tool registration and observes its rejected promise',
   await new Promise(resolve => setImmediate(resolve));
 });
 
+
+test('aborts pending trusted tenant selection when the request signal is cancelled', async () => {
+  const controller = new AbortController();
+  let callbackSignal;
+  const pending = createRequestScopedMcpServer({
+    authorization: 'Bearer alice-account.signature',
+    authenticator: makeAuthenticator(),
+    tenantSelectionForRequest: (_principal, { signal }) => {
+      callbackSignal = signal;
+      return new Promise(() => {});
+    },
+    registerTools: () => assert.fail('aborted tenant selection must not register tools'),
+    clock: () => new Date(now),
+    signal: controller.signal
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(callbackSignal, controller.signal);
+  controller.abort();
+  await assert.rejects(pending, /mcp_request_aborted/);
+});
+
+
 test('binds a selected tenant only after checking current authenticated membership', async t => {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-request-scope-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
@@ -215,4 +237,36 @@ test('MCP protocol sessions expose tools bound to their own authenticated princi
   assert.notEqual(calls[0].principalId, calls[1].principalId);
   assert.equal(calls[0].input.name, 'alice-agent');
   assert.equal(calls[1].input.name, 'bob-agent');
+});
+
+
+test('stops awaiting credential verification when the request is aborted', async () => {
+  const controller = new AbortController();
+  let verifierSignal;
+  const authenticator = {
+    authenticateAuthorizationHeader(_authorization, { signal }) {
+      verifierSignal = signal;
+      // Simulate a provider adapter that has not yet completed its I/O.
+      // The adapter receives the signal, but this test proves the factory
+      // itself does not remain stuck awaiting the provider promise.
+      return new Promise(() => {});
+    }
+  };
+  const pending = createRequestScopedMcpServer({
+    authorization: 'Bearer alice-account.signature',
+    authenticator,
+    registerTools: () => assert.fail('aborted authentication must not register tools'),
+    clock: () => new Date(now),
+    signal: controller.signal
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(verifierSignal, controller.signal);
+  controller.abort();
+  await assert.rejects(
+    Promise.race([
+      pending,
+      new Promise((_, reject) => setTimeout(() => reject(new Error('abort_wait_timeout')), 50))
+    ]),
+    /mcp_request_aborted/
+  );
 });

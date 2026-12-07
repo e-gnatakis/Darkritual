@@ -84,8 +84,9 @@ export class TaskDelivery {
   #tenantAccessControl;
 
   constructor({ eventStore, clock = () => new Date(), disputeResolverPrincipalId = null, requireAuthenticatedPrincipalContext = false, tenantAccessControl = null } = {}) {
-    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function') {
-      throw new TypeError('event_store_required');
+    if (!eventStore || typeof eventStore.append !== 'function' || typeof eventStore.read !== 'function' ||
+        typeof eventStore.transact !== 'function') {
+      throw new TypeError('atomic_event_store_required');
     }
     if (typeof clock !== 'function' || typeof requireAuthenticatedPrincipalContext !== 'boolean' ||
         (disputeResolverPrincipalId !== null &&
@@ -136,19 +137,20 @@ export class TaskDelivery {
     }));
   }
 
-  async #append(type, actor, payload, tenantContext = null) {
-    const version = await this.#store.streamVersion(STREAM_ID);
+  async #transact(type, actor, decide, tenantContext = null) {
+    if (typeof this.#store.transact !== 'function') {
+      throw new Error('atomic_event_transactions_required');
+    }
     const guard = tenantContext && this.#tenantAccessControl
       ? createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock })
       : undefined;
-    return this.#store.append({
-      streamId: STREAM_ID, expectedVersion: version, type, actor, payload,
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type,
+      actor,
+      decide,
       ...(guard ? { guard, guardStreams: ['tenancy:global'] } : {})
     });
-  }
-
-  async #prior(metadata) {
-    return findIdempotentEvent(await this.#store.read({ streamId: STREAM_ID }), metadata);
   }
 
   async submitDelivery(context, taskId, input, tenantContext) {
@@ -170,33 +172,41 @@ export class TaskDelivery {
         taskId, ...normalizedInput, tenantId: tenantScope?.tenantId ?? null
       }
     );
-    const priorEvent = await this.#prior(idempotency);
-    if (priorEvent) return structuredClone(priorEvent.payload.delivery);
 
-    const { tasks, contracts, deliveries } = await this.#state();
-    const task = tasks.get(taskId);
-    if (!task || !task.contractId) throw new Error('task_contract_not_found');
-    const contract = contracts.get(task.contractId);
-    if (contract.providerPrincipalId !== actor.id) throw new Error('provider_authorization_required');
-    this.#assertPartyTenant(tenantScope, actor, contract);
-    if (!['funded', 'in_progress'].includes(task.status)) throw new Error('task_not_deliverable:' + task.status);
-    const prior = task.deliveryId ? deliveries.get(task.deliveryId) : null;
-    const revisionCount = task.revisionCount ?? 0;
-    const delivery = {
-      id: 'drd_' + randomUUID(),
-      taskId,
-      contractId: contract.id,
-      providerPrincipalId: actor.id,
-      ...(tenantScope ? { providerTenantId: tenantScope.tenantId } : {}),
-      revision: revisionCount + 1,
-      summary: normalizedInput.summary,
-      evidenceRefs: normalizedInput.evidenceRefs,
-      status: 'submitted',
-      submittedAt: this.#clock().toISOString()
-    };
-    if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
-    await this.#append('task.delivery_submitted', actor, { taskId, delivery, idempotency }, tenantContext);
-    return structuredClone(delivery);
+    return this.#transact('task.delivery_submitted', actor, events => {
+      const priorEvent = findIdempotentEvent(events, idempotency);
+      if (priorEvent) return { append: false, value: priorEvent.payload.delivery };
+
+      const { tasks, contracts, deliveries } = project(events);
+      const task = tasks.get(taskId);
+      if (!task || !task.contractId) throw new Error('task_contract_not_found');
+      const contract = contracts.get(task.contractId);
+      if (contract.providerPrincipalId !== actor.id) throw new Error('provider_authorization_required');
+      this.#assertPartyTenant(tenantScope, actor, contract);
+      const prior = task.deliveryId ? deliveries.get(task.deliveryId) : null;
+      if (prior && prior.status === 'submitted') throw new Error('delivery_already_submitted');
+      if (!['funded', 'in_progress'].includes(task.status)) {
+        throw new Error('task_not_deliverable:' + task.status);
+      }
+      const revisionCount = task.revisionCount ?? 0;
+      const delivery = {
+        id: 'drd_' + randomUUID(),
+        taskId,
+        contractId: contract.id,
+        providerPrincipalId: actor.id,
+        ...(tenantScope ? { providerTenantId: tenantScope.tenantId } : {}),
+        revision: revisionCount + 1,
+        summary: normalizedInput.summary,
+        evidenceRefs: normalizedInput.evidenceRefs,
+        status: 'submitted',
+        submittedAt: this.#clock().toISOString()
+      };
+      return {
+        append: true,
+        payload: { taskId, delivery, idempotency },
+        value: delivery
+      };
+    }, tenantContext).then(value => structuredClone(value));
   }
 
   async requestRevision(context, taskId, reason, idempotencyKey, tenantContext) {
@@ -209,31 +219,41 @@ export class TaskDelivery {
         taskId, reason: normalizedReason, tenantId: tenantScope?.tenantId ?? null
       }
     );
-    const priorEvent = await this.#prior(idempotency);
-    if (priorEvent) return {
-      taskId: priorEvent.payload.taskId,
-      status: 'in_progress',
-      revisionCount: priorEvent.payload.revisionCount
-    };
 
-    const { tasks, contracts, deliveries } = await this.#state();
-    const task = tasks.get(taskId);
-    if (!task || !task.contractId) throw new Error('task_contract_not_found');
-    if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
-    this.#assertPartyTenant(tenantScope, actor, contracts.get(task.contractId));
-    if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
-    const revisionCount = task.revisionCount ?? 0;
-    if (revisionCount >= 2) throw new Error('revision_limit_reached');
-    const delivery = deliveries.get(task.deliveryId);
-    await this.#append('task.delivery_revision_requested', actor, {
-      taskId,
-      contractId: contracts.get(task.contractId).id,
-      deliveryId: delivery.id,
-      reason: normalizedReason,
-      revisionCount: revisionCount + 1,
-      idempotency
+    return this.#transact('task.delivery_revision_requested', actor, events => {
+      const priorEvent = findIdempotentEvent(events, idempotency);
+      if (priorEvent) return {
+        append: false,
+        value: {
+          taskId: priorEvent.payload.taskId,
+          status: 'in_progress',
+          revisionCount: priorEvent.payload.revisionCount
+        }
+      };
+      const { tasks, contracts, deliveries } = project(events);
+      const task = tasks.get(taskId);
+      if (!task || !task.contractId) throw new Error('task_contract_not_found');
+      if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+      const contract = contracts.get(task.contractId);
+      this.#assertPartyTenant(tenantScope, actor, contract);
+      if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
+      const revisionCount = task.revisionCount ?? 0;
+      if (revisionCount >= 2) throw new Error('revision_limit_reached');
+      const delivery = deliveries.get(task.deliveryId);
+      if (!delivery) throw new Error('delivery_not_found');
+      return {
+        append: true,
+        payload: {
+          taskId,
+          contractId: contract.id,
+          deliveryId: delivery.id,
+          reason: normalizedReason,
+          revisionCount: revisionCount + 1,
+          idempotency
+        },
+        value: { taskId, status: 'in_progress', revisionCount: revisionCount + 1 }
+      };
     }, tenantContext);
-    return { taskId, status: 'in_progress', revisionCount: revisionCount + 1 };
   }
 
   async acceptDelivery(context, taskId, idempotencyKey, tenantContext) {
@@ -243,27 +263,41 @@ export class TaskDelivery {
     const idempotency = createIdempotencyMetadata(actor.id, idempotencyKey, 'delivery.accept', {
       taskId, tenantId: tenantScope?.tenantId ?? null
     });
-    const priorEvent = await this.#prior(idempotency);
-    const { tasks, contracts, deliveries } = await this.#state();
-    const task = tasks.get(taskId);
-    if (!task || !task.contractId) throw new Error('task_contract_not_found');
-    if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
-    this.#assertPartyTenant(tenantScope, actor, contracts.get(task.contractId));
-    if (priorEvent) {
-      const priorDelivery = deliveries.get(priorEvent.payload.deliveryId);
-      if (!priorDelivery) throw new Error('accepted_delivery_projection_missing');
-      return { ...priorDelivery, status: 'accepted', acceptedAt: priorEvent.at };
-    }
-    if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
-    const delivery = deliveries.get(task.deliveryId);
-    const contract = contracts.get(task.contractId);
-    const acceptedEvent = await this.#append('task.delivery_accepted', actor, {
-      taskId,
-      contractId: contract.id,
-      deliveryId: delivery.id,
-      idempotency
-    }, tenantContext);
-    return { ...delivery, status: 'accepted', acceptedAt: acceptedEvent.at };
+
+    return this.#transact('task.delivery_accepted', actor, events => {
+      const priorEvent = findIdempotentEvent(events, idempotency);
+      const { tasks, contracts, deliveries } = project(events);
+      const task = tasks.get(taskId);
+      if (!task || !task.contractId) throw new Error('task_contract_not_found');
+      if (task.customerPrincipalId !== actor.id) throw new Error('customer_authorization_required');
+      const contract = contracts.get(task.contractId);
+      this.#assertPartyTenant(tenantScope, actor, contract);
+      if (priorEvent) {
+        const priorDelivery = deliveries.get(priorEvent.payload.deliveryId);
+        if (!priorDelivery) throw new Error('accepted_delivery_projection_missing');
+        return {
+          append: false,
+          value: { ...priorDelivery, status: 'accepted', acceptedAt: priorEvent.at }
+        };
+      }
+      if (task.status !== 'submitted' || !task.deliveryId) throw new Error('delivery_not_reviewable');
+      const delivery = deliveries.get(task.deliveryId);
+      if (!delivery) throw new Error('delivery_not_found');
+      return {
+        append: true,
+        payload: {
+          taskId,
+          contractId: contract.id,
+          deliveryId: delivery.id,
+          idempotency
+        },
+        value: { ...delivery, status: 'accepted' }
+      };
+    }, tenantContext).then(async value => {
+      const events = await this.#store.read({ streamId: STREAM_ID });
+      const accepted = findIdempotentEvent(events, idempotency);
+      return { ...value, ...(accepted ? { acceptedAt: accepted.at } : {}) };
+    });
   }
 
   async openDispute(context, taskId, reason, evidenceRefs = [], idempotencyKey, tenantContext) {
@@ -282,36 +316,41 @@ export class TaskDelivery {
         tenantId: tenantScope?.tenantId ?? null
       }
     );
-    const priorEvent = await this.#prior(idempotency);
-    if (priorEvent) return structuredClone(priorEvent.payload.dispute);
 
-    const { tasks, contracts, disputes } = await this.#state();
-    const task = tasks.get(taskId);
-    if (!task || !task.contractId) throw new Error('task_contract_not_found');
-    const contract = contracts.get(task.contractId);
-    if (![contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id)) {
-      throw new Error('task_party_authorization_required');
-    }
-    this.#assertPartyTenant(tenantScope, actor, contract);
-    if (!['submitted', 'in_progress'].includes(task.status)) throw new Error('task_not_disputable');
-    if (task.disputeId || [...disputes.values()].some(item => item.taskId === taskId && item.status === 'open')) {
-      throw new Error('dispute_already_open');
-    }
-    const dispute = {
-      id: 'drdis_' + randomUUID(),
-      taskId,
-      contractId: contract.id,
-      openedByPrincipalId: actor.id,
-      ...(tenantScope ? { openedByTenantId: tenantScope.tenantId } : {}),
-      customerTenantId: contract.customerTenantId ?? null,
-      providerTenantId: contract.providerTenantId ?? null,
-      reason: normalizedReason,
-      evidenceRefs: normalizedEvidenceRefs,
-      status: 'open',
-      openedAt: this.#clock().toISOString()
-    };
-    await this.#append('task.dispute_opened', actor, { taskId, dispute, idempotency }, tenantContext);
-    return structuredClone(dispute);
+    return this.#transact('task.dispute_opened', actor, events => {
+      const priorEvent = findIdempotentEvent(events, idempotency);
+      if (priorEvent) return { append: false, value: priorEvent.payload.dispute };
+      const { tasks, contracts, disputes } = project(events);
+      const task = tasks.get(taskId);
+      if (!task || !task.contractId) throw new Error('task_contract_not_found');
+      const contract = contracts.get(task.contractId);
+      if (![contract.customerPrincipalId, contract.providerPrincipalId].includes(actor.id)) {
+        throw new Error('task_party_authorization_required');
+      }
+      this.#assertPartyTenant(tenantScope, actor, contract);
+      if (!['submitted', 'in_progress'].includes(task.status)) throw new Error('task_not_disputable');
+      if (task.disputeId || [...disputes.values()].some(item => item.taskId === taskId && item.status === 'open')) {
+        throw new Error('dispute_already_open');
+      }
+      const dispute = {
+        id: 'drdis_' + randomUUID(),
+        taskId,
+        contractId: contract.id,
+        openedByPrincipalId: actor.id,
+        ...(tenantScope ? { openedByTenantId: tenantScope.tenantId } : {}),
+        customerTenantId: contract.customerTenantId ?? null,
+        providerTenantId: contract.providerTenantId ?? null,
+        reason: normalizedReason,
+        evidenceRefs: normalizedEvidenceRefs,
+        status: 'open',
+        openedAt: this.#clock().toISOString()
+      };
+      return {
+        append: true,
+        payload: { taskId, dispute, idempotency },
+        value: dispute
+      };
+    }, tenantContext).then(value => structuredClone(value));
   }
 
   async resolveDispute(context, taskId, outcome, providerAmountMinor, notes, idempotencyKey) {
@@ -327,44 +366,50 @@ export class TaskDelivery {
         taskId, outcome, providerAmountMinor, notes: normalizedNotes
       }
     );
-    const priorEvent = await this.#prior(idempotency);
-    if (priorEvent) return structuredClone(priorEvent.payload.resolution);
 
-    const { tasks, contracts, disputes } = await this.#state();
-    const task = tasks.get(taskId);
-    if (!task || !task.contractId || task.status !== 'disputed' || !task.disputeId) {
-      throw new Error('dispute_not_open');
-    }
-    const contract = contracts.get(task.contractId);
-    if (actor.id === contract.customerPrincipalId || actor.id === contract.providerPrincipalId) {
-      throw new Error('dispute_parties_cannot_resolve');
-    }
-    const price = contract.terms.priceMinor;
-    if (!Number.isSafeInteger(providerAmountMinor) || providerAmountMinor < 0 || providerAmountMinor > price) {
-      throw new Error('invalid_resolution_amount');
-    }
-    if ((outcome === 'provider' && providerAmountMinor !== price) ||
-        (outcome === 'customer' && providerAmountMinor !== 0) ||
-        (outcome === 'split' && (providerAmountMinor === 0 || providerAmountMinor === price))) {
-      throw new Error('resolution_amount_mismatch');
-    }
-    const dispute = disputes.get(task.disputeId);
-    const resolution = {
-      outcome,
-      providerAmountMinor,
-      customerRefundMinor: price - providerAmountMinor,
-      notes: normalizedNotes,
-      resolverPrincipalId: actor.id,
-      resolvedAt: this.#clock().toISOString()
-    };
-    await this.#append('task.dispute_resolved', actor, {
-      taskId,
-      contractId: contract.id,
-      disputeId: dispute.id,
-      resolution,
-      idempotency
+    return this.#transact('task.dispute_resolved', actor, events => {
+      const priorEvent = findIdempotentEvent(events, idempotency);
+      if (priorEvent) return { append: false, value: priorEvent.payload.resolution };
+      const { tasks, contracts, disputes } = project(events);
+      const task = tasks.get(taskId);
+      if (!task || !task.contractId || task.status !== 'disputed' || !task.disputeId) {
+        throw new Error('dispute_not_open');
+      }
+      const contract = contracts.get(task.contractId);
+      if (actor.id === contract.customerPrincipalId || actor.id === contract.providerPrincipalId) {
+        throw new Error('dispute_parties_cannot_resolve');
+      }
+      const price = contract.terms.priceMinor;
+      if (!Number.isSafeInteger(providerAmountMinor) || providerAmountMinor < 0 || providerAmountMinor > price) {
+        throw new Error('invalid_resolution_amount');
+      }
+      if ((outcome === 'provider' && providerAmountMinor !== price) ||
+          (outcome === 'customer' && providerAmountMinor !== 0) ||
+          (outcome === 'split' && (providerAmountMinor === 0 || providerAmountMinor === price))) {
+        throw new Error('resolution_amount_mismatch');
+      }
+      const dispute = disputes.get(task.disputeId);
+      if (!dispute) throw new Error('dispute_not_found');
+      const resolution = {
+        outcome,
+        providerAmountMinor,
+        customerRefundMinor: price - providerAmountMinor,
+        notes: normalizedNotes,
+        resolverPrincipalId: actor.id,
+        resolvedAt: this.#clock().toISOString()
+      };
+      return {
+        append: true,
+        payload: {
+          taskId,
+          contractId: contract.id,
+          disputeId: dispute.id,
+          resolution,
+          idempotency
+        },
+        value: resolution
+      };
     });
-    return structuredClone(resolution);
   }
 
   // Unauthenticated/public reads return status only. Private deliverables and dispute

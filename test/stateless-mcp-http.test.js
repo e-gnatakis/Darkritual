@@ -9,6 +9,8 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { createStatelessAuthenticatedMcpHttpHandler } from '../src/mcp/stateless-http.js';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 
 const now = new Date('2026-12-04T19:00:00.000Z');
 
@@ -82,6 +84,43 @@ async function postMcp(url, token, body) {
     body: JSON.stringify(body)
   });
 }
+
+
+test('official MCP HTTP client completes handshake and uses independent stateless requests', async t => {
+  const registeredPrincipals = [];
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    registerTools: (server, context) => {
+      registeredPrincipals.push(context.principalContext.id);
+      server.registerTool(
+        'authenticated-identity',
+        { description: 'Return the principal bound to this HTTP request', inputSchema: {} },
+        async () => ({
+          content: [{ type: 'text', text: context.principalContext.id }]
+        })
+      );
+    }
+  }));
+
+  const client = new Client({ name: 'dark-ritual-http-compatibility-test', version: '1.0.0' });
+  const transport = new StreamableHTTPClientTransport(new URL(url), {
+    requestInit: { headers: { authorization: 'Bearer valid-official-client-test-token' } }
+  });
+  try {
+    await client.connect(transport);
+    assert.equal(transport.sessionId, undefined);
+    const tools = await client.listTools();
+    assert.ok(tools.tools.some(tool => tool.name === 'authenticated-identity'));
+    const result = await client.callTool({ name: 'authenticated-identity', arguments: {} });
+    assert.equal(result.content[0].text, registeredPrincipals.at(-1));
+    assert.ok(registeredPrincipals.length >= 3, 'initialize, tools/list and tools/call each create a fresh request-scoped server');
+    assert.equal(new Set(registeredPrincipals).size, 1);
+  } finally {
+    await client.close();
+  }
+});
+
 
 test('each HTTP JSON-RPC request authenticates independently and binds tools to that principal', async t => {
   const seen = [];
@@ -331,16 +370,19 @@ test('rechecks credential revocation independently on every HTTP request', async
 test('client disconnect during authentication aborts tool registration and releases request resources', async t => {
   let releaseVerification;
   let markVerificationStarted;
+  let markVerificationAborted;
   let markServerResponseClosed;
   const verificationGate = new Promise(resolve => { releaseVerification = resolve; });
   const verificationStarted = new Promise(resolve => { markVerificationStarted = resolve; });
+  const verificationAborted = new Promise(resolve => { markVerificationAborted = resolve; });
   const serverResponseClosed = new Promise(resolve => { markServerResponseClosed = resolve; });
   const authenticator = createPrincipalContextAuthenticator({
     expectedIssuer: 'https://identity.example.test',
     expectedAudience: 'dark-ritual-api',
     clock: () => new Date(),
-    verifyCredential: async token => {
+    verifyCredential: async (token, { signal }) => {
       markVerificationStarted();
+      signal.addEventListener('abort', markVerificationAborted, { once: true });
       await verificationGate;
       return {
         iss: 'https://identity.example.test',
@@ -378,11 +420,79 @@ test('client disconnect during authentication aborts tool registration and relea
   await verificationStarted;
   clientRequest.destroy();
   await serverResponseClosed;
-  releaseVerification();
+  await verificationAborted;
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(registrations, 0);
+  // The verifier is deliberately released after the request handler has
+  // already rejected the aborted operation; late completion must be harmless.
+  releaseVerification();
+  await new Promise(resolve => setImmediate(resolve));
 });
 
+
+
+
+test('rejects HTTP request bodies larger than the configured protocol limit', async t => {
+  let registrations = 0;
+  let toolCalls = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    registerTools: server => {
+      registrations += 1;
+      server.registerTool(
+        'bounded-input',
+        { description: 'Test request-size guard', inputSchema: {} },
+        async () => {
+          toolCalls += 1;
+          return { content: [{ type: 'text', text: 'unexpected execution' }] };
+        }
+      );
+    }
+  }));
+  const oversized = JSON.stringify({
+    jsonrpc: '2.0', id: 71, method: 'tools/list',
+    params: {}, padding: 'x'.repeat(300 * 1024)
+  });
+  const response = await rawPost(url, {
+    authorization: 'Bearer valid-oversized-request-test-token',
+    'content-type': 'application/json',
+    accept: 'application/json, text/event-stream',
+    'content-length': Buffer.byteLength(oversized)
+  }, oversized);
+  assert.equal(response.status, 413);
+  assert.equal(registrations, 1);
+  assert.equal(toolCalls, 0);
+});
+
+test('bounds tool argument object traversal before schema or handler execution', async t => {
+  let toolCalls = 0;
+  const url = await withHttpHandler(t, host => createStatelessAuthenticatedMcpHttpHandler({
+    authenticator: makeAuthenticator(),
+    allowedHosts: [host],
+    registerTools: server => {
+      server.registerTool(
+        'bounded-input',
+        { description: 'Test argument element guard', inputSchema: {} },
+        async () => {
+          toolCalls += 1;
+          return { content: [{ type: 'text', text: 'unexpected execution' }] };
+        }
+      );
+    }
+  }));
+  const args = Object.fromEntries(Array.from({ length: 1100 }, (_, index) => [
+    `field_${index}`, index
+  ]));
+  const response = await postMcp(url, 'valid-oversized-tool-input-test-token', {
+    jsonrpc: '2.0', id: 72, method: 'tools/call',
+    params: { name: 'bounded-input', arguments: args }
+  });
+  assert.equal(response.status, 200);
+  const payload = await response.json();
+  assert.equal(payload.result.isError, true);
+  assert.equal(toolCalls, 0);
+});
 
 
 test('provider callback text cannot spoof authentication or tenant HTTP status classification', async t => {

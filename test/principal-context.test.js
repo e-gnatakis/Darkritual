@@ -46,6 +46,33 @@ test('rejects body-shaped, missing and malformed bearer credentials', async () =
   await assert.rejects(auth.authenticateAuthorizationHeader('Bearer ' + 'x'.repeat(5000)), /invalid_bearer_authorization/);
 });
 
+
+test('aborts pending credential verification promptly and forwards the signal to the provider', async () => {
+  let verificationStarted;
+  let releaseVerification;
+  let providerSignal;
+  const started = new Promise(resolve => { verificationStarted = resolve; });
+  const gate = new Promise(resolve => { releaseVerification = resolve; });
+  const auth = authenticator(async (_token, { signal }) => {
+    providerSignal = signal;
+    verificationStarted();
+    await gate;
+    return claims();
+  });
+  const controller = new AbortController();
+  const pending = auth.authenticateAuthorizationHeader(
+    'Bearer abcdefghijklmnop.signature',
+    { signal: controller.signal }
+  );
+  await started;
+  controller.abort();
+  await assert.rejects(pending, /mcp_request_aborted/);
+  assert.equal(providerSignal, controller.signal);
+  releaseVerification();
+  await new Promise(resolve => setImmediate(resolve));
+});
+
+
 test('rejects bad issuer, audience, expiry, future issue time and excessive lifetime', async () => {
   const cases = [
     { ...claims(), iss: 'https://attacker.example' },

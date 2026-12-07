@@ -46,6 +46,7 @@ export class JsonlEventStore {
   #journalPath;
   #lockPath;
   #clock;
+  #operationTail = Promise.resolve();
 
   constructor({ journalPath, clock = () => new Date() } = {}) {
     if (typeof journalPath !== 'string' || journalPath.trim() === '') throw new TypeError('journal_path_required');
@@ -56,19 +57,33 @@ export class JsonlEventStore {
   }
 
   async #withLock(operation) {
-    await mkdir(dirname(this.#journalPath), { recursive: true });
+    // Serialize this instance's own operations before acquiring the cross-process
+    // exclusive lock. Concurrent HTTP reads from one workbench must queue rather
+    // than fail with event_store_locked; a lock held by another process still fails closed.
+    const previous = this.#operationTail;
+    let release;
+    this.#operationTail = new Promise(resolve => { release = resolve; });
+    await previous;
+
     let lock;
     try {
-      lock = await open(this.#lockPath, 'wx', 0o600);
-    } catch (error) {
-      if (error.code === 'EEXIST') throw new Error('event_store_locked');
-      throw error;
-    }
-    try {
+      await mkdir(dirname(this.#journalPath), { recursive: true });
+      try {
+        lock = await open(this.#lockPath, 'wx', 0o600);
+      } catch (error) {
+        if (error.code === 'EEXIST') throw new Error('event_store_locked');
+        throw error;
+      }
       return await operation();
     } finally {
-      await lock.close();
-      await unlink(this.#lockPath).catch(() => {});
+      try {
+        if (lock) {
+          await lock.close();
+          await unlink(this.#lockPath).catch(() => {});
+        }
+      } finally {
+        release();
+      }
     }
   }
 
