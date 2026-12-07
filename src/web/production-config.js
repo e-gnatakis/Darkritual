@@ -79,7 +79,8 @@ export function readProductionWebConfig(env = process.env) {
   }
 
   const issuer = env.DARK_RITUAL_OIDC_ISSUER;
-  httpsUrl(issuer, 'invalid_production_oidc_issuer', { allowPath: true });
+  const issuerUrl = httpsUrl(issuer, 'invalid_production_oidc_issuer', { allowPath: true });
+  if (issuerUrl.search) throw new Error('invalid_production_oidc_issuer');
   const jwksUri = env.DARK_RITUAL_OIDC_JWKS_URI;
   httpsUrl(jwksUri, 'invalid_production_oidc_jwks_uri', { allowPath: true });
   const redirect = httpsUrl(env.DARK_RITUAL_OIDC_REDIRECT_URI, 'invalid_production_oidc_redirect_uri');
