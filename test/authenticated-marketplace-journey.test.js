@@ -97,7 +97,8 @@ async function fixture(t) {
       },
       ...(method === 'POST' ? { body: JSON.stringify(body) } : {})
     });
-    return { status: response.status, body: await response.json() };
+    const responseText = await response.text();
+    return { status: response.status, body: responseText ? JSON.parse(responseText) : null };
   };
   return { call, privateKey };
 }
