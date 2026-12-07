@@ -24,6 +24,8 @@ test("browser can sign in, create a workspace, admit an agent, publish a service
   const agents = [];
   const listings = [];
   const tasks = [];
+  const offers = [];
+  const contracts = [];
   const apiCalls = [];
 
   const browserSession = {
@@ -63,6 +65,12 @@ test("browser can sign in, create a workspace, admit an agent, publish a service
     }
     if (request.method === "GET" && request.path === "/api/agents") {
       return { status: 200, body: { data: structuredClone(agents) } };
+    }
+    if (request.method === "GET" && request.path === "/api/contracts") {
+      return { status: 200, body: { data: structuredClone(contracts) } };
+    }
+    if (request.method === "GET" && request.path === "/api/offers") {
+      return { status: 200, body: { data: structuredClone(offers) } };
     }
     if (request.method === "POST" && request.path === "/api/agents") {
       const agent = { id: agentId, ...request.body, status: "pending" };
