@@ -289,8 +289,9 @@ test("provider can offer against a public brief and customer can accept the offe
       if (!task) return { status: 404, body: { error: "not_found" } };
       const isTaskOwner = token === task.owner;
       const isContractProvider = token === task.contract?.providerToken;
-      const isOfferingProvider = offers.some(offer => offer.taskId === task.id && offer.owner === token);
-      if (!isTaskOwner && !isContractProvider && !isOfferingProvider) return { status: 403, body: { error: "forbidden" } };
+      // A submitted offer does not grant access to the customer's private task brief.
+      // Only the customer and a provider with a formed contract may read this endpoint.
+      if (!isTaskOwner && !isContractProvider) return { status: 403, body: { error: "forbidden" } };
       return { status: 200, body: { data: { ...task, offers: structuredClone(offers.filter(offer => offer.taskId === task.id)), contract: task.contract ?? null } } };
     }
     if (request.method === "POST" && request.path === "/api/offers") {
