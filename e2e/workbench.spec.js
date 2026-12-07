@@ -287,8 +287,11 @@ test("provider can offer against a public brief and customer can accept the offe
     if (request.method === "GET" && privateTaskMatch) {
       const task = tasks.find(item => item.id === privateTaskMatch[1]);
       if (!task) return { status: 404, body: { error: "not_found" } };
-      if (token !== task.owner && token !== task.contract?.providerToken) return { status: 403, body: { error: "forbidden" } };
-      return { status: 200, body: { data: { ...task, offers: structuredClone(offers), contract: task.contract ?? null } } };
+      const isTaskOwner = token === task.owner;
+      const isContractProvider = token === task.contract?.providerToken;
+      const isOfferingProvider = offers.some(offer => offer.taskId === task.id && offer.owner === token);
+      if (!isTaskOwner && !isContractProvider && !isOfferingProvider) return { status: 403, body: { error: "forbidden" } };
+      return { status: 200, body: { data: { ...task, offers: structuredClone(offers.filter(offer => offer.taskId === task.id)), contract: task.contract ?? null } } };
     }
     if (request.method === "POST" && request.path === "/api/offers") {
       if (token !== providerToken || !tasks.some(task => task.id === request.body.taskId && task.owner !== token) ||
@@ -310,12 +313,17 @@ test("provider can offer against a public brief and customer can accept the offe
     if (request.method === "POST" && request.path === "/api/contracts/accept") {
       if (token !== customerToken) return { status: 403, body: { error: "forbidden" } };
       const offer = offers.find(item => item.id === request.body.offerId);
-      if (!offer) return { status: 404, body: { error: "not_found" } };
+      const task = offer && tasks.find(item => item.id === offer.taskId);
+      if (!offer || !task) return { status: 404, body: { error: "not_found" } };
+      if (task.owner !== token || offer.status !== "submitted" || task.status === "contracted") {
+        return { status: 409, body: { error: "offer_not_acceptible" } };
+      }
       offer.status = "accepted";
-      const task = tasks.find(item => item.id === offer.taskId);
       task.status = "contracted";
       const contract = {
-        id: "drc_00000000-0000-4000-8000-000000000002",
+        id: task.id.endsWith("0002")
+          ? "drc_00000000-0000-4000-8000-000000000002"
+          : "drc_00000000-0000-4000-8000-000000000003",
         taskId: task.id,
         offerId: offer.id,
         status: "accepted_pending_funding",
@@ -337,8 +345,9 @@ test("provider can offer against a public brief and customer can accept the offe
     if (request.method === "POST" && request.path === "/api/offers/reject") {
       const offer = offers.find(item => item.id === request.body.offerId);
       const task = offer && tasks.find(item => item.id === offer.taskId);
-      if (token !== customerToken || !task || task.owner !== token || offer.status !== "submitted") {
-        return { status: 403, body: { error: "forbidden" } };
+      if (!offer || !task) return { status: 404, body: { error: "not_found" } };
+      if (task.owner !== token || offer.status !== "submitted" || task.status === "contracted") {
+        return { status: 409, body: { error: "offer_not_rejectable" } };
       }
       offer.status = "rejected";
       return { status: 200, body: { data: offer } };
