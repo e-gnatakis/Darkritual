@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { applyPostgresMigrations } from "../src/core/postgres-migrations.js";
+import {
+  applyPostgresMigrations,
+  verifyPostgresMigrations
+} from "../src/core/postgres-migrations.js";
 import {
   createNodePostgresTransaction,
   createPostgresEventStore
@@ -78,6 +81,46 @@ test("real PostgreSQL migrations, encrypted stores and concurrent event appends"
   const secondMigrationRun = await applyPostgresMigrations({ pool });
   assert.deepEqual(secondMigrationRun.applied, []);
   assert.deepEqual(secondMigrationRun.skipped, firstMigrationRun.applied);
+
+  const verifiedMigrations = await verifyPostgresMigrations({ pool });
+  assert.deepEqual(verifiedMigrations.verified, firstMigrationRun.applied);
+
+  const migrationRecord = await pool.query(
+    "SELECT name, checksum FROM dark_ritual_schema_migrations WHERE name = $1",
+    [firstMigrationRun.applied[0]]
+  );
+  const originalChecksum = migrationRecord.rows[0].checksum;
+  try {
+    await pool.query(
+      "UPDATE dark_ritual_schema_migrations SET checksum = $1 WHERE name = $2",
+      ["0".repeat(64), firstMigrationRun.applied[0]]
+    );
+    await assert.rejects(
+      verifyPostgresMigrations({ pool }),
+      /migration_checksum_mismatch/
+    );
+  } finally {
+    await pool.query(
+      "UPDATE dark_ritual_schema_migrations SET checksum = $1 WHERE name = $2",
+      [originalChecksum, firstMigrationRun.applied[0]]
+    );
+  }
+
+  try {
+    await pool.query(
+      "INSERT INTO dark_ritual_schema_migrations (name, checksum) VALUES ($1, $2)",
+      ["999_future_schema.sql", "f".repeat(64)]
+    );
+    await assert.rejects(
+      verifyPostgresMigrations({ pool }),
+      /database_migration_ahead_of_application/
+    );
+  } finally {
+    await pool.query(
+      "DELETE FROM dark_ritual_schema_migrations WHERE name = $1",
+      ["999_future_schema.sql"]
+    );
+  }
 
   const oidcA = createPostgresOidcSessionStore({
     query: pool.query.bind(pool),
