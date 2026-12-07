@@ -121,10 +121,10 @@ export function createWebServer({ rootDir = defaultRoot, ritualReadOnlyClient = 
       return;
     }
 
-    const browserApiRoutes = new Set(['/api/tenants', '/api/agents', '/api/agents/activate', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
+    const browserApiRoutes = new Set(['/api/contracts', '/api/tenants', '/api/agents', '/api/agents/activate', '/api/services', '/api/tasks', '/api/offers', '/api/contracts/accept', '/api/offers/reject', '/api/deliveries', '/api/deliveries/revision', '/api/deliveries/accept']);
     const privateTaskRoute = pathname.startsWith('/api/tasks/drt_') && /^[a-f0-9-]{36}$/.test(pathname.slice('/api/tasks/drt_'.length));
     const authenticatedApiRequest = (request.method === 'POST' && browserApiRoutes.has(pathname)) ||
-      (request.method === 'GET' && (pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
+      (request.method === 'GET' && (pathname === '/api/contracts' || pathname === '/api/tenants' || pathname === '/api/agents' || privateTaskRoute));
     if (authenticatedApiRequest) {
       const hasSessionCookie = Boolean(oidcBrowserSession && request.headers.cookie?.split(';').some(part => part.trim().startsWith('dr_session=')));
       if (request.method === 'POST' && hasSessionCookie &&
