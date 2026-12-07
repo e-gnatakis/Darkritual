@@ -221,6 +221,31 @@ test('serializes competing provider offer withdrawal and contract acceptance', a
   ).length, 1);
 });
 
+test('serializes concurrent offers from the same provider agent', async t => {
+  const f = await fixture(t);
+  const task = await f.negotiation.createTask(f.customer, taskInput('2026-12-10T10:00:00.000Z'));
+
+  const results = await Promise.allSettled([
+    f.negotiation.submitOffer(f.owner, {
+      ...offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'),
+      idempotencyKey: 'same-provider-offer-race-0001'
+    }),
+    f.negotiation.submitOffer(f.owner, {
+      ...offerInput(task.id, f.listing.id, '2026-12-05T10:00:00.000Z'),
+      idempotencyKey: 'same-provider-offer-race-0002'
+    })
+  ]);
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1);
+  const rejected = results.find(result => result.status === 'rejected');
+  assert.match(rejected.reason.message, /provider_already_has_active_offer/);
+
+  const privateTask = await f.negotiation.getTaskForPrincipal(f.customer, task.id);
+  assert.equal(privateTask.offers.length, 1);
+  assert.equal(privateTask.offers[0].status, 'submitted');
+  const events = await f.eventStore.read({ streamId: 'economy:global' });
+  assert.equal(events.filter(event => event.type === 'offer.submitted').length, 1);
+});
+
 test('task creation, offer submission and offer acceptance replay idempotently', async t => {
   const f = await fixture(t);
   const taskInputWithKey = {
