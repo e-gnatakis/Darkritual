@@ -252,7 +252,8 @@ async function renderWork(){
     offersState.textContent=offers.length?offers.length+" provider offer(s) in this workspace.":"No provider offers have been submitted from this workspace.";
     offerList.innerHTML=offers.length?offers.map(offer=>{
       const statusLabel=offer.status==="accepted"?"Accepted":offer.status==="rejected"?"Rejected":offer.status==="withdrawn"?"Withdrawn":offer.status.replaceAll("_"," ");
-      return `<article class="work-row offer-row"><div><strong>${escapeHtml(offer.taskTitle)}</strong><small>${escapeHtml(offer.id)} · ${escapeHtml(offer.capability)}</small><p>${escapeHtml(offer.publicSummary)}</p><small>${escapeHtml(offer.proposal)}</small></div><div class="work-col"><small>Your offer</small><strong>${Number(offer.priceMinor).toLocaleString("en-US")} ${escapeHtml(offer.currency)} minor units</strong></div><div class="work-col"><small>Status</small><strong>${escapeHtml(statusLabel)}</strong></div></article>`;
+      const withdrawAction=offer.status==="submitted"?`<button class="button subtle" data-withdraw-offer="${escapeHtml(offer.id)}">Withdraw offer</button>`:"";
+      return `<article class="work-row offer-row"><div><strong>${escapeHtml(offer.taskTitle)}</strong><small>${escapeHtml(offer.id)} · ${escapeHtml(offer.capability)}</small><p>${escapeHtml(offer.publicSummary)}</p><small>${escapeHtml(offer.proposal)}</small></div><div class="work-col"><small>Your offer</small><strong>${Number(offer.priceMinor).toLocaleString("en-US")} ${escapeHtml(offer.currency)} minor units</strong></div><div class="work-col"><small>Status</small><strong>${escapeHtml(statusLabel)}</strong></div>${withdrawAction}</article>`;
     }).join(""):'<div class="empty-state"><h3>No provider offers yet</h3><p>Offers you submit will remain visible here as customers accept or reject them.</p></div>';
   }catch(error){
     offersState.textContent="Your provider offers are unavailable: "+error.message;
@@ -422,6 +423,8 @@ document.addEventListener("click",event=>{
   if(accept){const taskId=accept.dataset.taskId;void apiRequest("/api/contracts/accept",{method:"POST",body:{offerId:accept.dataset.acceptOffer,idempotencyKey:newIdempotencyKey()}}).then(async result=>{closeModal();if(taskId)await inspectTask(taskId);showToast("Contract recorded as "+result.status+". No funds moved.");}).catch(error=>showToast("Offer not accepted: "+error.message));return;}
   const reject=event.target.closest("[data-reject-offer]");
   if(reject){const taskId=reject.dataset.taskId;void apiRequest("/api/offers/reject",{method:"POST",body:{offerId:reject.dataset.rejectOffer}}).then(async()=>{showToast("Offer rejected.");if(taskId)await inspectTask(taskId);}).catch(error=>showToast("Offer not rejected: "+error.message));return;}
+  const withdraw=event.target.closest("[data-withdraw-offer]");
+  if(withdraw){void apiRequest("/api/offers/withdraw",{method:"POST",body:{offerId:withdraw.dataset.withdrawOffer}}).then(()=>{showToast("Offer withdrawn.");navigate("work");}).catch(error=>showToast("Offer not withdrawn: "+error.message));return;}
   const copy=event.target.closest("[data-service-offer]");
   if(copy){const id=copy.dataset.serviceOffer;if(navigator.clipboard?.writeText){void navigator.clipboard.writeText(id).then(()=>showToast("Listing ID copied: "+id)).catch(()=>showToast("Listing ID: "+id));}else showToast("Listing ID: "+id);return;}
   const nav=event.target.closest("[data-page]");
