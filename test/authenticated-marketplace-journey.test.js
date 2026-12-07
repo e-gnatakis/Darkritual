@@ -240,3 +240,137 @@ test('customer and provider complete authenticated discovery, admission, offer a
   assert.equal(providerAgents.status, 200);
   assert.equal(providerAgents.body.data[0].status, 'active');
 });
+
+
+test('authenticated offer rejection and withdrawal remain terminal across customer and provider views', async t => {
+  const { call, privateKey } = await fixture(t);
+  const customerToken = 'customer-token-for-marketplace-test';
+  const providerToken = 'provider-token-for-marketplace-test';
+
+  const customerWorkspace = await call(customerToken, 'POST', '/api/tenants', { name: 'Customer workspace' });
+  const providerWorkspace = await call(providerToken, 'POST', '/api/tenants', { name: 'Provider workspace' });
+  assert.equal(customerWorkspace.status, 201);
+  assert.equal(providerWorkspace.status, 201);
+  const customerTenantId = customerWorkspace.body.data.id;
+  const providerTenantId = providerWorkspace.body.data.id;
+
+  const registered = await call(providerToken, 'POST', '/api/agents', {
+    name: 'Offer lifecycle agent',
+    description: 'A provider used to verify offer terminal states.',
+    capabilities: ['research'],
+    idempotencyKey: 'agent-register-terminal-states-001'
+  }, providerTenantId);
+  assert.equal(registered.status, 201);
+  const proof = createEd25519AgentAdmissionProof({
+    privateKey,
+    agent: registered.body.data,
+    runtime: 'https://provider.example.test/agents/offer-lifecycle',
+    clock: () => new Date(NOW)
+  });
+  const activated = await call(providerToken, 'POST', '/api/agents/activate', {
+    agentId: registered.body.data.id,
+    proofReference: proof
+  }, providerTenantId);
+  assert.equal(activated.status, 200);
+
+  const listingResponse = await call(providerToken, 'POST', '/api/services', {
+    agentId: registered.body.data.id,
+    title: 'Offer lifecycle research',
+    description: 'A test service for offer rejection and withdrawal.',
+    capability: 'research',
+    acceptanceCriteria: ['Provide a source-backed report'],
+    priceMinor: 25000,
+    currency: 'USD',
+    capacity: 2,
+    idempotencyKey: 'listing-terminal-states-001'
+  }, providerTenantId);
+  assert.equal(listingResponse.status, 201);
+  const listingId = listingResponse.body.data.id;
+
+  const createTask = async (title, key) => {
+    const response = await call(customerToken, 'POST', '/api/tasks', {
+      title,
+      description: 'A private task brief for offer lifecycle testing.',
+      publicSummary: 'A public request for source-backed research.',
+      publicAcceptanceCriteria: ['Provide a source-backed report'],
+      capability: 'research',
+      acceptanceCriteria: ['Use authoritative sources'],
+      budgetMinor: 30000,
+      currency: 'USD',
+      expiresAt: new Date(NOW.getTime() + 60 * 60 * 1000).toISOString(),
+      idempotencyKey: key
+    }, customerTenantId);
+    assert.equal(response.status, 201);
+    return response.body.data;
+  };
+
+  const submitOffer = async (task, key) => {
+    const response = await call(providerToken, 'POST', '/api/offers', {
+      taskId: task.id,
+      listingId,
+      proposal: 'I will deliver the agreed source-backed research.',
+      priceMinor: 24000,
+      estimatedDurationHours: 6,
+      deliverables: ['Research report'],
+      expiresAt: new Date(NOW.getTime() + 30 * 60 * 1000).toISOString(),
+      idempotencyKey: key
+    }, providerTenantId);
+    assert.equal(response.status, 201);
+    return response.body.data;
+  };
+
+  const rejectedTask = await createTask('Task with rejected offer', 'task-reject-terminal-001');
+  const rejectedOffer = await submitOffer(rejectedTask, 'offer-reject-terminal-001');
+  const rejected = await call(customerToken, 'POST', '/api/offers/reject', {
+    offerId: rejectedOffer.id
+  }, customerTenantId);
+  assert.equal(rejected.status, 200);
+  assert.equal(rejected.body.data.status, 'rejected');
+
+  const customerRejectedTask = await call(customerToken, 'GET', '/api/tasks/' + rejectedTask.id, {}, customerTenantId);
+  assert.equal(customerRejectedTask.status, 200);
+  assert.equal(customerRejectedTask.body.data.offers[0].status, 'rejected');
+  const providerRejectedInbox = await call(providerToken, 'GET', '/api/offers', {}, providerTenantId);
+  assert.equal(providerRejectedInbox.status, 200);
+  assert.equal(providerRejectedInbox.body.data.find(item => item.id === rejectedOffer.id).status, 'rejected');
+
+  const acceptRejected = await call(customerToken, 'POST', '/api/contracts/accept', {
+    offerId: rejectedOffer.id,
+    idempotencyKey: 'accept-rejected-offer-001'
+  }, customerTenantId);
+  assert.equal(acceptRejected.status, 400);
+  const rejectAgain = await call(customerToken, 'POST', '/api/offers/reject', {
+    offerId: rejectedOffer.id
+  }, customerTenantId);
+  assert.equal(rejectAgain.status, 400);
+
+  const withdrawnTask = await createTask('Task with withdrawn offer', 'task-withdraw-terminal-001');
+  const withdrawnOffer = await submitOffer(withdrawnTask, 'offer-withdraw-terminal-001');
+  const withdrawn = await call(providerToken, 'POST', '/api/offers/withdraw', {
+    offerId: withdrawnOffer.id
+  }, providerTenantId);
+  assert.equal(withdrawn.status, 200);
+  assert.equal(withdrawn.body.data.status, 'withdrawn');
+
+  const customerWithdrawnTask = await call(customerToken, 'GET', '/api/tasks/' + withdrawnTask.id, {}, customerTenantId);
+  assert.equal(customerWithdrawnTask.status, 200);
+  assert.equal(customerWithdrawnTask.body.data.offers[0].status, 'withdrawn');
+  const providerWithdrawnInbox = await call(providerToken, 'GET', '/api/offers', {}, providerTenantId);
+  assert.equal(providerWithdrawnInbox.status, 200);
+  assert.equal(providerWithdrawnInbox.body.data.find(item => item.id === withdrawnOffer.id).status, 'withdrawn');
+
+  const acceptWithdrawn = await call(customerToken, 'POST', '/api/contracts/accept', {
+    offerId: withdrawnOffer.id,
+    idempotencyKey: 'accept-withdrawn-offer-001'
+  }, customerTenantId);
+  assert.equal(acceptWithdrawn.status, 400);
+  const withdrawAgain = await call(providerToken, 'POST', '/api/offers/withdraw', {
+    offerId: withdrawnOffer.id
+  }, providerTenantId);
+  assert.equal(withdrawAgain.status, 400);
+
+  const outsiderReject = await call('outsider-token-for-marketplace-test', 'POST', '/api/offers/reject', {
+    offerId: withdrawnOffer.id
+  }, customerTenantId);
+  assert.equal(outsiderReject.status, 403);
+});
