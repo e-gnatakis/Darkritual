@@ -407,7 +407,7 @@ document.addEventListener("click",event=>{
   const accept=event.target.closest("[data-accept-offer]");
   if(accept){const taskId=accept.dataset.taskId;void apiRequest("/api/contracts/accept",{method:"POST",body:{offerId:accept.dataset.acceptOffer,idempotencyKey:newIdempotencyKey()}}).then(async result=>{closeModal();if(taskId)await inspectTask(taskId);showToast("Contract recorded as "+result.status+". No funds moved.");}).catch(error=>showToast("Offer not accepted: "+error.message));return;}
   const reject=event.target.closest("[data-reject-offer]");
-  if(reject){void apiRequest("/api/offers/reject",{method:"POST",body:{offerId:reject.dataset.rejectOffer}}).then(()=>{showToast("Offer rejected.");}).catch(error=>showToast("Offer not rejected: "+error.message));return;}
+  if(reject){const taskId=reject.dataset.taskId;void apiRequest("/api/offers/reject",{method:"POST",body:{offerId:reject.dataset.rejectOffer}}).then(async()=>{showToast("Offer rejected.");if(taskId)await inspectTask(taskId);}).catch(error=>showToast("Offer not rejected: "+error.message));return;}
   const copy=event.target.closest("[data-service-offer]");
   if(copy){const id=copy.dataset.serviceOffer;if(navigator.clipboard?.writeText){void navigator.clipboard.writeText(id).then(()=>showToast("Listing ID copied: "+id)).catch(()=>showToast("Listing ID: "+id));}else showToast("Listing ID: "+id);return;}
   const nav=event.target.closest("[data-page]");
