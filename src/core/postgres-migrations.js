@@ -113,3 +113,34 @@ export async function applyPostgresMigrations({
     client.release();
   }
 }
+
+/**
+ * Verify that every checked-in migration has already been applied.
+ *
+ * This is the production startup preflight when migrations are managed as a
+ * separate operator-controlled release step. It performs no schema writes.
+ */
+export async function verifyPostgresMigrations({ pool, migrationsDirectory = DEFAULT_MIGRATIONS_DIRECTORY } = {}) {
+  if (!pool || typeof pool.query !== 'function') {
+    throw new TypeError('invalid_postgres_migration_pool');
+  }
+  if (typeof migrationsDirectory !== 'string' || !migrationsDirectory.trim()) {
+    throw new TypeError('invalid_postgres_migrations_directory');
+  }
+  const migrations = await loadMigrations(migrationsDirectory);
+  let result;
+  try {
+    result = await pool.query(
+      `SELECT name, checksum FROM ${MIGRATION_TABLE} ORDER BY name ASC`
+    );
+  } catch {
+    throw new Error('postgres_migrations_not_applied');
+  }
+  const recorded = new Map((result?.rows ?? []).map(row => [row.name, row.checksum]));
+  for (const migration of migrations) {
+    const checksum = recorded.get(migration.name);
+    if (checksum === undefined) throw new Error('postgres_migrations_not_applied');
+    if (checksum !== migration.checksum) throw new Error('migration_checksum_mismatch');
+  }
+  return Object.freeze({ verified: Object.freeze(migrations.map(migration => migration.name)) });
+}
