@@ -119,3 +119,16 @@ test('fails closed on checksum drift during read-only migration verification', a
     } }
   }), /migration_checksum_mismatch/);
 });
+
+test('fails closed when the database contains a migration unknown to this application version', async () => {
+  const { verifyPostgresMigrations } = await import('../src/core/postgres-migrations.js');
+  await assert.rejects(verifyPostgresMigrations({
+    pool: { async query() {
+      return { rows: [
+        { name: '002_oidc_browser_sessions.sql', checksum: '0'.repeat(64) },
+        { name: '003_postgres_event_store.sql', checksum: '0'.repeat(64) },
+        { name: '999_future_schema.sql', checksum: 'f'.repeat(64) }
+      ] };
+    } }
+  }), /database_migration_ahead_of_application/);
+});
