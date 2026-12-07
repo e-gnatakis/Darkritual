@@ -300,9 +300,10 @@ test("provider can offer against a public brief and customer can accept the offe
         return { status: 403, body: { error: "forbidden" } };
       }
       const offer = {
-        id: offers.length === 0
-          ? "dro_00000000-0000-4000-8000-000000000002"
-          : "dro_00000000-0000-4000-8000-000000000003",
+        // Give every proposal a distinct ID, including a revised offer
+        // after rejection. Reusing the second ID made the mock accept the
+        // earlier rejected offer instead of the newly submitted one.
+        id: "dro_00000000-0000-4000-8000-" + String(offers.length + 2).padStart(12, "0"),
         ...request.body,
         owner: token,
         status: "submitted",
