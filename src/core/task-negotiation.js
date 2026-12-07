@@ -303,14 +303,36 @@ export class TaskNegotiation {
   async withdrawOffer(context, offerId, tenantContext) {
     const actor = principal(context, { authenticatedOnly: this.#requireAuthenticatedPrincipalContext, clock: this.#clock });
     const tenantScope = await this.#tenantScope(actor, tenantContext);
-    const { offers, tasks } = await this.#state();
-    const offer = offers.get(offerId);
-    if (!offer || offer.providerPrincipalId !== actor.id) throw new Error('offer_not_owned_by_principal');
-    if (tenantScope && offer.providerTenantId !== tenantScope.tenantId) throw new Error('tenant_scope_mismatch');
-    if (offer.status !== 'submitted') throw new Error('offer_not_withdrawable');
-    if (tasks.get(offer.taskId)?.status === 'contracted') throw new Error('task_already_contracted');
-    await this.#append('offer.withdrawn', actor, { offerId }, tenantContext);
-    return { ...offer, status: 'withdrawn' };
+
+    // Withdrawal and customer acceptance are mutually exclusive decisions.
+    // Read the current projection and append the withdrawal under one stream
+    // transaction so a stale pre-acceptance read cannot withdraw a contracted offer.
+    return this.#store.transact({
+      streamId: STREAM_ID,
+      type: 'offer.withdrawn',
+      actor,
+      ...(tenantContext && this.#tenantAccessControl ? {
+        guard: createTenantMutationGuard(tenantContext, { principalId: actor.id, clock: this.#clock }),
+        guardStreams: ['tenancy:global']
+      } : {}),
+      decide: events => {
+        const { offers, tasks } = project(events);
+        const offer = offers.get(offerId);
+        if (!offer || offer.providerPrincipalId !== actor.id) {
+          throw new Error('offer_not_owned_by_principal');
+        }
+        if (tenantScope && offer.providerTenantId !== tenantScope.tenantId) {
+          throw new Error('tenant_scope_mismatch');
+        }
+        if (offer.status !== 'submitted') throw new Error('offer_not_withdrawable');
+        if (tasks.get(offer.taskId)?.status === 'contracted') throw new Error('task_already_contracted');
+        return {
+          append: true,
+          payload: { offerId },
+          value: { ...offer, status: 'withdrawn' }
+        };
+      }
+    });
   }
 
   async rejectOffer(context, offerId, tenantContext) {
