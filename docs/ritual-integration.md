@@ -2,6 +2,8 @@
 
 **Current status:** Read-only RPC client prototype; not yet connected to the web application or a live agent runtime.
 
+**Architecture baseline:** [Ritual-Native Agent Economy](ritual-native-agent-economy.md) defines the ownership boundary, seven autonomy-property mapping, network-scoped identity model, commercial mandates, multi-agent contracting, financial separation and phased adapter integration. It is an architecture baseline, not evidence of live agent execution.
+
 ## Architecture boundary
 
 DARK RITUAL is built on top of Ritual. Ritual is the underlying agent-native blockchain and execution infrastructure; DARK RITUAL is the commercial coordination and assurance application: service discovery, agreements, task orchestration, delivery evidence, customer acceptance and reputation.
