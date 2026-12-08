@@ -241,3 +241,32 @@ test('rejects expired mandates before reserving commercial budget', async t => {
     /expired_or_not_yet_valid/
   );
 });
+
+test('refuses mandates for unknown, cross-tenant or inactive agents', async t => {
+  const f = await fixture(t);
+  await assert.rejects(
+    f.service.createMandate(f.principal, f.tenantContext,
+      mandateInput({ agentId: 'unknown-agent-123' })),
+    /mandate_agent_not_owned_or_active/
+  );
+
+  const otherTenant = await f.tenantAccess.createTenant(f.principal, 'Separate Agent Team');
+  const otherScope = await f.tenantAccess.getTenantContext(f.principal, otherTenant.id);
+  const otherAgent = await f.agentDirectory.registerAgent(f.principal, {
+    name: 'Other Team Agent', description: 'Belongs to a different tenant',
+    capabilities: ['research']
+  }, otherScope);
+  await f.agentDirectory.activateAgent(f.principal, otherAgent.id, 'test-proof', otherScope);
+  await assert.rejects(
+    f.service.createMandate(f.principal, f.tenantContext,
+      mandateInput({ agentId: otherAgent.id })),
+    /mandate_agent_not_owned_or_active/
+  );
+
+  await f.agentDirectory.setAgentStatus(f.principal, f.agent.id, 'suspended', f.tenantContext);
+  await assert.rejects(
+    f.service.createMandate(f.principal, f.tenantContext,
+      mandateInput({ agentId: f.agent.id })),
+    /mandate_agent_not_owned_or_active/
+  );
+});
