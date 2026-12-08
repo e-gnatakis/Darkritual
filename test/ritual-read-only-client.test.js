@@ -194,3 +194,147 @@ test('rejects RPC responses with an oversized declared content length', async ()
   );
 });
 
+
+const HASH_A = '0x' + 'a'.repeat(64);
+const HASH_B = '0x' + 'b'.repeat(64);
+const LOG_ADDRESS = '0x' + '1'.repeat(40);
+const LOG_TOPIC = '0x' + '2'.repeat(64);
+const VALID_LOG = {
+  address: LOG_ADDRESS,
+  blockNumber: '0x10',
+  blockHash: HASH_A,
+  transactionHash: HASH_B,
+  transactionIndex: '0x0',
+  logIndex: '0x1',
+  data: '0x1234',
+  topics: [LOG_TOPIC],
+  removed: false
+};
+
+test('reads block headers with bounded normalized provenance fields', async () => {
+  const seen = [];
+  const client = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({
+      eth_getBlockByNumber: request => ({
+        number: '0x10',
+        hash: HASH_A,
+        parentHash: HASH_B,
+        timestamp: '0x6553f100'
+      })
+    }, seen)
+  });
+  const block = await client.getBlockByNumber('0x10');
+  assert.deepEqual(block, {
+    number: '16',
+    hash: HASH_A,
+    parentHash: HASH_B,
+    timestamp: BigInt('0x6553f100').toString(10)
+  });
+  assert.deepEqual(seen[0].request.params, ['0x10', false]);
+});
+
+test('reads and normalizes transaction receipts without exposing a write path', async () => {
+  const seen = [];
+  const client = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({
+      eth_getTransactionReceipt: request => ({
+        transactionHash: HASH_B,
+        blockHash: HASH_A,
+        blockNumber: '0x10',
+        status: '0x1',
+        logs: [VALID_LOG]
+      })
+    }, seen)
+  });
+  const receipt = await client.getTransactionReceipt(HASH_B);
+  assert.equal(receipt.status, 'success');
+  assert.equal(receipt.blockNumber, '16');
+  assert.equal(receipt.logs[0].logIndex, '1');
+  assert.equal(receipt.logs[0].address, LOG_ADDRESS);
+  assert.deepEqual(seen[0].request.params, [HASH_B]);
+  assert.equal(typeof client.sendTransaction, 'undefined');
+  assert.equal(typeof client.sendRawTransaction, 'undefined');
+});
+
+test('returns null for pending receipts or unavailable block lookups', async () => {
+  const client = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({
+      eth_getTransactionReceipt: null,
+      eth_getBlockByNumber: null
+    })
+  });
+  assert.equal(await client.getTransactionReceipt(HASH_B), null);
+  assert.equal(await client.getBlockByNumber('latest'), null);
+});
+
+test('fetches logs only for bounded explicit address and block ranges', async () => {
+  const seen = [];
+  const client = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({ eth_getLogs: [VALID_LOG] }, seen)
+  });
+  const logs = await client.getLogs({
+    address: LOG_ADDRESS,
+    fromBlock: '0x10',
+    toBlock: '0x20',
+    topics: [LOG_TOPIC]
+  });
+  assert.equal(logs.length, 1);
+  assert.equal(logs[0].blockNumber, '16');
+  assert.equal(logs[0].removed, false);
+  assert.deepEqual(seen[0].request.params[0], {
+    address: LOG_ADDRESS,
+    fromBlock: '0x10',
+    toBlock: '0x20',
+    topics: [LOG_TOPIC]
+  });
+});
+
+test('rejects invalid receipt hashes, log payloads, and malformed block responses', async () => {
+  const badReceipt = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({
+      eth_getTransactionReceipt: {
+        transactionHash: HASH_A,
+        blockHash: HASH_A,
+        blockNumber: '0x10',
+        status: '0x1',
+        logs: []
+      }
+    })
+  });
+  await assert.rejects(badReceipt.getTransactionReceipt(HASH_B), error =>
+    error instanceof RitualRpcError && error.code === 'invalid_receipt_response'
+  );
+
+  const badLog = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({ eth_getLogs: [{ ...VALID_LOG, topics: ['0x1234'] }] })
+  });
+  await assert.rejects(badLog.getLogs({
+    address: LOG_ADDRESS, fromBlock: '0x10', toBlock: '0x10'
+  }), error => error instanceof RitualRpcError && error.code === 'invalid_log_response');
+
+  const badBlock = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({ eth_getBlockByNumber: { number: '0x10', hash: '0x12', parentHash: HASH_B, timestamp: '0x1' } })
+  });
+  await assert.rejects(badBlock.getBlockByNumber('latest'), error =>
+    error instanceof RitualRpcError && error.code === 'invalid_block_response'
+  );
+});
+
+test('rejects unbounded or malformed log filters before making an RPC request', async () => {
+  let calls = 0;
+  const client = new RitualReadOnlyClient({
+    fetchImpl: async () => { calls++; return response(1, []); }
+  });
+  await assert.rejects(client.getLogs({
+    address: LOG_ADDRESS, fromBlock: '0x0', toBlock: '0x1000'
+  }), /ritual_log_filter_range_exceeded/);
+  await assert.rejects(client.getLogs({
+    address: LOG_ADDRESS, fromBlock: '0x10', toBlock: '0x11', topics: ['0x1234']
+  }), /invalid_log_filter_topics/);
+  await assert.rejects(client.getLogs({
+    address: 'invalid', fromBlock: '0x10', toBlock: '0x11'
+  }), /invalid_log_filter_address/);
+  await assert.rejects(client.getBlockByNumber('pending'), /invalid_ritual_block_tag/);
+  await assert.rejects(client.getTransactionReceipt('0x1234'), /invalid_transaction_hash/);
+  assert.equal(calls, 0);
+});
