@@ -36,6 +36,9 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   const providerPrincipal = await authenticator.authenticateAuthorizationHeader(
     'Bearer mandate-tool-provider-credential'
   );
+  const childPrincipal = await authenticator.authenticateAuthorizationHeader(
+    'Bearer mandate-tool-child-credential'
+  );
   const services = createAuthenticatedEconomyServices({
     eventStore,
     clock,
@@ -91,6 +94,76 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   const contract = await services.negotiation.acceptOffer(
     principalContext, offer.id, 'buyer-accept-key-001', tenantContext
   );
+
+  await services.tenantAccessControl.grantMembership(principalContext, tenant.id, childPrincipal.id, 'member');
+  const childTenantContext = await services.tenantAccessControl.getTenantContext(childPrincipal, tenant.id);
+  const childAgent = await services.directory.registerAgent(childPrincipal, {
+    name: 'Delegated child agent',
+    description: 'Child agent for mandate delegation policy test',
+    capabilities: ['research']
+  }, childTenantContext);
+  await services.directory.activateAgent(childPrincipal, childAgent.id, 'TEST_ADMISSION', childTenantContext);
+
+  const delegationMandate = await services.commercialMandates.createMandate(
+    providerPrincipal,
+    providerTenantContext,
+    {
+      agentId: providerAgent.id,
+      objective: 'Delegate bounded research work to an explicitly approved child agent.',
+      expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
+      allowedOperationClasses: ['research'],
+      allowedCounterpartyIds: [childAgent.id],
+      budgetMinor: 400,
+      maxPerActionMinor: 200,
+      maxPerTaskMinor: 400,
+      currency: 'USD',
+      delegationDepth: 1,
+      subcontractorAllowlist: [childAgent.id],
+      requiredEvidence: ['delivery-proof']
+    }
+  );
+  const delegationReservation = await services.commercialMandates.authorizeAndReserve(
+    providerPrincipal,
+    providerTenantContext,
+    {
+      mandateId: delegationMandate.id,
+      actionId: 'delegation-action-001',
+      taskId: 'drt_child_task_planned_001',
+      parentTaskId: task.id,
+      contractId: contract.id,
+      agentId: providerAgent.id,
+      subcontractorAgentId: childAgent.id,
+      counterpartyId: childAgent.id,
+      operationClass: 'research',
+      amountMinor: 100,
+      currency: 'USD'
+    }
+  );
+  assert.equal(delegationReservation.status, 'reserved');
+  assert.equal(delegationReservation.parentTaskId, task.id);
+  assert.equal(delegationReservation.subcontractorAgentId, childAgent.id);
+
+  await assert.rejects(services.commercialMandates.authorizeAndReserve(
+    providerPrincipal,
+    providerTenantContext,
+    {
+      mandateId: delegationMandate.id,
+      actionId: 'delegation-action-unauthorized-001',
+      taskId: 'drt_child_task_planned_002',
+      parentTaskId: task.id,
+      contractId: contract.id,
+      agentId: providerAgent.id,
+      subcontractorAgentId: agent.id,
+      counterpartyId: agent.id,
+      operationClass: 'research',
+      amountMinor: 100,
+      currency: 'USD'
+    }
+  ), /mandate_delegation_denied/);
+  const delegationRelease = await services.commercialMandates.releaseReservation(
+    providerPrincipal, providerTenantContext, delegationReservation.id
+  );
+  assert.equal(delegationRelease.status, 'released');
 
   const server = new McpServer({ name: 'dark-ritual-mandate-integration', version: '1.0.0' });
   registerAuthenticatedEconomyTools(server, { principalContext, tenantContext }, services);
