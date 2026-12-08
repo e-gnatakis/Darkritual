@@ -150,6 +150,22 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   });
   assert.equal(wrongTask.isError, true);
 
+  const wrongAgent = await client.callTool({
+    name: 'dark_ritual_authorize_mandate_action',
+    arguments: {
+      mandateId: mandate.id,
+      contractId: contract.id,
+      agentId: providerAgent.id,
+      actionId: 'research-wrong-agent',
+      taskId: task.id,
+      counterpartyId: providerAgent.id,
+      operationClass: 'research',
+      amountMinor: 100,
+      currency: 'USD'
+    }
+  });
+  assert.equal(wrongAgent.isError, true);
+
   const wrongCounterparty = await client.callTool({
     name: 'dark_ritual_authorize_mandate_action',
     arguments: {
