@@ -16,6 +16,37 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function createKeyLifecycle(key, errorCode) {
+  let disposed = false;
+  let active = 0;
+  let resolveDrained;
+  let disposal;
+
+  function run(operation) {
+    if (disposed) return Promise.reject(new Error(errorCode));
+    active += 1;
+    return Promise.resolve().then(operation).finally(() => {
+      active -= 1;
+      if (disposed && active === 0) resolveDrained?.();
+    });
+  }
+
+  function dispose() {
+    if (!disposal) {
+      disposed = true;
+      disposal = (async () => {
+        if (active > 0) {
+          await new Promise(resolve => { resolveDrained = resolve; });
+        }
+        key.fill(0);
+      })();
+    }
+    return disposal;
+  }
+
+  return Object.freeze({ run, dispose });
+}
+
 function evaluateGuard(guard, guardStreams, allEvents) {
   if (guard === undefined && guardStreams === undefined) return;
   if (typeof guard !== 'function' || !Array.isArray(guardStreams) ||
@@ -130,8 +161,9 @@ export function createPostgresEventStore({ transaction, encryptionKey, clock = (
     throw new TypeError('invalid_postgres_event_store_configuration');
   }
   const key = Buffer.from(encryptionKey);
+  const lifecycle = createKeyLifecycle(key, 'postgres_event_store_disposed');
 
-  return Object.freeze({
+  const operations = {
     async append(input) {
       validateEventInput(input);
       const { streamId, expectedVersion, type, actor, correlationId, causationId, payload, guard, guardStreams } = input;
@@ -230,6 +262,12 @@ export function createPostgresEventStore({ transaction, encryptionKey, clock = (
         return version;
       });
     }
+  };
+  return Object.freeze({
+    ...Object.fromEntries(Object.entries(operations).map(([name, operation]) => [
+      name, (...args) => lifecycle.run(() => operation(...args))
+    ])),
+    dispose: lifecycle.dispose
   });
 }
 
