@@ -130,7 +130,7 @@ test('serializes concurrent reservations so the aggregate commercial budget cann
 
 test('enforces operation, counterparty, currency and per-action limits', async t => {
   const f = await fixture(t);
-  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput());
+  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({ agentId: f.agent.id }));
   const cases = [
     { operationClass: 'withdraw' },
     { counterpartyId: 'unknown-counterparty' },
@@ -155,6 +155,7 @@ test('enforces operation, counterparty, currency and per-action limits', async t
 test('enforces one-level subcontractor allowlist and parent task budget aggregation', async t => {
   const f = await fixture(t);
   const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({
+    agentId: f.agent.id,
     maxPerActionMinor: 60,
     maxPerTaskMinor: 70
   }));
@@ -189,7 +190,7 @@ test('enforces one-level subcontractor allowlist and parent task budget aggregat
 
 test('revocation blocks new reservations and usage commitment but permits release', async t => {
   const f = await fixture(t);
-  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput());
+  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({ agentId: f.agent.id }));
   const reservation = await f.service.authorizeAndReserve(
     f.principal, f.tenantContext, reservationInput(mandate.id)
   );
@@ -215,7 +216,7 @@ test('rejects tenant capability mismatch and malformed budget hierarchies', asyn
   const f = await fixture(t);
   const otherTenant = await f.tenantAccess.createTenant(f.principal, 'Other Mandate Team');
   const otherScope = await f.tenantAccess.getTenantContext(f.principal, otherTenant.id);
-  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput());
+  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({ agentId: f.agent.id }));
   await assert.rejects(
     f.service.getMandate(f.principal, otherScope, mandate.id),
     /mandate_not_found/
