@@ -213,7 +213,7 @@ export function createOidcBrowserSession({
     // principal-context derives this opaque ID from the verified issuer and subject.
     // Bind the independently verified ID token to that exact access-token identity.
     const expectedPrincipalId = 'prn_' + createHash('sha256')
-      .update(issuer, 'utf8').update('\\0', 'utf8').update(idClaims.sub, 'utf8')
+      .update(issuer, 'utf8').update(Buffer.from([0])).update(idClaims.sub, 'utf8')
       .digest('hex');
     if (principal.id !== expectedPrincipalId) throw new Error('oidc_token_subject_mismatch');
     const sessionNow = clock();
