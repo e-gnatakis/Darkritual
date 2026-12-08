@@ -338,6 +338,22 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   assert.equal(replayedReservation.id, gatedExecution.mandateReservationId);
   assert.equal(replayedReservation.status, 'committed');
 
+  const conflictingReplay = await client.callTool({
+    name: 'dark_ritual_authorize_mandate_action',
+    arguments: {
+      mandateId: mandate.id,
+      contractId: contract.id,
+      agentId: agent.id,
+      actionId: 'gate-spend-action-001',
+      taskId: task.id,
+      counterpartyId: providerAgent.id,
+      operationClass: 'research',
+      amountMinor: 75,
+      currency: 'EUR'
+    }
+  });
+  assert.equal(conflictingReplay.isError, true);
+
   const deniedReservation = await client.callTool({
     name: 'dark_ritual_authorize_mandate_action',
     arguments: {
