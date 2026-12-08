@@ -12,7 +12,8 @@ The following work exists on `architecture/ritual-native-agent-economy`, not on 
 - [x] Add tenant-scoped commercial mandates with budget limits, operation/counterparty allowlists, revocation and one-level subcontract policy.
 - [x] Compose mandates into the authenticated runtime and expose tenant-scoped MCP tools.
 - [x] Bind MCP mandate reservations to an accepted commercial task/contract and re-check customer, tenant, provider, currency, price ceiling, task lifecycle and agent ownership under the event-store lock.
-- [ ] Connect mandate reservations to a trusted execution boundary and durable cross-process authorization/usage reconciliation.
+- [x] Add an optional trusted TaskExecutionGate callback that reserves commercial mandate budget before spend execution, requires a stable action ID, returns the reservation ID and retains reservations when executor outcome is unknown.
+- [ ] Wire the authorizer into a real authenticated execution host with trusted mandate/counterparty resolution and durable commit/release reconciliation.
 - [ ] Integrate verified Ritual job/receipt/attestation observations into Work Passport v2 exports; no real Ritual execution is currently claimed.
 - [ ] Build agent-to-agent contracting, delegation, child-task accounting and parent-task reconciliation.
 - [ ] Complete live read-only verification of deployed Ritual contracts and their ABIs/configuration.
@@ -80,7 +81,7 @@ The visual direction is now represented by a static local preview on `main`. Thi
 ## Phase 3 — Agent orchestration and service assurance
 
 - [ ] Persist and authenticate task-scoped capabilities, enforce them immediately before runtime tool calls, and propagate expiry/revocation.
-- [ ] Bind spend decisions to atomic ledger reservations and enforce human approval for spend/delegation.
+- [ ] Bind spend decisions to contract-scoped mandate reservations at a real authenticated execution host; require explicit approval for spend not covered by a valid mandate and for delegation until the delegation workflow is integrated.
 - [ ] Add one-level subcontracting with strict child budgets, deadlines and data boundaries.
 - [ ] Add isolated execution workspaces and safe handling of untrusted repositories, documents, URLs and tool output.
 - [ ] Add evidence validation adapters and human review where correctness is consequential.
