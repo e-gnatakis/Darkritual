@@ -4,6 +4,13 @@ on:
   pull_request:
 permissions:
   contents: read
+
+# Push and pull_request events for the same branch share one CI slot.
+# New commits supersede stale runs instead of filling the runner queue.
+concurrency:
+  group: dark-ritual-ci-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest
