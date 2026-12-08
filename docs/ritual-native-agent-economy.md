@@ -250,6 +250,8 @@ Verified from the repository at the time this document was authored:
 - The task execution gate explicitly states that it is an in-process policy primitive, not a sandbox or production execution runtime.
 - The simulated escrow ledger is not real asset custody or settlement.
 
+Ritual's official overview also presents AgentWorld/shared-world environments for multi-agent interaction and evaluation. Treat this as a protocol/platform capability to investigate for agent-to-agent coordination experiments, not as evidence that a generic, production-ready messaging or commercial-contract protocol is available. DARK RITUAL's agreements, counterparty permissions, task delegation and dispute lifecycle remain application responsibilities.
+
 Open questions to resolve from current deployed artifacts and official docs before write integration:
 
 - Exact current factory and registry ABIs, proxy implementations and deployed bytecode.
