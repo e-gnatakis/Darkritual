@@ -139,6 +139,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: {
       mandateId: mandate.id,
       contractId: contract.id,
+      agentId: agent.id,
       actionId: 'research-wrong-task',
       taskId: 'unrelated-task-001',
       counterpartyId: providerAgent.id,
@@ -154,6 +155,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: {
       mandateId: mandate.id,
       contractId: contract.id,
+      agentId: agent.id,
       actionId: 'research-wrong-party',
       taskId: task.id,
       counterpartyId: 'other-provider-agent',
@@ -169,6 +171,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: {
       mandateId: mandate.id,
       contractId: contract.id,
+      agentId: agent.id,
       actionId: 'research-over-price',
       taskId: task.id,
       counterpartyId: providerAgent.id,
@@ -224,6 +227,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: {
       mandateId: mandate.id,
       contractId: contract.id,
+      agentId: agent.id,
       actionId: 'research-action-release',
       taskId: task.id,
       counterpartyId: providerAgent.id,
