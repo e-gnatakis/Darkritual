@@ -1,78 +1,46 @@
 # DARK RITUAL security test matrix
 
-**Scope:** local repository prototype and GitHub Actions CI.  
-**Assessment type:** source review plus automated adversarial regression tests.  
-**Not performed:** external penetration test, smart-contract audit, live-agent runtime test or production infrastructure assessment.
+**Last reviewed:** 2026-12-08  
+**Assessment ref:** `integration/phase-one-hardening` at `faeb26553b23bd40596b36dd442f3ece7a8568ac`  
+**Comparison baseline:** `main` at `ed6fe867b3efbfcf303c7aca1c8449e3ee1bb09f`; PR #63 candidate at `0bc6fde649983ddc6baff36be55fd73ee1ca3a1c`  
+**Assessment type:** source review, regression tests, GitHub Actions CI, PostgreSQL integration, browser E2E and CodeQL execution.  
+**Not performed:** independent penetration test, external security audit, production deployment, live-agent runtime test, on-chain transaction test or real-funds test.
 
-## How to read this matrix
+This matrix describes the Phase One integration candidate, not the current `main` branch. Passing CI does not prove a production security boundary unless the test exercises that boundary.
 
-- **Tested locally in CI:** a deterministic test exercises the behavior against disposable local fixtures.
-- **Partially covered:** a subset of the attack surface is tested, but the complete production control does not exist.
-- **Not testable here:** the feature or target is not implemented/deployed. This is an explicit release blocker, not a pass.
+| Area | Threat / failure mode | Current implementation and evidence | Status |
+| --- | --- | --- | --- |
+| OIDC ID-token validation | Missing expiry, expired token, issuer/audience mismatch, nonce replay, token-subject substitution | ID token now requires a future `exp`; issuer is checked explicitly; `jose` validates signature, issuer, audience, algorithm and nonce; ID-token issuer/subject is bound to the access-token principal ID. Negative tests cover missing/expired `exp` and cross-token subject mismatch. | Regression-tested; external IdP and production callback deployment not independently verified |
+| Tenant authorization | Forged tenant ID, stale membership, cross-tenant read/write, revocation race | Tenant contexts are branded capabilities. Domain services pass `createTenantMutationGuard()` with `guardStreams`; JSONL evaluates under its exclusive lock and PostgreSQL evaluates under transaction-scoped stream locks. Concurrent append-versus-revocation test verifies the ordering invariant. | Application-level boundary regression-tested; database RLS remains absent |
+| Ledger privacy | Counterparty principal IDs, tenant IDs or internal account names leak in tenant statements | Tenant transaction projections remove principal IDs, remove a non-local `tenantId`, reduce participant tenant IDs to the caller's tenant and mask counterparty account names. Customer/provider assertions cover both sides. | Regression-tested |
+| PostgreSQL tenant isolation | Direct SQL bypasses application authorization or pooled connection retains tenant context | Shared PostgreSQL tables are still protected by application-layer authorization only. No tenant RLS policies or separate tenant DB roles have been established. | Not secured at database layer; production blocker |
+| PostgreSQL event store | Ciphertext tampering, concurrent version conflict, transaction rollback, key disposal | AES-256-GCM event encryption; stream locks and transaction helper; ciphertext tampering test; disposal blocks new operations, waits for in-flight work and zeroes the store-owned key buffer. PostgreSQL integration job passes. | Covered for existing cases; stream-continuity checks and append-only DB privileges remain incomplete |
+| OIDC session store | Session/token disclosure, tampering, key retention after shutdown | Session payloads are encrypted; opaque lookup hashes are used; tamper tests exist; disposal waits for in-flight operations and zeroes the store-owned key buffer. | Regression-tested; JavaScript zeroization is best-effort only |
+| JSONL event store | Concurrent writers, partial append, process crash, stale lock, corruption, disk full | Exclusive `wx` lock file, per-instance operation queue, fsync, per-stream version continuity and fail-closed malformed-history handling. Existing stale locks fail closed. Cross-process fault injection, partial-tail recovery, crash recovery and disk-full tests are not complete. No automatic truncation is performed. | Partially covered; reliability blocker |
+| MCP request lifecycle | Client disconnect while authentication is pending, cancellation propagation | PR #59 cancellation implementation and request-scope test are already present in the selected candidate with matching file blob identities. | CI-tested |
+| MCP and browser API authorization | Missing authentication, tenant mismatch, route bypass, excessive requests, inconsistent errors | Authenticated browser routes and MCP tools use principal/tenant context and input schemas. A complete per-route security matrix, rate limiting, tenant quotas, request cancellation across every route, and consistent error classification are not complete. | Partially covered; production blocker |
+| SSRF / DNS rebinding | User-controlled URL resolves to private IP, redirects to metadata endpoint, or changes after validation | HTTP host allow-list and DNS-rebinding protections exist for the stateless MCP transport. The general URL helper is not a controlled egress gateway; runtime DNS pinning, redirect policy and egress firewall are not established. | Not fully secured; production blocker |
+| Secret leakage | Secret accidentally appears in source, logs or exports | Repository policy forbids secret commits; Work Passport tests cover selected sensitive-field projections. No verified secret-scanning workflow/result is recorded in this assessment. | Partially covered; scanner status unverified |
+| Dependency compromise | Vulnerable package or malicious install script | `npm ci --ignore-scripts` uses the committed lockfile; `pg@8.16.3` is a declared production dependency; CI runs `npm audit --audit-level=high`. Latest verified run reported zero vulnerabilities. | CI verified; no SBOM/provenance/signing evidence |
+| Static code vulnerabilities | Injection, unsafe flows, insecure API patterns | CodeQL JavaScript and GitHub Actions analysis completed successfully on the integration head; run `47954083612`. Individual alert count and findings have not been independently reviewed through repository Security alerts. | Scan execution verified; alert triage pending |
+| Execution isolation | Agent escapes filesystem, shell, browser or network limits; usage overrun | Current task execution gate is an in-process/injected executor and policy prototype. It is not a sandbox and has no enforced filesystem/network isolation or durable atomic usage reservation. | Not secured; real execution prohibited |
+| Financial operations | Double spend, unauthorized settlement, custody loss, real asset movement | Accounting remains simulated. No real deposits, withdrawals, custody, signing or on-chain settlement are enabled. | No real financial operations; production financial controls absent |
+| Production bootstrap | Missing driver, wrong schema, exposed listener, abrupt shutdown | Locked `pg` dependency, executable `start:production`, explicit `migrate:production`, startup health/migration checks, loopback listener default and awaited store/Pool shutdown are implemented. CI verifies install, PostgreSQL migrations/stores and browser E2E. TLS-enabled production-role bootstrap has not been demonstrated end-to-end. | Controlled bootstrap implemented; deployment not approved |
+| Operations and recovery | Lost keys, unrecoverable backups, undetected incidents, untested restore | Key disposal and an operator migration procedure are documented. Backup/restore drills, RPO/RTO, key rotation/recovery, monitoring, alerting, on-call and incident response remain absent. | Not production-ready |
+| Repository governance | Unreviewed code lands on main or required CI is bypassed | Main was verified unprotected with no repository rulesets and no required status checks. Available GitHub connector can inspect but cannot configure branch protection/rulesets. | Governance blocker; owner must configure GitHub settings |
 
-## Attack and abuse coverage
+## Latest verification evidence
 
-| Threat class | Attack scenario | Current control / test | Assessment |
-|---|---|---|---|
-| Object/accessor abuse | Getter, proxy, symbol, inherited property, custom prototype | Execution gate and canonical idempotency parser reject hostile shapes | Tested |
-| Prototype pollution | Dangerous property names in canonical request objects | Canonical serializer rejects prototype-sensitive keys and non-plain objects | Tested |
-| Cyclic / malformed serialization | Cycles, sparse arrays, functions, BigInt, undefined, NaN, Infinity | Strict canonical JSON serialization rejects unsupported values without invoking getters | Tested |
-| Replay / duplicate command | Reuse an idempotency key with changed payload or command | SHA-256 canonical request hash and conflict detection | Tested |
-| Cross-principal access / IDOR | Read another customer's task, provider offer or private history | Principal-scoped reads and history filter regression tests | Tested for local model |
-| Race / TOCTOU | Two providers accept competing offers; duplicate reservations or settlement | Exclusive event-store transaction and ledger state-transition tests | Tested for local single-host model |
-| Event journal tampering | Corrupt JSON, stream-version gaps, symlink redirection | Fail-closed journal parser, no-follow file opens, symlink and stale-lock tests | Tested on CI Linux |
-| Stale lock denial of service | Crash leaves exclusive lock file | Store fails closed; explicit test verifies no silent recovery | Tested; manual operator recovery remains |
-| Path traversal | Encoded traversal and symlink escape from static root | Decode once, resolve and realpath confinement, symlink test | Tested |
-| Hidden-file disclosure | Request dotfiles placed in web root | Dotfile path segments are denied | Tested |
-| Static-file memory exhaustion | Request oversized local asset | 5 MiB static asset cap and regression test | Tested |
-| HTTP method abuse | POST/HEAD to unsupported endpoints | Method allowlist and method tests | Tested |
-| Malformed URL encoding | Invalid percent-encoding in path | Controlled 400 response test | Tested |
-| RPC endpoint substitution | Custom host, HTTP, credentials, query, redirect | Exact Ritual HTTPS endpoint allowlist and redirect:error | Tested |
-| RPC response spoofing | Mismatched JSON-RPC ID, wrong chain ID, malformed quantity/bytecode | Response envelope validation and chain ID checks | Tested |
-| RPC response exhaustion | Oversized content-length or streaming response | 1 MiB response cap with stream cancellation | Tested |
-| RPC write abuse | Attempt transaction submission or signing | Only three read methods are allowlisted; no signing API exists | Tested at API surface |
-| Economic arithmetic | Negative, unsafe integer, excessive spend, duplicate settlement | Integer minor units, balanced entries, budget and state checks | Tested for simulation |
-| Prompt injection | Hostile text in briefs, repositories, pages or agent output | External content is documented as untrusted; no production LLM execution runtime exists | Partially covered / runtime absent |
-| SSRF / DNS rebinding | Public hostname resolves to private IP or redirects to metadata endpoint | URL helper is syntax-only; no DNS pinning or egress gateway exists | Not secured; production blocker |
-| Secret leakage | Secret accidentally appears in source, logs or exports | Repository policy forbids it; no automated secret scanner result yet | Partially covered |
-| Dependency compromise | Vulnerable package or malicious install script | CI uses committed package-lock.json with npm ci, .npmrc disables install scripts by default, and npm audit --omit=dev --audit-level=high passed with 0 reported production vulnerabilities on the PR #35 merge commit | Production dependency audit verified; development dependencies are not covered by this specific audit command |
-| Static code vulnerabilities | Injection, unsafe flows, insecure API patterns | Pinned CodeQL v4 security-extended workflow completed successfully on the PR #35 merge commit and uploaded SARIF for JavaScript/TypeScript and GitHub Actions; individual alert count and findings have not yet been reviewed | Scan execution and SARIF upload verified; finding triage pending |
-| Remote authentication / tenant isolation | Spoofed principal, stolen session, cross-tenant API access | No hosted HTTP API or production authentication exists | Not testable; production blocker |
-| Runtime escape / tool abuse | Agent escapes filesystem, shell, browser or network limits | No isolated agent execution runtime exists | Not testable; production blocker |
-| Ritual contract exploit | Forged identity, replayed callback, incorrect attestation, contract bug | Current adapter is read-only; no live Ritual execution/settlement integration | Not testable; integration blocker |
-| TEE compromise / side channel | Host, firmware, side-channel or attestation verification failure | No production TEE workload is deployed | Not testable |
-| Swarm collusion / Sybil attack | Coordinated fake agents, wash work, reputation manipulation | Admission is local verifier-injected and no public remote identity registry exists | Partially covered / production blocker |
-| Long-horizon autonomous misuse | Agent gradually expands scope, persists or delegates beyond authority | Capability manifest and execution gate are prototypes, not connected to a runtime | Partially covered / production blocker |
-| Quantum cryptanalysis | Future compromise of classical signatures/key exchange | No quantum-resistant protocol is implemented or claimed | Not testable; crypto-agility research required |
+Integration head: `faeb26553b23bd40596b36dd442f3ece7a8568ac`
 
-## Reproducible verification
+- CI run: [47954083624](https://github.com/e-gnatakis/Darkritual/actions/runs/47954083624) — unit tests, syntax checks, full dependency audit, PostgreSQL integration and browser E2E all succeeded.
+- Test output: 296 tests, 295 passed, 0 failed, 1 skipped.
+- Dependency audit: `npm audit --audit-level=high` reported 0 vulnerabilities.
+- CodeQL run: [47954083612](https://github.com/e-gnatakis/Darkritual/actions/runs/47954083612) — JavaScript and GitHub Actions analysis succeeded.
+- These are GitHub-hosted CI results. They are not represented as local execution.
 
-Run in CI on the feature branch:
-- npm test
-- npm run check
-- npm audit --omit=dev --audit-level=high
-- CodeQL security-extended analysis for JavaScript/TypeScript and GitHub Actions
+## Release verdict
 
-Tests use synthetic data, temporary directories and injected RPC responses. No third-party system, Ritual endpoint, wallet, user account or real asset is attacked.
+**Phase One engineering baseline: NO-GO for closure at this point.** Critical auth/key-lifecycle/tenant-statement findings have received remediation, but event-store crash recovery, full API inventory/abuse controls, database-level tenant isolation and governance remain open.
 
-## Required professional assessment before public production
-
-1. Independent penetration test of authenticated APIs, tenant isolation, session handling, runtime sandbox and network egress.
-2. Independent review of all capability enforcement and revocation paths against the actual agent runtime.
-3. Smart-contract audit before any real escrow, wallet or settlement feature.
-4. Ritual integration review covering chain ID, deployed contract addresses, callback authenticity, replay protection, attestation verification and key management.
-5. Privacy review and threat-led testing of storage, memory, deletion, backups and TEE boundaries.
-6. Load/chaos testing of the production database, queues, rate limits, recovery and incident controls.
-
-No checklist can guarantee discovery of unknown or future vulnerabilities. This matrix records tested behavior and known gaps; it is not a security certification.
-
-
-## Review note: open dashboard PR #13 (2026-12-04)
-
-PR #13 is not merged and GitHub reports the branch as not mergeable against current `main`. Its head is based on pre-hardening commit `f6f4038`, before PRs #32–#35. The current branch must not be merged as-is.
-
-The dashboard server serializes the result of `listOpenTasks()`, agent records, service listings and recent event actors directly into `/api/state`. In the PR's base revision, `listOpenTasks()` returns full task objects, including customer principal IDs, private descriptions and full acceptance criteria. Agent and listing records also contain operator/provider principal IDs, and recent events expose actor IDs. The local bearer token is a local access boundary; it does not make disclosure of unnecessary private fields safe.
-
-Before integration, rebase or port the dashboard onto current `main`, use the current public task projection, explicitly whitelist response fields, omit principal identifiers and raw private task terms, avoid returning internal error messages, and add regression tests proving private fields are absent. The existing dashboard test verifies token gating and a basic state response but does not test data minimization or private-field leakage.
-
-This is a blocking privacy review finding, not evidence of a remote exploit. The dashboard remains local-only and must not be exposed through a tunnel, reverse proxy or public network.
+**Production readiness: NO-GO.** No production deployment, real execution or real financial operation is authorized by this assessment.
