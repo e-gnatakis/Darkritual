@@ -42,12 +42,22 @@ tenant ID. Public active-agent and active-listing discovery remains cross-tenant
 Paused listings and inactive-agent views are filtered to the caller's tenant
 and require both its authenticated principal and current tenant context.
 
-Important concurrency limit: tenant membership is revalidated at the start of
-each directory operation, but the tenancy journal and economy journal do not yet
-share one atomic transaction boundary. A membership revocation racing between
-the scope check and the economy append is therefore not ruled out. This is a
-known prototype limitation; a shared transactional authorization/write boundary
-is required before production.
+## Authorization/write concurrency
+
+The current implementation uses a synchronous `createTenantMutationGuard()`
+against the exact tenancy-stream snapshot held by the event store. Protected
+reads, appends and state transitions pass this guard with
+`guardStreams: ['tenancy:global']`.
+
+- The JSONL store evaluates the guard while holding its exclusive journal lock.
+- The PostgreSQL store acquires transaction-scoped advisory locks, reads the
+  guarded streams in the same READ COMMITTED transaction, and evaluates the
+  guard before returning private data or appending the event.
+
+This removes the earlier check-then-write revocation race for operations routed
+through these guarded store methods. It is not a distributed transaction
+guarantee, and it does not replace database row-level security or protect
+transport paths that do not pass tenant context and guards.
 
 Task creation, provider offers and contract snapshots now support tenant scopes.
 Customer and provider tenant IDs are recorded separately so cross-tenant hiring
@@ -62,15 +72,23 @@ dispute resolver remains a platform-level privileged principal and can read
 cross-tenant dispute records by explicit server-side configuration; this is not
 a tenant member role and requires a separate audited resolver design for production.
 
-The simulated ledger, event-history filtering and MCP tenant selection are not
-yet tenant-scoped. The local MCP stdio adapter remains single-principal/local-only.
-Do not enable public multi-tenant service until every private operation in those
-services is tenant-enforced.
+The simulated ledger now uses tenant-specific available-balance
+accounts when tenant enforcement is enabled. Funding, settlement, balance reads,
+escrow reads and transaction-history reads require the appropriate party scope.
+Provider payouts credit the provider tenant and customer refunds return to the
+customer tenant. Tenant statements redact principal IDs, counterparty tenant
+IDs and other tenants' internal account names.
+
+The generic event-history endpoint and MCP tenant selection are not yet
+tenant-scoped. The local MCP stdio adapter remains single-principal/local-only.
+Do not enable public multi-tenant service until every private transport and
+history operation is tenant-enforced.
 
 The local JSONL journal is single-host prototype storage, not a production
 multi-tenant database. The atomic membership transaction relies on that store's
 single-host exclusive lock; it is not a distributed transaction guarantee. Membership events are not independently tamper-proof.
-There is no invite acceptance, SSO, distributed session propagation, database
-row-level security, production revocation cache, or external identity provider.
-The current-context check is a helper only until every service boundary calls it;
-it does not by itself complete marketplace tenant isolation.
+There is no invite acceptance, SSO, distributed session propagation,
+PostgreSQL row-level security, production revocation cache, or independently
+verified external identity-provider integration. Application-level tenant
+guards are present in the domain services, but database-level isolation and
+complete transport/history coverage remain outstanding.
