@@ -67,6 +67,23 @@ function project(events) {
   return { mandates, reservations };
 }
 
+function findAgent(events, agentId) {
+  let agent = null;
+  for (const event of events ?? []) {
+    const data = event.payload;
+    if (event.type === 'agent.registered' && data.agent?.id === agentId) {
+      agent = data.agent;
+    } else if (event.type === 'agent.activated' && data.agentId === agentId && agent) {
+      agent = { ...agent, status: 'active' };
+    } else if (event.type === 'agent.suspended' && data.agentId === agentId && agent) {
+      agent = { ...agent, status: 'suspended' };
+    } else if (event.type === 'agent.revoked' && data.agentId === agentId && agent) {
+      agent = { ...agent, status: 'revoked' };
+    }
+  }
+  return agent;
+}
+
 function activeUsage(reservations, mandateId) {
   return [...reservations.values()].filter(item =>
     item.mandateId === mandateId && ['reserved', 'committed'].includes(item.status)
@@ -164,12 +181,21 @@ export class CommercialMandateService {
       createdAt: now.toISOString()
     });
 
+    const mandateGuard = snapshot => {
+      guard(snapshot);
+      const agent = findAgent(snapshot?.['economy:global'], mandate.agentId);
+      if (!agent || agent.status !== 'active' ||
+          agent.operatorPrincipalId !== principal.id ||
+          agent.tenantId !== scope.tenantId) {
+        throw new Error('mandate_agent_not_owned_or_active');
+      }
+    };
     await this.#store.transact({
       streamId: STREAM_ID,
       type: 'mandate.created',
       actor: principal,
-      guard,
-      guardStreams: ['tenancy:global'],
+      guard: mandateGuard,
+      guardStreams: ['tenancy:global', 'economy:global'],
       decide: () => ({ append: true, payload: { mandate }, value: mandate })
     });
     return structuredClone(mandate);
