@@ -134,6 +134,51 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   assert.equal(mandate.status, 'active');
   assert.equal(mandate.agentId, agent.id);
 
+  const wrongTask = await client.callTool({
+    name: 'dark_ritual_authorize_mandate_action',
+    arguments: {
+      mandateId: mandate.id,
+      contractId: contract.id,
+      actionId: 'research-wrong-task',
+      taskId: 'unrelated-task-001',
+      counterpartyId: providerAgent.id,
+      operationClass: 'research',
+      amountMinor: 100,
+      currency: 'USD'
+    }
+  });
+  assert.equal(wrongTask.isError, true);
+
+  const wrongCounterparty = await client.callTool({
+    name: 'dark_ritual_authorize_mandate_action',
+    arguments: {
+      mandateId: mandate.id,
+      contractId: contract.id,
+      actionId: 'research-wrong-party',
+      taskId: task.id,
+      counterpartyId: 'other-provider-agent',
+      operationClass: 'research',
+      amountMinor: 100,
+      currency: 'USD'
+    }
+  });
+  assert.equal(wrongCounterparty.isError, true);
+
+  const overContractPrice = await client.callTool({
+    name: 'dark_ritual_authorize_mandate_action',
+    arguments: {
+      mandateId: mandate.id,
+      contractId: contract.id,
+      actionId: 'research-over-price',
+      taskId: task.id,
+      counterpartyId: providerAgent.id,
+      operationClass: 'research',
+      amountMinor: 301,
+      currency: 'USD'
+    }
+  });
+  assert.equal(overContractPrice.isError, true);
+
   const reserveResult = await client.callTool({
     name: 'dark_ritual_authorize_mandate_action',
     arguments: {
