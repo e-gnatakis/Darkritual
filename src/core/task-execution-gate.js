@@ -200,7 +200,12 @@ export class TaskExecutionGate {
       } catch {
         return { status: 'denied', reason: 'mandate_authorization_unavailable' };
       }
-      const reservation = readPlainDataObject(authorization, new Set(['status', 'reservationId']));
+      let reservation;
+      try {
+        reservation = readPlainDataObject(authorization, new Set(['status', 'reservationId']));
+      } catch {
+        return { status: 'denied', reason: 'mandate_authorization_denied' };
+      }
       if (!reservation || reservation.status !== 'reserved' ||
           typeof reservation.reservationId !== 'string' ||
           !IDENTIFIER_PATTERN.test(reservation.reservationId)) {
