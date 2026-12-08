@@ -13,7 +13,8 @@ The following work exists on `architecture/ritual-native-agent-economy`, not on 
 - [x] Compose mandates into the authenticated runtime and expose tenant-scoped MCP tools.
 - [x] Bind MCP mandate reservations to an accepted commercial task/contract and re-check customer, tenant, provider, currency, price ceiling, task lifecycle and agent ownership under the event-store lock.
 - [x] Add an optional trusted TaskExecutionGate callback that reserves commercial mandate budget before spend execution, requires a stable action ID, returns the reservation ID and retains reservations when executor outcome is unknown.
-- [ ] Wire the authorizer into a real authenticated execution host with trusted mandate/counterparty resolution and durable commit/release reconciliation.
+- [x] Expose `createAuthenticatedTaskExecutionGate` to compose that callback with authenticated tenant services and a trusted mandate/counterparty resolver.
+- [ ] Connect the in-process gate to an isolated agent runtime and implement durable commit/release reconciliation with independently checked evidence.
 - [ ] Integrate verified Ritual job/receipt/attestation observations into Work Passport v2 exports; no real Ritual execution is currently claimed.
 - [ ] Build agent-to-agent contracting, delegation, child-task accounting and parent-task reconciliation.
 - [ ] Complete live read-only verification of deployed Ritual contracts and their ABIs/configuration.
