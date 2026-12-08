@@ -91,7 +91,8 @@ function normalizeAction(action) {
  * decisions never call it.
  *
  * This is an in-process primitive, not a sandbox, durable authorization service,
- * atomic spending ledger, SSRF-safe HTTP client or production execution runtime.
+ * production execution runtime. Mandate reservations are not auto-finalized: the host
+ * must reconcile evidence and commit/release them after the execution outcome is known.
  */
 export class TaskExecutionGate {
   constructor({ loadManifest, authorizeAgent, loadUsage, executor, authorizeMandateAction = null, clock = () => new Date() } = {}) {
