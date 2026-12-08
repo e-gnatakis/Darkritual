@@ -202,6 +202,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     name: 'dark_ritual_authorize_mandate_action',
     arguments: {
       mandateId: mandate.id,
+      agentId: agent.id,
       actionId: 'research-action-001',
       taskId: task.id,
       contractId: contract.id,
@@ -270,6 +271,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     name: 'dark_ritual_authorize_mandate_action',
     arguments: {
       mandateId: mandate.id,
+      agentId: agent.id,
       actionId: 'research-action-002',
       taskId: task.id,
       contractId: contract.id,
