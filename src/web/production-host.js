@@ -56,7 +56,7 @@ export async function startProductionWebHost({
   Pool,
   createConfiguredWebServerImpl = createConfiguredWebServer,
   verifyMigrations = verifyPostgresMigrations,
-  host = '0.0.0.0',
+  host = '127.0.0.1',
   rootDir
 } = {}) {
   if (typeof Pool !== 'function') throw new TypeError('production_postgres_driver_required');
