@@ -241,6 +241,9 @@ export class RitualReadOnlyClient {
       throw new RitualRpcError('invalid_block_response', 'Ritual RPC returned an invalid block');
     }
     const number = parseQuantity(block.number, 'invalid_block_response');
+    if (blockTag !== 'latest' && number !== parseQuantity(blockTag, 'invalid_block_response')) {
+      throw new RitualRpcError('invalid_block_response', 'Ritual RPC returned a different block than requested');
+    }
     const timestamp = parseQuantity(block.timestamp, 'invalid_block_response');
     return Object.freeze({
       number: number.toString(10),
@@ -265,12 +268,17 @@ export class RitualReadOnlyClient {
       throw new RitualRpcError('invalid_receipt_response', 'Ritual RPC returned an invalid transaction receipt');
     }
     const blockNumber = parseQuantity(receipt.blockNumber, 'invalid_receipt_response');
+    const blockHash = receipt.blockHash.toLowerCase();
+    const normalizedLogs = receipt.logs.map(log => normalizeLog(log, transactionHash));
+    if (normalizedLogs.some(log => log.blockNumber !== blockNumber.toString(10) || log.blockHash !== blockHash)) {
+      throw new RitualRpcError('invalid_receipt_response', 'Ritual receipt logs do not match the receipt block');
+    }
     return Object.freeze({
       transactionHash: transactionHash.toLowerCase(),
-      blockHash: receipt.blockHash.toLowerCase(),
+      blockHash,
       blockNumber: blockNumber.toString(10),
       status: receipt.status.toLowerCase() === '0x1' ? 'success' : 'reverted',
-      logs: Object.freeze(receipt.logs.map(log => normalizeLog(log, transactionHash)))
+      logs: Object.freeze(normalizedLogs)
     });
   }
 
@@ -301,7 +309,13 @@ export class RitualReadOnlyClient {
     if (!Array.isArray(logs) || logs.length > MAX_LOG_RESULTS) {
       throw new RitualRpcError('invalid_log_response', 'Ritual RPC returned an invalid log collection');
     }
-    return Object.freeze(logs.map(log => normalizeLog(log)));
+    const normalized = logs.map(log => normalizeLog(log));
+    if (normalized.some(log => log.address !== address.toLowerCase() ||
+        BigInt(log.blockNumber) < from || BigInt(log.blockNumber) > to ||
+        topics.some((topic, index) => topic !== null && log.topics[index] !== topic.toLowerCase()))) {
+      throw new RitualRpcError('invalid_log_response', 'Ritual RPC returned logs outside the requested filter');
+    }
+    return Object.freeze(normalized);
   }
 
   async verifyContractCode(address) {
