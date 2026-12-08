@@ -8,6 +8,7 @@ import { JsonlEventStore } from '../src/core/event-store.js';
 import { TenantAccessControl } from '../src/core/tenant-access-control.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
 import { CommercialMandateService } from '../src/core/commercial-mandates.js';
+import { AgentEconomyDirectory } from '../src/core/agent-economy.js';
 
 async function fixture(t) {
   const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-mandates-'));
@@ -34,11 +35,20 @@ async function fixture(t) {
   });
   const tenant = await tenantAccess.createTenant(principal, 'Mandate Team');
   const tenantContext = await tenantAccess.getTenantContext(principal, tenant.id);
+  const agentDirectory = new AgentEconomyDirectory({
+    eventStore, clock, admissionVerifier: (_agent, proof) => proof === 'test-proof',
+    requireAuthenticatedPrincipalContext: true, tenantAccessControl: tenantAccess
+  });
+  const agent = await agentDirectory.registerAgent(principal, {
+    name: 'Mandate Agent', description: 'Agent used by commercial mandate tests',
+    capabilities: ['research', 'summarize']
+  }, tenantContext);
+  await agentDirectory.activateAgent(principal, agent.id, 'test-proof', tenantContext);
   const service = new CommercialMandateService({
     eventStore, tenantAccessControl: tenantAccess, clock
   });
   return {
-    service, eventStore, principal, tenantAccess, tenant, tenantContext, clock,
+    service, agentDirectory, agent, eventStore, principal, tenantAccess, tenant, tenantContext, clock,
     setNow(value) { now = new Date(value); }
   };
 }
@@ -77,7 +87,7 @@ function reservationInput(mandateId, overrides = {}) {
 
 test('creates a tenant-bound commercial mandate and reserves budget idempotently', async t => {
   const f = await fixture(t);
-  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput());
+  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({ agentId: f.agent.id }));
   assert.equal(mandate.status, 'active');
   assert.equal(mandate.policyVersion, 1);
   assert.equal(mandate.budgetMinor, 100);
@@ -103,6 +113,7 @@ test('creates a tenant-bound commercial mandate and reserves budget idempotently
 test('serializes concurrent reservations so the aggregate commercial budget cannot be exceeded', async t => {
   const f = await fixture(t);
   const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({
+    agentId: f.agent.id,
     maxPerActionMinor: 60,
     maxPerTaskMinor: 100
   }));
@@ -211,7 +222,7 @@ test('rejects tenant capability mismatch and malformed budget hierarchies', asyn
   );
   await assert.rejects(
     f.service.createMandate(f.principal, f.tenantContext,
-      mandateInput({ maxPerActionMinor: 110 })),
+      mandateInput({ agentId: f.agent.id, maxPerActionMinor: 110 })),
     /budget_hierarchy/
   );
 });
@@ -219,6 +230,7 @@ test('rejects tenant capability mismatch and malformed budget hierarchies', asyn
 test('rejects expired mandates before reserving commercial budget', async t => {
   const f = await fixture(t);
   const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({
+    agentId: f.agent.id,
     expiresAt: '2026-12-08T01:00:00.000Z'
   }));
   f.setNow('2026-12-08T01:00:00.000Z');
