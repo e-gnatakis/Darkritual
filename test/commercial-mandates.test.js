@@ -24,7 +24,7 @@ async function fixture(t) {
     verifyCredential: async token => {
       if (token !== 'mandate-owner-credential') throw new Error('unknown_test_credential');
       const iat = Math.floor(clock().getTime() / 1000);
-      return { iss: issuer, sub: 'mandate-owner-subject', aud: audience, iat, exp: iat + 3600 };
+      return { iss: issuer, sub: 'mandate-owner-subject', aud: audience, iat, exp: iat + 86400 * 60 };
     }
   });
   const principal = await auth.authenticateAuthorizationHeader('Bearer mandate-owner-credential');
