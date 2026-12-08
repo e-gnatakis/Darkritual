@@ -59,6 +59,7 @@ function project(events) {
       if (current) reservations.set(current.id, {
         ...current,
         status: event.type === 'mandate.usage_committed' ? 'committed' : 'released',
+        ...(event.type === 'mandate.usage_committed' ? { evidenceTypes: data.evidenceTypes ?? [] } : {}),
         finalizedAt: event.at
       });
     }
@@ -305,18 +306,20 @@ export class CommercialMandateService {
             reservation.principalId !== principal.id) throw new Error('mandate_reservation_not_found');
         if (reservation.status !== 'reserved') throw new Error('mandate_reservation_not_active');
         const mandate = mandates.get(reservation.mandateId);
-        if (type === 'mandate.usage_committed' && mandate?.status !== 'active') {
+        if (!mandate) throw new Error('mandate_not_found');
+        let normalizedEvidenceTypes = [];
+        if (type === 'mandate.usage_committed' && mandate.status !== 'active') {
           throw new Error('mandate_not_active');
         }
         if (type === 'mandate.usage_committed') {
-          const supplied = uniqueStrings(evidenceTypes, OPERATION, 'evidenceTypes', 0, 20);
-          if (mandate.requiredEvidence.some(required => !supplied.includes(required))) {
+          normalizedEvidenceTypes = uniqueStrings(evidenceTypes, OPERATION, 'evidenceTypes', 0, 20);
+          if (mandate.requiredEvidence.some(required => !normalizedEvidenceTypes.includes(required))) {
             throw new Error('mandate_required_evidence_missing');
           }
         }
         return {
           append: true,
-          payload: { reservationId, ...(type === 'mandate.usage_committed' ? { evidenceTypes } : {}) },
+          payload: { reservationId, ...(type === 'mandate.usage_committed' ? { evidenceTypes: normalizedEvidenceTypes } : {}) },
           value: { reservationId, status: type === 'mandate.usage_committed' ? 'committed' : 'released' }
         };
       }
