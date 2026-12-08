@@ -21,6 +21,7 @@ async function fixture(t) {
     expectedIssuer: issuer,
     expectedAudience: audience,
     clock,
+    maxTokenLifetimeSeconds: 86400,
     verifyCredential: async token => {
       if (token !== 'mandate-owner-credential') throw new Error('unknown_test_credential');
       const iat = Math.floor(clock().getTime() / 1000);
@@ -211,8 +212,10 @@ test('rejects tenant capability mismatch and malformed budget hierarchies', asyn
 
 test('rejects expired mandates before reserving commercial budget', async t => {
   const f = await fixture(t);
-  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput());
-  f.setNow('2026-12-09T00:00:00.000Z');
+  const mandate = await f.service.createMandate(f.principal, f.tenantContext, mandateInput({
+    expiresAt: '2026-12-08T01:00:00.000Z'
+  }));
+  f.setNow('2026-12-08T01:00:00.000Z');
   await assert.rejects(
     f.service.authorizeAndReserve(f.principal, f.tenantContext,
       reservationInput(mandate.id)),
