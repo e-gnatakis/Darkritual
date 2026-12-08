@@ -9,6 +9,21 @@
 
 This page records what is present on the default branch. It deliberately separates implemented local behavior from production readiness and from work that remains in open branches or pull requests.
 
+## Active architecture candidate — PR #66 (not merged)
+
+**Branch:** `architecture/ritual-native-agent-economy`  
+**Base:** `integration/phase-one-hardening`  
+**PR:** [#66 — Ritual-native agent economy architecture](https://github.com/e-gnatakis/Darkritual/pull/66)  
+**Release status:** Draft; not merged to `main`; not deployed.
+
+The candidate branch adds a Ritual-native architecture baseline, a versioned read-only Ritual RPC/deployment inspection layer, Work Passport v2 evidence primitives, and an event-sourced commercial mandate service. The mandate service is now composed into the authenticated runtime and exposed through tenant-scoped MCP tools for mandate creation, inspection, revocation, action reservation, usage commitment and reservation release.
+
+Contract-bound mandate reservations validate the selected commercial task and accepted contract against the locked event-store snapshot: customer principal and tenant, provider counterparty, contract currency and price ceiling, task lifecycle, and continued ownership/active status of the mandated agent. This is commercial authorization and accounting only—not wallet authorization, actual funding, execution isolation, payment or Ritual settlement.
+
+The candidate adds an authenticated MCP integration test for this path. Its exact-head CI must be checked on the current PR head; earlier CI results do not certify later commits. The branch remains a candidate and must not be described as released functionality.
+
+Outstanding candidate work includes wiring mandate reservations into a trusted execution boundary, integrating real Ritual job lifecycle evidence into Work Passport exports, agent-to-agent contracting/delegation, live read-only deployment verification, and production security/operational controls.
+
 ## Verified implementation on main
 
 - Local workbench Ritual diagnostics: the Integrations screen can request `GET /api/ritual/status` on demand. The feature is disabled by default and requires `DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true`; no RPC call occurs on page load. When enabled, it returns chain ID and block height only through the read-only adapter. No signing, transaction submission, wallet access, agent launch or paid compute is enabled.
