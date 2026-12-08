@@ -1,0 +1,29 @@
+name: One-time PostgreSQL lockfile generation
+on:
+  push:
+    branches: [integration/phase-one-hardening]
+    paths:
+      - .github/workflows/lockfile-bootstrap.yml
+permissions:
+  contents: read
+jobs:
+  generate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 22
+      - name: Generate the exact production dependency lock
+        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-prefix='^' pg@8.16.3
+      - name: Emit lockfile and manifest for controlled repository update
+        run: |
+          node --input-type=module -e "
+            import { readFileSync } from 'node:fs';
+            for (const file of ['package.json', 'package-lock.json']) {
+              const encoded = readFileSync(file).toString('base64');
+              for (let offset = 0, index = 0; offset < encoded.length; offset += 3000, index++) {
+                console.log('DR_LOCK:' + file + ':' + String(index).padStart(3, '0') + ':' + encoded.slice(offset, offset + 3000));
+              }
+            }
+          "
