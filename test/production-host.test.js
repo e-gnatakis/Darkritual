@@ -74,7 +74,7 @@ test('starts only after database health and migration verification, requiring du
   });
   assert.deepEqual(h.calls.map(call => call[0]), ['pool', 'query', 'verify_migrations', 'compose', 'listen']);
   assert.equal(h.calls.at(-1)[1], 4173);
-  assert.equal(h.calls.at(-1)[2], '0.0.0.0');
+  assert.equal(h.calls.at(-1)[2], '127.0.0.1');
   assert.equal(h.calls[0][1].connectionString, validEnv().DATABASE_URL);
   assert.equal(h.calls[0][1].max, 10);
   assert.equal(h.calls[0][1].connectionTimeoutMillis, 5000);
