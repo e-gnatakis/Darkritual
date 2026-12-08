@@ -53,7 +53,10 @@ function harness({ databaseFailure = false, migrationFailure = false, listenFail
   const createConfiguredWebServerImpl = async options => {
     captured = options;
     calls.push(['compose']);
-    return { server: new Server() };
+    return {
+      server: new Server(),
+      async close() { calls.push(['composition_close']); }
+    };
   };
   const verifyMigrations = async ({ pool }) => {
     calls.push(['verify_migrations', pool]);
@@ -87,7 +90,7 @@ test('starts only after database health and migration verification, requiring du
   await host.close();
   assert.equal(sessionKey.every(byte => byte === 0), true);
   assert.equal(eventKey.every(byte => byte === 0), true);
-  assert.deepEqual(h.calls.slice(-3).map(call => call[0]), ['close_idle', 'server_close', 'pool_end']);
+  assert.deepEqual(h.calls.slice(-4).map(call => call[0]), ['close_idle', 'server_close', 'composition_close', 'pool_end']);
   await host.close();
   assert.equal(h.calls.filter(call => call[0] === 'pool_end').length, 1);
 });
@@ -167,5 +170,6 @@ test('closes resources and zeroes composition keys if the listener cannot bind',
   }), /bind_failed/);
   assert.equal(sessionKey.every(byte => byte === 0), true);
   assert.equal(eventKey.every(byte => byte === 0), true);
+  assert.ok(h.calls.some(call => call[0] === 'composition_close'));
   assert.ok(h.calls.some(call => call[0] === 'pool_end'));
 });
