@@ -338,3 +338,43 @@ test('rejects unbounded or malformed log filters before making an RPC request', 
   await assert.rejects(client.getTransactionReceipt('0x1234'), /invalid_transaction_hash/);
   assert.equal(calls, 0);
 });
+
+test('rejects logs and blocks that do not match the requested provenance filter', async () => {
+  const wrongBlock = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({
+      eth_getBlockByNumber: { number: '0x11', hash: HASH_A, parentHash: HASH_B, timestamp: '0x1' }
+    })
+  });
+  await assert.rejects(wrongBlock.getBlockByNumber('0x10'), error =>
+    error instanceof RitualRpcError && error.code === 'invalid_block_response'
+  );
+
+  const wrongReceiptLog = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({
+      eth_getTransactionReceipt: {
+        transactionHash: HASH_B,
+        blockHash: HASH_A,
+        blockNumber: '0x10',
+        status: '0x1',
+        logs: [{ ...VALID_LOG, blockNumber: '0x11' }]
+      }
+    })
+  });
+  await assert.rejects(wrongReceiptLog.getTransactionReceipt(HASH_B), error =>
+    error instanceof RitualRpcError && error.code === 'invalid_receipt_response'
+  );
+
+  const wrongAddressLog = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({ eth_getLogs: [{ ...VALID_LOG, address: '0x' + '3'.repeat(40) }] })
+  });
+  await assert.rejects(wrongAddressLog.getLogs({
+    address: LOG_ADDRESS, fromBlock: '0x10', toBlock: '0x10'
+  }), error => error instanceof RitualRpcError && error.code === 'invalid_log_response');
+
+  const wrongTopicLog = new RitualReadOnlyClient({
+    fetchImpl: rpcFetch({ eth_getLogs: [{ ...VALID_LOG, topics: ['0x' + '4'.repeat(64)] }] })
+  });
+  await assert.rejects(wrongTopicLog.getLogs({
+    address: LOG_ADDRESS, fromBlock: '0x10', toBlock: '0x10', topics: [LOG_TOPIC]
+  }), error => error instanceof RitualRpcError && error.code === 'invalid_log_response');
+});
