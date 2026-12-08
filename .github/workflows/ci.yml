@@ -61,25 +61,3 @@ jobs:
         run: node --test test/postgres-integration.test.js
         env:
           DARK_RITUAL_TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/dark_ritual_test
-
-  lockfile-bootstrap:
-    if: github.ref == 'refs/heads/integration/phase-one-hardening'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
-        with:
-          node-version: 22
-      - name: Generate the exact PostgreSQL production dependency lock
-        run: npm install --package-lock-only --ignore-scripts --no-audit --no-fund --save-prefix='^' pg@8.16.3
-      - name: Emit manifest and lockfile chunks for repository update
-        run: |
-          node --input-type=module -e "
-            import { readFileSync } from 'node:fs';
-            for (const file of ['package.json', 'package-lock.json']) {
-              const encoded = readFileSync(file).toString('base64');
-              for (let offset = 0, index = 0; offset < encoded.length; offset += 3000, index++) {
-                console.log('DR_LOCK:' + file + ':' + String(index).padStart(3, '0') + ':' + encoded.slice(offset, offset + 3000));
-              }
-            }
-          "
