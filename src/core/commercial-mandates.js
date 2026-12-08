@@ -285,6 +285,12 @@ export class CommercialMandateService {
       guard(snapshot);
       if (contractId === null) return;
       const economyEvents = snapshot?.['economy:global'];
+      const mandateEvents = snapshot?.['mandates:global'];
+      const mandate = project(mandateEvents ?? []).mandates.get(mandateId);
+      if (!mandate || mandate.status !== 'active' ||
+          mandate.tenantId !== scope.tenantId || mandate.principalId !== principal.id) {
+        throw new Error('mandate_not_active');
+      }
       const { task, contract } = findTaskContract(economyEvents, taskId, contractId);
       if (!task || !contract) throw new Error('mandate_contract_not_found');
       if (task.customerPrincipalId !== principal.id ||
@@ -303,23 +309,21 @@ export class CommercialMandateService {
           amountMinor > contract.terms.priceMinor) {
         throw new Error('mandate_contract_amount_mismatch');
       }
-      const agent = findAgent(economyEvents, mandateAgentId);
+      const agent = findAgent(economyEvents, mandate.agentId);
       if (!agent || agent.status !== 'active' ||
           agent.operatorPrincipalId !== principal.id ||
           agent.tenantId !== scope.tenantId) {
         throw new Error('mandate_agent_not_owned_or_active');
       }
     };
-    const mandateAgentId = (await this.#store.read({ streamId: STREAM_ID, guard, guardStreams: ['tenancy:global'] }))
-      .map(event => event.payload?.mandate)
-      .find(mandate => mandate?.id === mandateId)?.agentId ?? null;
-
     return this.#store.transact({
       streamId: STREAM_ID,
       type: 'mandate.reservation_created',
       actor: principal,
       guard: reservationGuard,
-      guardStreams: contractId === null ? ['tenancy:global'] : ['tenancy:global', 'economy:global'],
+      guardStreams: contractId === null
+        ? ['tenancy:global']
+        : ['tenancy:global', 'economy:global', 'mandates:global'],
       decide: events => {
         const { mandates, reservations } = project(events);
         const mandate = mandates.get(mandateId);
