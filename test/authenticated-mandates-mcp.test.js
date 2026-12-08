@@ -279,7 +279,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     context: { principalContext, tenantContext },
     loadManifest: async requestedTaskId => requestedTaskId === task.id ? executionManifest : null,
     authorizeAgent: async input => input.taskId === task.id && input.agentId === agent.id,
-    loadUsage: async () => ({ spentMinor: 0, delegationDepth: 0 }),
+    loadUsage: async () => ({ spentMinor: 250, delegationDepth: 0 }),
     executor: async input => {
       executedActions.push(input);
       return { simulatedExecutorResult: true };
