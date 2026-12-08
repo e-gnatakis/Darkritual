@@ -460,15 +460,17 @@ export async function createConfiguredWebServer({
   if ((requireDurableStorage || env.DARK_RITUAL_REQUIRE_DURABLE_EVENTS === 'true') && !eventConfigPresent) {
     throw new Error('durable_event_store_required');
   }
-  const sessionStore = sessionConfigPresent
-    ? createPostgresOidcSessionStore({ query: databaseQuery, encryptionKey: sessionEncryptionKey })
-    : undefined;
-  const eventStore = eventConfigPresent
-    ? createPostgresEventStore({ transaction: databaseTransaction, encryptionKey: eventEncryptionKey })
-    : new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
-
+  let sessionStore;
+  let eventStore;
   try {
-  const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY
+    sessionStore = sessionConfigPresent
+      ? createPostgresOidcSessionStore({ query: databaseQuery, encryptionKey: sessionEncryptionKey })
+      : undefined;
+    eventStore = eventConfigPresent
+      ? createPostgresEventStore({ transaction: databaseTransaction, encryptionKey: eventEncryptionKey })
+      : new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
+
+    const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY
     ?.replace(/\\\\n/g, '\n')
     .replace(/\\n/g, '\n');
   const admissionVerifier = admissionPublicKey
