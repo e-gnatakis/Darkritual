@@ -373,9 +373,19 @@ export class SimulatedEscrowLedger {
       .map(item => {
         const copy = structuredClone(item);
         if (tenantScope) {
-          // Tenant-facing statements must not disclose individual principal IDs.
+          // Tenant-facing statements must not disclose principal IDs or
+          // counterparty tenant/account identifiers.
           delete copy.accountPrincipalId;
           delete copy.participantPrincipalIds;
+          if (copy.tenantId !== tenantScope.tenantId) delete copy.tenantId;
+          copy.participantTenantIds = [tenantScope.tenantId];
+          copy.entries = copy.entries.map(entry => ({
+            ...entry,
+            account: entry.account.startsWith('tenant:') &&
+              !entry.account.startsWith('tenant:' + tenantScope.tenantId + ':')
+              ? 'tenant:counterparty:available'
+              : entry.account
+          }));
         }
         return copy;
       });
