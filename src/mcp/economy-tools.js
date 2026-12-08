@@ -111,9 +111,10 @@ export function registerEconomyTools(server, {
     )));
 
     server.registerTool('dark_ritual_authorize_mandate_action', {
-      description: 'Authorize and atomically reserve commercial budget for an action under a mandate. This is not a wallet authorization or payment.',
+      description: 'Authorize and atomically reserve commercial budget for an action under a mandate, bound to an existing accepted commercial contract owned by this customer. This is not a wallet authorization or payment.',
       inputSchema: {
         mandateId: z.string().min(8).max(200),
+        contractId: z.string().min(8).max(200),
         actionId: z.string().min(3).max(200),
         taskId: z.string().min(3).max(200),
         counterpartyId: z.string().min(3).max(200),
