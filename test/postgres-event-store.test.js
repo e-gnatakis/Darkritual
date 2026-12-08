@@ -10,6 +10,17 @@ function fakeDatabase() {
   const query = async (sql, values = []) => {
     calls.push({ sql, values });
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
+    if (sql.includes('SELECT COUNT(*)::int AS count, COALESCE(MIN(version), 0)::int AS min_version')) {
+      const versions = rows.filter(row => row.stream_id === values[0]).map(row => row.version);
+      return {
+        rows: [{
+          count: versions.length,
+          min_version: versions.length ? Math.min(...versions) : 0,
+          version: versions.length ? Math.max(...versions) : 0
+        }],
+        rowCount: 1
+      };
+    }
     if (sql.includes('SELECT COALESCE(MAX(version), 0)::int AS version')) {
       const versions = rows.filter(row => row.stream_id === values[0]).map(row => row.version);
       return { rows: [{ version: versions.length ? Math.max(...versions) : 0 }], rowCount: 1 };
