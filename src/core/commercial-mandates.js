@@ -361,6 +361,7 @@ export class CommercialMandateService {
             previous.counterpartyId === counterpartyId &&
             previous.operationClass === operationClass &&
             previous.amountMinor === amountMinor &&
+            previous.currency === input.currency &&
             previous.parentTaskId === parentTaskId &&
             previous.subcontractorAgentId === subcontractorAgentId &&
             previous.contractId === contractId &&
