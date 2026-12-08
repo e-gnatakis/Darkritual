@@ -28,6 +28,7 @@ function fixture({
   authorizeAgent,
   loadUsage,
   executor,
+  authorizeMandateAction = null,
   clock = () => now
 } = {}) {
   const calls = [];
@@ -36,6 +37,7 @@ function fixture({
     authorizeAgent: authorizeAgent ?? (async input => authorized && input.taskId === manifest.taskId),
     loadUsage: loadUsage ?? (async () => usage),
     executor: executor ?? (async input => { calls.push(input); return { ok: true }; }),
+    authorizeMandateAction,
     clock
   });
   return { gate, calls };
@@ -59,6 +61,104 @@ test('does not execute actions that require approval', async () => {
   }));
   assert.equal(result.status, 'pending_approval');
   assert.equal(f.calls.length, 0);
+});
+
+test('executes a spend only after a trusted mandate callback returns a reservation', async () => {
+  const authorizations = [];
+  const f = fixture({
+    authorizeMandateAction: async input => {
+      authorizations.push(input);
+      return { status: 'reserved', reservationId: 'dmr_reservation_0001' };
+    }
+  });
+  const result = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456',
+    operation: 'spend',
+    amountMinor: 125,
+    currency: 'USD',
+    actionId: 'spend-action-0001'
+  }));
+  assert.deepEqual(result, {
+    status: 'executed',
+    result: { ok: true },
+    mandateReservationId: 'dmr_reservation_0001'
+  });
+  assert.equal(authorizations.length, 1);
+  assert.equal(authorizations[0].contractId, 'drc_contract_123456');
+  assert.equal(authorizations[0].action.amountMinor, 125);
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].mandateReservationId, 'dmr_reservation_0001');
+});
+
+test('keeps spend pending when no stable action ID or mandate callback exists', async () => {
+  let calls = 0;
+  const f = fixture({
+    authorizeMandateAction: async () => {
+      calls++;
+      return { status: 'reserved', reservationId: 'dmr_reservation_0001' };
+    }
+  });
+  const missingId = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456',
+    operation: 'spend',
+    amountMinor: 125,
+    currency: 'USD'
+  }));
+  assert.deepEqual(missingId, { status: 'pending_approval', reason: 'mandate_action_id_required' });
+  assert.equal(calls, 0);
+  assert.equal(f.calls.length, 0);
+
+  const noCallback = fixture();
+  const result = await noCallback.gate.execute(validRequest({
+    taskId: 'drt_task_123456',
+    operation: 'spend',
+    amountMinor: 125,
+    currency: 'USD',
+    actionId: 'spend-action-0002'
+  }));
+  assert.equal(result.status, 'pending_approval');
+  assert.equal(noCallback.calls.length, 0);
+});
+
+test('fails closed on rejected, malformed or unavailable mandate authorization', async () => {
+  const callbacks = [
+    async () => ({ status: 'denied', reservationId: 'dmr_reservation_0001' }),
+    async () => ({ status: 'reserved', reservationId: 'not valid' }),
+    async () => { throw new Error('mandate store unavailable'); },
+    async () => ({ status: 'reserved', reservationId: 'dmr_reservation_0001', extra: true })
+  ];
+  for (const authorizeMandateAction of callbacks) {
+    const f = fixture({ authorizeMandateAction });
+    const result = await f.gate.execute(validRequest({
+      taskId: 'drt_task_123456',
+      operation: 'spend',
+      amountMinor: 125,
+      currency: 'USD',
+      actionId: 'spend-action-0003'
+    }));
+    assert.equal(result.status, 'denied');
+    assert.equal(f.calls.length, 0);
+  }
+});
+
+test('retains a mandate reservation when execution outcome is unknown', async () => {
+  const f = fixture({
+    authorizeMandateAction: async () => ({ status: 'reserved', reservationId: 'dmr_reservation_0002' }),
+    executor: async () => { throw new Error('worker disconnected after side effect'); }
+  });
+  const result = await f.gate.execute(validRequest({
+    taskId: 'drt_task_123456',
+    operation: 'spend',
+    amountMinor: 125,
+    currency: 'USD',
+    actionId: 'spend-action-0004'
+  }));
+  assert.deepEqual(result, {
+    status: 'execution_failed',
+    reason: 'executor_failed',
+    outcome: 'unknown',
+    mandateReservationId: 'dmr_reservation_0002'
+  });
 });
 
 test('fails closed when manifest is absent or the agent is not authorized', async () => {
