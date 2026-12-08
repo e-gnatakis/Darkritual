@@ -288,11 +288,29 @@ export class CommercialMandateService {
       if (contractId === null) return;
       const economyEvents = snapshot?.['economy:global'];
       const mandateEvents = snapshot?.['mandates:global'];
-      const mandate = project(mandateEvents ?? []).mandates.get(mandateId);
-      if (!mandate || mandate.status !== 'active' ||
-          mandate.tenantId !== scope.tenantId || mandate.principalId !== principal.id) {
-        throw new Error('mandate_not_active');
+      const mandateState = project(mandateEvents ?? []);
+      const mandate = mandateState.mandates.get(mandateId);
+      if (!mandate || mandate.tenantId !== scope.tenantId ||
+          mandate.principalId !== principal.id) {
+        throw new Error('mandate_not_found');
       }
+      const prior = [...mandateState.reservations.values()].find(item =>
+        item.mandateId === mandateId && item.actionId === actionId
+      );
+      if (prior) {
+        const same = prior.taskId === taskId &&
+          prior.contractId === contractId &&
+          prior.counterpartyId === counterpartyId &&
+          prior.operationClass === operationClass &&
+          prior.amountMinor === amountMinor &&
+          prior.currency === input.currency &&
+          prior.parentTaskId === parentTaskId &&
+          prior.subcontractorAgentId === subcontractorAgentId &&
+          prior.agentId === (actingAgentId ?? prior.agentId);
+        if (!same) throw new Error('mandate_action_idempotency_conflict');
+        return;
+      }
+      if (mandate.status !== 'active') throw new Error('mandate_not_active');
       const { task, contract } = findTaskContract(economyEvents, taskId, contractId);
       if (!task || !contract) throw new Error('mandate_contract_not_found');
       if (task.customerPrincipalId !== principal.id ||
