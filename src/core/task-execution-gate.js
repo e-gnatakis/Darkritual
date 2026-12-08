@@ -43,14 +43,17 @@ function normalizeAction(action) {
   try {
     const basic = readPlainDataObject(action, new Set([
       'taskId', 'operation', 'resourceId', 'tool', 'host',
-      'amountMinor', 'currency', 'targetAgentId', 'childBudgetMinor'
+      'amountMinor', 'currency', 'targetAgentId', 'childBudgetMinor', 'actionId'
     ]));
     if (!basic || typeof basic.operation !== 'string' || !ACTION_FIELDS[basic.operation]) return null;
 
     const expected = ACTION_FIELDS[basic.operation];
     const keys = Object.keys(basic);
-    if (keys.length !== expected.size || keys.some(key => !expected.has(key)) ||
-        typeof basic.taskId !== 'string' || !IDENTIFIER_PATTERN.test(basic.taskId)) return null;
+    const hasActionId = Object.hasOwn(basic, 'actionId');
+    if (keys.length !== expected.size + (hasActionId ? 1 : 0) ||
+        keys.some(key => !expected.has(key) && key !== 'actionId') ||
+        typeof basic.taskId !== 'string' || !IDENTIFIER_PATTERN.test(basic.taskId) ||
+        (hasActionId && (typeof basic.actionId !== 'string' || !IDENTIFIER_PATTERN.test(basic.actionId)))) return null;
 
     switch (basic.operation) {
       case 'read_resource':
@@ -91,11 +94,12 @@ function normalizeAction(action) {
  * atomic spending ledger, SSRF-safe HTTP client or production execution runtime.
  */
 export class TaskExecutionGate {
-  constructor({ loadManifest, authorizeAgent, loadUsage, executor, clock = () => new Date() } = {}) {
+  constructor({ loadManifest, authorizeAgent, loadUsage, executor, authorizeMandateAction = null, clock = () => new Date() } = {}) {
     if (typeof loadManifest !== 'function' ||
         typeof authorizeAgent !== 'function' ||
         typeof loadUsage !== 'function' ||
         typeof executor !== 'function' ||
+        (authorizeMandateAction !== null && typeof authorizeMandateAction !== 'function') ||
         typeof clock !== 'function') {
       throw new TypeError('invalid_task_execution_gate_configuration');
     }
@@ -103,6 +107,7 @@ export class TaskExecutionGate {
     this.authorizeAgent = authorizeAgent;
     this.loadUsage = loadUsage;
     this.executor = executor;
+    this.authorizeMandateAction = authorizeMandateAction;
     this.clock = clock;
   }
 
@@ -168,11 +173,39 @@ export class TaskExecutionGate {
     if (!decision || !['allow', 'deny', 'approval_required'].includes(decision.decision)) {
       return { status: 'denied', reason: 'capability_evaluation_failed' };
     }
+    let mandateReservationId = null;
     if (decision.decision !== 'allow') {
-      return {
-        status: decision.decision === 'approval_required' ? 'pending_approval' : 'denied',
-        reason: decision.reason
-      };
+      const mandateEligible = decision.decision === 'approval_required' &&
+        action.operation === 'spend' && this.authorizeMandateAction !== null;
+      if (!mandateEligible) {
+        return {
+          status: decision.decision === 'approval_required' ? 'pending_approval' : 'denied',
+          reason: decision.reason
+        };
+      }
+      if (!action.actionId) {
+        return { status: 'pending_approval', reason: 'mandate_action_id_required' };
+      }
+
+      let authorization;
+      try {
+        authorization = await this.authorizeMandateAction({
+          taskId: input.taskId,
+          agentId: input.agentId,
+          manifestId: manifest.id,
+          contractId: manifest.contractId,
+          action
+        });
+      } catch {
+        return { status: 'denied', reason: 'mandate_authorization_unavailable' };
+      }
+      const reservation = readPlainDataObject(authorization, new Set(['status', 'reservationId']));
+      if (!reservation || reservation.status !== 'reserved' ||
+          typeof reservation.reservationId !== 'string' ||
+          !IDENTIFIER_PATTERN.test(reservation.reservationId)) {
+        return { status: 'denied', reason: 'mandate_authorization_denied' };
+      }
+      mandateReservationId = reservation.reservationId;
     }
 
     try {
@@ -180,13 +213,25 @@ export class TaskExecutionGate {
         taskId: input.taskId,
         agentId: input.agentId,
         action,
-        manifestId: manifest.id
+        manifestId: manifest.id,
+        ...(mandateReservationId ? { mandateReservationId } : {})
       });
-      return { status: 'executed', result };
+      return {
+        status: 'executed',
+        result,
+        ...(mandateReservationId ? { mandateReservationId } : {})
+      };
     } catch {
       // The executor may have performed a side effect before failing. Never
       // imply that retrying is safe or that the operation definitely did not run.
-      return { status: 'execution_failed', reason: 'executor_failed', outcome: 'unknown' };
+      // Keep any mandate reservation for explicit reconciliation: releasing it
+      // here could permit a duplicate spend when the outcome is actually unknown.
+      return {
+        status: 'execution_failed',
+        reason: 'executor_failed',
+        outcome: 'unknown',
+        ...(mandateReservationId ? { mandateReservationId } : {})
+      };
     }
   }
 }
