@@ -129,7 +129,7 @@ export function createRitualExecutionEvidence({
   if (typeof network !== 'string' || !/^[a-z0-9][a-z0-9-]{1,63}$/.test(network)) {
     throw new TypeError('invalid_ritual_work_evidence:network');
   }
-  if (!EXECUTION_MODELS.has(executionModel)) {
+  if (network === 'ritual-mainnet' && chainId !== 784) {\n    throw new TypeError('invalid_ritual_work_evidence:mainnetChainId');\n  }\n  if (!EXECUTION_MODELS.has(executionModel)) {
     throw new TypeError('invalid_ritual_work_evidence:executionModel');
   }
   if (!ACCEPTANCE.has(acceptanceDecision)) {
