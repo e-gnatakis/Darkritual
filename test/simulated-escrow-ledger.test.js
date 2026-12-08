@@ -341,6 +341,19 @@ test('tenant-aware ledger isolates balances and authorizes cross-tenant contract
   const providerTransactions = await ledger.getTransactions(provider, providerScope);
   assert.ok(providerTransactions.some(item => item.type === 'task_escrow_funding'));
   assert.ok(providerTransactions.some(item => item.type === 'task_escrow_settlement'));
+  const providerStatement = JSON.stringify(providerTransactions);
+  assert.equal(providerStatement.includes(customerTenant.id), false);
+  assert.equal(providerStatement.includes(customer.id), false);
+  assert.equal(providerStatement.includes('tenant:' + customerTenant.id + ':available'), false);
+  assert.equal(providerStatement.includes('tenant:counterparty:available'), true);
+
+  const customerTransactions = await ledger.getTransactions(customer, customerScope);
+  const customerStatement = JSON.stringify(customerTransactions);
+  assert.equal(customerStatement.includes(providerTenant.id), false);
+  assert.equal(customerStatement.includes(provider.id), false);
+  assert.equal(customerStatement.includes('tenant:' + providerTenant.id + ':available'), false);
+  assert.equal(customerStatement.includes('tenant:counterparty:available'), true);
+
   const otherTenantTransactions = await ledger.getTransactions(customer, customerOtherScope);
   assert.deepEqual(otherTenantTransactions, []);
   await assert.rejects(
