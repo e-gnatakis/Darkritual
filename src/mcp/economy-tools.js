@@ -115,6 +115,7 @@ export function registerEconomyTools(server, {
       inputSchema: {
         mandateId: z.string().min(8).max(200),
         contractId: z.string().min(8).max(200),
+        agentId: z.string().min(8).max(200),
         actionId: z.string().min(3).max(200),
         taskId: z.string().min(3).max(200),
         counterpartyId: z.string().min(3).max(200),
