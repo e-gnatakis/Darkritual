@@ -201,3 +201,51 @@ test('atomic mutation guard accepts current membership and rejects a revoked sna
   const revokedSnapshot = { 'tenancy:global': await f.eventStore.read({ streamId: 'tenancy:global' }) };
   assert.throws(() => guard(revokedSnapshot), /tenant_access_denied/);
 });
+
+
+test('serializes a guarded economy append with concurrent tenant membership revocation', async t => {
+  const f = await fixture(t);
+  const owner = await f.authenticate('owner-credential-000001');
+  const member = await f.authenticate('member-credential-000001');
+  const tenant = await f.access.createTenant(owner, 'Concurrent Guarded Write');
+  await f.access.grantMembership(owner, tenant.id, member.id, 'member');
+  const scope = await f.access.getTenantContext(member, tenant.id);
+  const guard = createTenantMutationGuard(scope, {
+    principalId: member.id, minimumRole: 'member', clock: f.clock
+  });
+
+  const [writeResult, revokeResult] = await Promise.allSettled([
+    f.eventStore.append({
+      streamId: 'economy:global',
+      expectedVersion: 0,
+      type: 'economy.protected_write',
+      actor: { type: 'principal', id: member.id },
+      payload: { tenantId: tenant.id },
+      guard,
+      guardStreams: ['tenancy:global']
+    }),
+    f.access.revokeMembership(owner, tenant.id, member.id)
+  ]);
+  assert.equal(revokeResult.status, 'fulfilled');
+
+  const journal = await f.eventStore.read();
+  const revokeIndex = journal.findIndex(event => event.type === 'tenant.member_revoked');
+  const protectedWriteIndex = journal.findIndex(event => event.type === 'economy.protected_write');
+  assert.ok(revokeIndex >= 0);
+  if (protectedWriteIndex >= 0) {
+    assert.ok(protectedWriteIndex < revokeIndex);
+    assert.equal(writeResult.status, 'fulfilled');
+  } else {
+    assert.equal(writeResult.status, 'rejected');
+    assert.match(writeResult.reason.message, /tenant_access_denied/);
+  }
+
+  await assert.rejects(
+    f.eventStore.read({
+      streamId: 'economy:global',
+      guard,
+      guardStreams: ['tenancy:global']
+    }),
+    /tenant_access_denied/
+  );
+});
