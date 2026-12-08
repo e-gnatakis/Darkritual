@@ -12,6 +12,7 @@ The following work exists on `architecture/ritual-native-agent-economy`, not on 
 - [x] Add tenant-scoped commercial mandates with budget limits, operation/counterparty allowlists, revocation and one-level subcontract policy.
 - [x] Compose mandates into the authenticated runtime and expose tenant-scoped MCP tools.
 - [x] Bind MCP mandate reservations to an accepted commercial task/contract and re-check customer, tenant, provider, currency, price ceiling, task lifecycle and agent ownership under the event-store lock.
+- [x] Validate delegation budget reservations against the parent provider contract, delegating agent and explicit subcontractor allowlist; child-task creation and lifecycle reconciliation remain open.
 - [x] Add an optional trusted TaskExecutionGate callback that reserves commercial mandate budget before spend execution, requires a stable action ID, returns the reservation ID and retains reservations when executor outcome is unknown.
 - [x] Expose `createAuthenticatedTaskExecutionGate` to compose that callback with authenticated tenant services and a trusted mandate/counterparty resolver.
 - [ ] Connect the in-process gate to an isolated agent runtime and implement durable commit/release reconciliation with independently checked evidence.
