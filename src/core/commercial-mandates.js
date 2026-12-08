@@ -263,6 +263,8 @@ export class CommercialMandateService {
     const mandateId = requireId(input.mandateId, 'mandateId');
     const actionId = requireId(input.actionId, 'actionId');
     const taskId = requireId(input.taskId, 'taskId');
+    const actingAgentId = input.agentId === undefined || input.agentId === null
+      ? null : requireId(input.agentId, 'agentId');
     const contractId = input.contractId === undefined || input.contractId === null
       ? null : requireId(input.contractId, 'contractId');
     const counterpartyId = requireId(input.counterpartyId, 'counterpartyId');
@@ -309,6 +311,9 @@ export class CommercialMandateService {
           amountMinor > contract.terms.priceMinor) {
         throw new Error('mandate_contract_amount_mismatch');
       }
+      if (actingAgentId !== null && actingAgentId !== mandate.agentId) {
+        throw new Error('mandate_agent_mismatch');
+      }
       const agent = findAgent(economyEvents, mandate.agentId);
       if (!agent || agent.status !== 'active' ||
           agent.operatorPrincipalId !== principal.id ||
@@ -340,11 +345,13 @@ export class CommercialMandateService {
             previous.amountMinor === amountMinor &&
             previous.parentTaskId === parentTaskId &&
             previous.subcontractorAgentId === subcontractorAgentId &&
-            previous.contractId === contractId;
+            previous.contractId === contractId &&
+            previous.agentId === (actingAgentId ?? previous.agentId);
           if (!same) throw new Error('mandate_action_idempotency_conflict');
           return { append: false, value: previous };
         }
         if (mandate.status !== 'active') throw new Error('mandate_not_active');
+        if (actingAgentId !== null && actingAgentId !== mandate.agentId) throw new Error('mandate_agent_mismatch');
         if (Date.parse(now.toISOString()) < Date.parse(mandate.validFrom) ||
             Date.parse(now.toISOString()) >= Date.parse(mandate.expiresAt)) {
           throw new Error('mandate_expired_or_not_yet_valid');
@@ -450,4 +457,84 @@ export class CommercialMandateService {
     }
     return structuredClone(mandate);
   }
+}
+
+
+/**
+ * Build a trusted TaskExecutionGate callback that converts an allowed spend
+ * into an atomic commercial mandate reservation. The resolver must load the
+ * mandate/counterparty/operation mapping from trusted server state; it must not
+ * trust model-supplied identity or tenant values.
+ */
+export function createCommercialMandateExecutionAuthorizer({
+  commercialMandates,
+  principalContext,
+  tenantContext,
+  resolveActionContext
+} = {}) {
+  if (!commercialMandates || typeof commercialMandates.authorizeAndReserve !== 'function' ||
+      !principalContext || typeof principalContext !== 'object' ||
+      !tenantContext || typeof tenantContext !== 'object' ||
+      typeof resolveActionContext !== 'function') {
+    throw new TypeError('invalid_commercial_mandate_execution_authorizer');
+  }
+
+  return async ({ taskId, agentId, manifestId, contractId, action } = {}) => {
+    if (!ID.test(taskId ?? '') || !ID.test(agentId ?? '') ||
+        !ID.test(manifestId ?? '') || !ID.test(contractId ?? '') ||
+        !action || action.operation !== 'spend' ||
+        !ID.test(action.actionId ?? '') ||
+        !Number.isSafeInteger(action.amountMinor) || action.amountMinor <= 0 ||
+        !CURRENCY.test(action.currency ?? '')) {
+      throw new TypeError('invalid_mandate_execution_action');
+    }
+
+    const resolved = await resolveActionContext({
+      taskId, agentId, manifestId, contractId, action
+    });
+    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved) ||
+        (Object.getPrototypeOf(resolved) !== Object.prototype && Object.getPrototypeOf(resolved) !== null)) {
+      throw new TypeError('invalid_mandate_execution_context');
+    }
+    const descriptors = Object.getOwnPropertyDescriptors(resolved);
+    const allowed = new Set([
+      'mandateId', 'counterpartyId', 'operationClass',
+      'parentTaskId', 'subcontractorAgentId'
+    ]);
+    if (Reflect.ownKeys(descriptors).some(key =>
+      typeof key !== 'string' || !allowed.has(key) ||
+      !Object.hasOwn(descriptors[key], 'value') || !descriptors[key].enumerable
+    )) throw new TypeError('invalid_mandate_execution_context');
+    const context = Object.fromEntries(Object.entries(descriptors).map(([key, descriptor]) => [
+      key, descriptor.value
+    ]));
+    requireId(context.mandateId, 'mandateId');
+    requireId(context.counterpartyId, 'counterpartyId');
+    if (typeof context.operationClass !== 'string' || !OPERATION.test(context.operationClass)) {
+      throw new TypeError('invalid_mandate_execution_context');
+    }
+
+    const reservation = await commercialMandates.authorizeAndReserve(
+      principalContext,
+      tenantContext,
+      {
+        mandateId: context.mandateId,
+        actionId: action.actionId,
+        taskId,
+        contractId,
+        agentId,
+        counterpartyId: context.counterpartyId,
+        operationClass: context.operationClass,
+        amountMinor: action.amountMinor,
+        currency: action.currency,
+        ...(context.parentTaskId !== undefined ? { parentTaskId: context.parentTaskId } : {}),
+        ...(context.subcontractorAgentId !== undefined
+          ? { subcontractorAgentId: context.subcontractorAgentId } : {})
+      }
+    );
+    if (!reservation || reservation.status !== 'reserved' || !ID.test(reservation.id ?? '')) {
+      throw new Error('mandate_reservation_unavailable');
+    }
+    return { status: 'reserved', reservationId: reservation.id };
+  };
 }
