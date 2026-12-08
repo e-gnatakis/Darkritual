@@ -289,7 +289,7 @@ export class CommercialMandateService {
     });
   }
 
-  async #finalize(principalContext, tenantContext, reservationId, type) {
+  async #finalize(principalContext, tenantContext, reservationId, type, evidenceTypes = []) {
     const { principal, scope, guard } = await this.#authorize(principalContext, tenantContext);
     requireId(reservationId, 'reservationId');
     return this.#store.transact({
@@ -308,17 +308,23 @@ export class CommercialMandateService {
         if (type === 'mandate.usage_committed' && mandate?.status !== 'active') {
           throw new Error('mandate_not_active');
         }
+        if (type === 'mandate.usage_committed') {
+          const supplied = uniqueStrings(evidenceTypes, OPERATION, 'evidenceTypes', 0, 20);
+          if (mandate.requiredEvidence.some(required => !supplied.includes(required))) {
+            throw new Error('mandate_required_evidence_missing');
+          }
+        }
         return {
           append: true,
-          payload: { reservationId },
+          payload: { reservationId, ...(type === 'mandate.usage_committed' ? { evidenceTypes } : {}) },
           value: { reservationId, status: type === 'mandate.usage_committed' ? 'committed' : 'released' }
         };
       }
     });
   }
 
-  async commitUsage(principalContext, tenantContext, reservationId) {
-    return this.#finalize(principalContext, tenantContext, reservationId, 'mandate.usage_committed');
+  async commitUsage(principalContext, tenantContext, reservationId, { evidenceTypes = [] } = {}) {
+    return this.#finalize(principalContext, tenantContext, reservationId, 'mandate.usage_committed', evidenceTypes);
   }
 
   async releaseReservation(principalContext, tenantContext, reservationId) {
