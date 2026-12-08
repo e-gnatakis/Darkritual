@@ -41,7 +41,7 @@ The evaluator receives `spentMinor` and `delegationDepth` as context. These valu
 - Create manifests only in trusted server code after an accepted contract and explicit policy selection.
 - Load manifests from trusted server-side storage. Never accept a model-, agent-, customer-tool- or webhook-supplied manifest as authoritative.
 - The current manifest is **unsigned**. It does not authenticate its issuer, survive hostile storage modification, or provide cryptographic proof of policy integrity.
-- The policy evaluator is not connected to a live agent runtime. The in-process TaskExecutionGate can now accept an optional trusted mandate callback for spend actions; without that callback, spend remains pending approval.
+- The policy evaluator is not connected to a live agent runtime. The in-process TaskExecutionGate can now accept an optional trusted mandate callback for spend actions; `createAuthenticatedTaskExecutionGate` wires this callback to the authenticated tenant's CommercialMandateService. Without that callback, spend remains pending approval.
 - An allowed hostname is not SSRF protection. Runtime integration must resolve and validate DNS, re-check redirects, pin/validate egress and enforce timeouts and response limits.
 - A policy decision of `allow` does not mean an operation has been executed or succeeded.
 - Spending returns `approval_required` from the policy evaluator. The gate may proceed only if a trusted callback atomically creates a contract-bound CommercialMandateService reservation and returns its reservation ID. The callback resolver must obtain mandate, counterparty and operation-class mapping from trusted server state. The action must carry a stable action ID for idempotency. Delegation still requires a separate approval/mandate integration.
@@ -54,6 +54,6 @@ The evaluator receives `spentMinor` and `delegationDepth` as context. These valu
 4. Bind budget context to an atomic ledger reservation, not a caller-provided number.
 5. Add revocation propagation, expiry, replay and concurrent-spend tests.
 6. Add DNS/redirect/egress enforcement for network tools.
-7. Reconcile mandate reservations explicitly after execution: commit only after required evidence has been independently checked; release only when non-execution is known. If executor outcome is unknown, retain the reservation for reconciliation.\n8. Add independent adversarial review before confidential or customer-sensitive execution.
+7. Use `createAuthenticatedTaskExecutionGate` only from trusted host code with authenticated principal/tenant context and a trusted resolver that maps task/agent/contract to mandate and counterparty.\n8. Reconcile mandate reservations explicitly after execution: commit only after required evidence has been independently checked; release only when non-execution is known. If executor outcome is unknown, retain the reservation for reconciliation.\n9. Add independent adversarial review before confidential or customer-sensitive execution.
 
 No network request, wallet signing, transaction, deployment or paid service is part of this prototype. The gate remains an in-process decision primitive, not a sandbox or production execution runtime.
