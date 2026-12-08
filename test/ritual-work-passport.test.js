@@ -133,14 +133,14 @@ test('does not disclose private inputs, outputs, customer content or credentials
 test('rejects malformed network, hashes, addresses, execution models and outcomes', () => {
   for (const overrides of [
     { network: 'Ritual Mainnet' },
-    { chainId: 0 },
+    { chainId: 0 },\n    { chainId: 1 },
     { inputHash: 'not-a-hash' },
     { outputHash: '0x1234' },
     { transactionHash: '0x1234' },
     { contractAddress: 'not-an-address' },
     { executionModel: 'unknown' },
     { acceptanceDecision: 'paid' },
-    { disputeStatus: 'ignored' },
+    { disputeStatus: 'ignored' },\n    { acceptanceDecision: 'accepted', deliveryRef: null },\n    { executionStartedAt: '2026-12-08T00:09:00.000Z' },
     { generatedAt: 'not-a-date' }
   ]) {
     assert.throws(() => evidence(overrides));
