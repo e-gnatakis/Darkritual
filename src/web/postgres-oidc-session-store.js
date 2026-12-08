@@ -12,6 +12,37 @@ function validExpiry(value) {
   return Number.isSafeInteger(value) && value > Date.now();
 }
 
+function createKeyLifecycle(key) {
+  let disposed = false;
+  let active = 0;
+  let resolveDrained;
+  let disposal;
+
+  function run(operation) {
+    if (disposed) return Promise.reject(new Error('postgres_oidc_session_store_disposed'));
+    active += 1;
+    return Promise.resolve().then(operation).finally(() => {
+      active -= 1;
+      if (disposed && active === 0) resolveDrained?.();
+    });
+  }
+
+  function dispose() {
+    if (!disposal) {
+      disposed = true;
+      disposal = (async () => {
+        if (active > 0) {
+          await new Promise(resolve => { resolveDrained = resolve; });
+        }
+        key.fill(0);
+      })();
+    }
+    return disposal;
+  }
+
+  return Object.freeze({ run, dispose });
+}
+
 function validateRecord(kind, record, { requireFuture = true } = {}) {
   if (!record || typeof record !== 'object' || Array.isArray(record) ||
       !Number.isSafeInteger(record.expiresAt) || (requireFuture && !validExpiry(record.expiresAt))) {
@@ -75,6 +106,7 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
     throw new TypeError('invalid_postgres_oidc_session_store_configuration');
   }
   const key = Buffer.from(encryptionKey);
+  const lifecycle = createKeyLifecycle(key);
 
   async function put(kind, token, record) {
     validateRecord(kind, record);
@@ -89,7 +121,7 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
     );
   }
 
-  return Object.freeze({
+  const operations = {
     putPending(token, record) {
       return put('pending', token, record);
     },
@@ -181,5 +213,11 @@ export function createPostgresOidcSessionStore({ query, encryptionKey } = {}) {
       await query(`DELETE FROM ${TABLE} WHERE expires_at <= $1`, [new Date(now)]);
       await query('DELETE FROM dark_ritual_admission_nonces WHERE expires_at <= $1', [new Date(now)]);
     }
+  };
+  return Object.freeze({
+    ...Object.fromEntries(Object.entries(operations).map(([name, operation]) => [
+      name, (...args) => lifecycle.run(() => operation(...args))
+    ])),
+    dispose: lifecycle.dispose
   });
 }
