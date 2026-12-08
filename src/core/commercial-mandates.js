@@ -278,7 +278,7 @@ export class CommercialMandateService {
     const subcontractorAgentId = input.subcontractorAgentId === undefined || input.subcontractorAgentId === null
       ? null : requireId(input.subcontractorAgentId, 'subcontractorAgentId');
     if ((parentTaskId === null) !== (subcontractorAgentId === null) ||
-        (parentTaskId !== null && parentTaskId === taskId)) {
+        (parentTaskId !== null && (parentTaskId === taskId || contractId === null || actingAgentId === null))) {
       throw new TypeError('invalid_mandate:delegation_reference');
     }
     const now = this.#clock();
@@ -311,18 +311,32 @@ export class CommercialMandateService {
         return;
       }
       if (mandate.status !== 'active') throw new Error('mandate_not_active');
-      const { task, contract } = findTaskContract(economyEvents, taskId, contractId);
+      const contractTaskId = parentTaskId ?? taskId;
+      const { task, contract } = findTaskContract(economyEvents, contractTaskId, contractId);
       if (!task || !contract) throw new Error('mandate_contract_not_found');
-      if (task.customerPrincipalId !== principal.id ||
-          task.customerTenantId !== scope.tenantId) {
-        throw new Error('mandate_contract_customer_mismatch');
-      }
       if (!['contracted', 'funded', 'in_progress'].includes(task.status)) {
         throw new Error('mandate_contract_not_executable');
       }
-      if (contract.providerAgentId !== counterpartyId &&
-          contract.providerPrincipalId !== counterpartyId) {
-        throw new Error('mandate_contract_counterparty_mismatch');
+      if (parentTaskId === null) {
+        if (task.customerPrincipalId !== principal.id ||
+            task.customerTenantId !== scope.tenantId) {
+          throw new Error('mandate_contract_customer_mismatch');
+        }
+        if (contract.providerAgentId !== counterpartyId &&
+            contract.providerPrincipalId !== counterpartyId) {
+          throw new Error('mandate_contract_counterparty_mismatch');
+        }
+      } else {
+        if (contract.providerPrincipalId !== principal.id ||
+            contract.providerTenantId !== scope.tenantId ||
+            contract.providerAgentId !== mandate.agentId) {
+          throw new Error('mandate_parent_contract_provider_mismatch');
+        }
+        if (counterpartyId !== subcontractorAgentId ||
+            mandate.delegationDepth < 1 ||
+            !mandate.subcontractorAllowlist.includes(subcontractorAgentId)) {
+          throw new Error('mandate_delegation_denied');
+        }
       }
       if (contract.terms?.currency !== input.currency ||
           !Number.isSafeInteger(contract.terms?.priceMinor) ||
