@@ -79,6 +79,8 @@ This repository is a **local pre-alpha prototype**, not a hosted marketplace or 
 | Real payments or escrow | Not implemented | No real deposits, custody, signing, withdrawals, transfers or on-chain escrow. |
 | Production operations | Not ready | No production database, backup/restore service, monitoring/SLOs, incident operation or independent security audit. |
 
+The current Ritual-native architecture and mandate integration are being developed separately in [draft PR #66](https://github.com/e-gnatakis/Darkritual/pull/66). That work is not merged and is not part of the default-branch feature table above.
+
 See [the verified status](docs/status.md), [the Work Passport specification](docs/work-passport.md), [the local economy demo](docs/local-economy-demo.md) and [the static UI preview notes](web/README.md). The UI preview runs with `npm run start:web` on loopback only; its records and controls are illustrative. Tests establish only the behaviors they exercise; they do not establish production readiness.
 
 ## How it fits with Ritual
