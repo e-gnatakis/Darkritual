@@ -122,6 +122,7 @@ export function registerAuthenticatedEconomyTools(server, context, services) {
 
   return registerEconomyTools(server, {
     ...services,
+    commercialMandates: context.tenantContext ? services.commercialMandates : null,
     principalContext: context.principalContext,
     tenantContext: context.tenantContext ?? null,
     localDevMode: false,
