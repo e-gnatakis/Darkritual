@@ -2,6 +2,24 @@
 
 The roadmap prioritizes user safety, useful services and verifiable execution over feature count. A checked item means code and tests exist on the default branch; it does not mean production readiness.
 
+## Active candidate work — PR #66 (not merged)
+
+The following work exists on `architecture/ritual-native-agent-economy`, not on `main`:
+
+- [x] Define Ritual/DARK RITUAL ownership boundaries and map the seven autonomy properties.
+- [x] Add versioned Ritual Mainnet manifest and bounded read-only RPC methods for chain, block, code, receipt and event-log observation.
+- [x] Add Work Passport v2 structured execution-evidence primitives with independent, unverified claim dimensions.
+- [x] Add tenant-scoped commercial mandates with budget limits, operation/counterparty allowlists, revocation and one-level subcontract policy.
+- [x] Compose mandates into the authenticated runtime and expose tenant-scoped MCP tools.
+- [x] Bind MCP mandate reservations to an accepted commercial task/contract and re-check customer, tenant, provider, currency, price ceiling, task lifecycle and agent ownership under the event-store lock.
+- [ ] Connect mandate reservations to a trusted execution boundary and durable cross-process authorization/usage reconciliation.
+- [ ] Integrate verified Ritual job/receipt/attestation observations into Work Passport v2 exports; no real Ritual execution is currently claimed.
+- [ ] Build agent-to-agent contracting, delegation, child-task accounting and parent-task reconciliation.
+- [ ] Complete live read-only verification of deployed Ritual contracts and their ABIs/configuration.
+- [ ] Complete independent tenant/privacy/security review and production operations.
+
+PR #66 is a draft and has not been merged or deployed. These candidate checkmarks describe code present on that branch, not release readiness.
+
 ## Phase 0 — Public project foundation
 
 - [x] Publish product purpose, current limitations and support policy.
