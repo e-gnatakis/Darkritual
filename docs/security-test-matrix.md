@@ -44,3 +44,22 @@ Integration head: `faeb26553b23bd40596b36dd442f3ece7a8568ac`
 **Phase One engineering baseline: NO-GO for closure at this point.** Critical auth/key-lifecycle/tenant-statement findings have received remediation, but event-store crash recovery, full API inventory/abuse controls, database-level tenant isolation and governance remain open.
 
 **Production readiness: NO-GO.** No production deployment, real execution or real financial operation is authorized by this assessment.
+
+
+## PR #66 candidate delta — not an independent security assessment
+
+**Candidate:** `architecture/ritual-native-agent-economy`  
+**PR:** [#66](https://github.com/e-gnatakis/Darkritual/pull/66)  
+**Status:** Draft, unmerged, not deployed.
+
+The candidate adds test coverage for:
+- Tenant-scoped commercial mandate creation, revocation, action reservations, required evidence categories and release/commit transitions.
+- Contract-bound mandate reservation checks for customer/tenant ownership, provider counterparty, contract currency/price ceiling, active task lifecycle and mandated-agent identity.
+- Parent-contract delegation budget checks for the delegating provider agent and explicit subcontractor allowlist.
+- Authenticated MCP tool visibility boundaries: mandate tools are absent from local stdio and sessions without a selected tenant.
+- Optional mandate-backed spend authorization in the in-process TaskExecutionGate, including stable action IDs, malformed/hostile callback responses, and retention of reservations when execution outcome is unknown.
+- The authenticated runtime factory that composes the gate with CommercialMandateService through a trusted host resolver.
+
+These tests exercise prototype/application-layer behavior. They do **not** establish a sandbox, production-grade atomic ledger, cross-process database locking, secure egress, evidence authenticity, TEE attestation, real Ritual execution, payment settlement or production tenant isolation.
+
+The candidate's latest exact-head CI must be checked separately. The Phase One assessment ref above remains the baseline for the earlier integration branch; do not interpret it as a complete review of PR #66 or as a zero-risk certification.
