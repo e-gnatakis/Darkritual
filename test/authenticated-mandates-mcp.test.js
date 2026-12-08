@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { JsonlEventStore } from '../src/core/event-store.js';
 import { createPrincipalContextAuthenticator } from '../src/core/principal-context.js';
-import { createAuthenticatedEconomyServices, registerAuthenticatedEconomyTools } from '../src/mcp/authenticated-runtime.js';
+import { createAuthenticatedEconomyServices, createAuthenticatedTaskExecutionGate, registerAuthenticatedEconomyTools } from '../src/mcp/authenticated-runtime.js';
+import { createTaskCapabilityManifest } from '../src/core/task-capabilities.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
@@ -260,6 +261,57 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: { reservationId: releaseRecord.id }
   });
   assert.equal(JSON.parse(releaseResult.content[0].text).status, 'released');
+
+  // This uses a synthetic executor only to verify authorization composition.
+  // It does not launch an agent or perform a real external spend.
+  const executionManifest = createTaskCapabilityManifest({
+    taskId: task.id,
+    contractId: contract.id,
+    expiresAt: new Date(now.getTime() + 30 * 60 * 1000).toISOString(),
+    allowedOperations: ['spend'],
+    currency: 'USD',
+    maxSpendMinor: 500,
+    maxDelegationDepth: 0
+  }, { clock });
+  const executedActions = [];
+  const executionGate = createAuthenticatedTaskExecutionGate({
+    services,
+    context: { principalContext, tenantContext },
+    loadManifest: async requestedTaskId => requestedTaskId === task.id ? executionManifest : null,
+    authorizeAgent: async input => input.taskId === task.id && input.agentId === agent.id,
+    loadUsage: async () => ({ spentMinor: 0, delegationDepth: 0 }),
+    executor: async input => {
+      executedActions.push(input);
+      return { simulatedExecutorResult: true };
+    },
+    resolveMandateActionContext: async input => ({
+      mandateId: mandate.id,
+      counterpartyId: providerAgent.id,
+      operationClass: 'research'
+    }),
+    clock
+  });
+  const gatedExecution = await executionGate.execute({
+    taskId: task.id,
+    agentId: agent.id,
+    action: {
+      taskId: task.id,
+      operation: 'spend',
+      actionId: 'gate-spend-action-001',
+      amountMinor: 75,
+      currency: 'USD'
+    }
+  });
+  assert.equal(gatedExecution.status, 'executed');
+  assert.equal(gatedExecution.result.simulatedExecutorResult, true);
+  assert.equal(executedActions.length, 1);
+  assert.equal(executedActions[0].mandateReservationId, gatedExecution.mandateReservationId);
+  const gateCommit = await services.commercialMandates.commitUsage(
+    principalContext, tenantContext, gatedExecution.mandateReservationId, {
+      evidenceTypes: ['delivery-proof']
+    }
+  );
+  assert.equal(gateCommit.status, 'committed');
 
   const revokeResult = await client.callTool({
     name: 'dark_ritual_revoke_mandate',
