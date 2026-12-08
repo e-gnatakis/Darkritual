@@ -284,7 +284,7 @@ export class RitualReadOnlyClient {
     }
     const from = parseQuantity(fromBlock, 'invalid_log_filter_range');
     const to = parseQuantity(toBlock, 'invalid_log_filter_range');
-    if (to < from || to - from > BigInt(MAX_LOG_RANGE)) {
+    if (to < from || to - from >= BigInt(MAX_LOG_RANGE)) {
       throw new TypeError('ritual_log_filter_range_exceeded');
     }
     if (!Array.isArray(topics) || topics.length > 4 ||
