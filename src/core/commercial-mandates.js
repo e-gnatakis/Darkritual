@@ -84,6 +84,41 @@ function findAgent(events, agentId) {
   return agent;
 }
 
+
+function findTaskContract(events, taskId, contractId) {
+  let task = null;
+  let contract = null;
+  for (const event of events ?? []) {
+    const data = event.payload;
+    if (event.type === 'task.created' && data.task?.id === taskId) {
+      task = data.task;
+    } else if (event.type === 'task.contract_formed' && data.taskId === taskId &&
+        data.contract?.id === contractId) {
+      contract = data.contract;
+      if (task) task = { ...task, status: 'contracted', contractId };
+    } else if (contract && data.contractId === contractId && event.type === 'escrow.funded') {
+      contract = { ...contract, status: 'funded' };
+      if (task) task = { ...task, status: 'funded' };
+    } else if (task && data.taskId === taskId && event.type === 'task.delivery_revision_requested') {
+      task = { ...task, status: 'in_progress' };
+    } else if (task && data.taskId === taskId && event.type === 'task.delivery_submitted') {
+      task = { ...task, status: 'submitted' };
+    } else if (task && data.taskId === taskId && event.type === 'task.delivery_accepted') {
+      task = { ...task, status: 'accepted' };
+    } else if (task && data.taskId === taskId && event.type === 'task.dispute_opened') {
+      task = { ...task, status: 'disputed' };
+    } else if (task && data.taskId === taskId && event.type === 'task.dispute_resolved') {
+      task = { ...task, status: 'dispute_resolved' };
+    } else if (task && data.taskId === taskId && event.type === 'task.cancelled') {
+      task = { ...task, status: 'cancelled' };
+    } else if (contract && data.contractId === contractId && event.type === 'escrow.settled') {
+      contract = { ...contract, status: 'settled' };
+      if (task) task = { ...task, status: 'settled' };
+    }
+  }
+  return { task, contract };
+}
+
 function activeUsage(reservations, mandateId) {
   return [...reservations.values()].filter(item =>
     item.mandateId === mandateId && ['reserved', 'committed'].includes(item.status)
@@ -228,6 +263,8 @@ export class CommercialMandateService {
     const mandateId = requireId(input.mandateId, 'mandateId');
     const actionId = requireId(input.actionId, 'actionId');
     const taskId = requireId(input.taskId, 'taskId');
+    const contractId = input.contractId === undefined || input.contractId === null
+      ? null : requireId(input.contractId, 'contractId');
     const counterpartyId = requireId(input.counterpartyId, 'counterpartyId');
     const operationClass = input.operationClass;
     if (typeof operationClass !== 'string' || !OPERATION.test(operationClass)) {
@@ -244,13 +281,45 @@ export class CommercialMandateService {
     }
     const now = this.#clock();
     const reservationId = 'dmr_' + randomUUID();
+    const reservationGuard = snapshot => {
+      guard(snapshot);
+      if (contractId === null) return;
+      const economyEvents = snapshot?.['economy:global'];
+      const { task, contract } = findTaskContract(economyEvents, taskId, contractId);
+      if (!task || !contract) throw new Error('mandate_contract_not_found');
+      if (task.customerPrincipalId !== principal.id ||
+          task.customerTenantId !== scope.tenantId) {
+        throw new Error('mandate_contract_customer_mismatch');
+      }
+      if (!['contracted', 'funded', 'in_progress'].includes(task.status)) {
+        throw new Error('mandate_contract_not_executable');
+      }
+      if (contract.providerAgentId !== counterpartyId &&
+          contract.providerPrincipalId !== counterpartyId) {
+        throw new Error('mandate_contract_counterparty_mismatch');
+      }
+      if (contract.terms?.currency !== input.currency ||
+          !Number.isSafeInteger(contract.terms?.priceMinor) ||
+          amountMinor > contract.terms.priceMinor) {
+        throw new Error('mandate_contract_amount_mismatch');
+      }
+      const agent = findAgent(economyEvents, mandateAgentId);
+      if (!agent || agent.status !== 'active' ||
+          agent.operatorPrincipalId !== principal.id ||
+          agent.tenantId !== scope.tenantId) {
+        throw new Error('mandate_agent_not_owned_or_active');
+      }
+    };
+    const mandateAgentId = (await this.#store.read({ streamId: STREAM_ID, guard, guardStreams: ['tenancy:global'] }))
+      .map(event => event.payload?.mandate)
+      .find(mandate => mandate?.id === mandateId)?.agentId ?? null;
 
     return this.#store.transact({
       streamId: STREAM_ID,
       type: 'mandate.reservation_created',
       actor: principal,
-      guard,
-      guardStreams: ['tenancy:global'],
+      guard: reservationGuard,
+      guardStreams: contractId === null ? ['tenancy:global'] : ['tenancy:global', 'economy:global'],
       decide: events => {
         const { mandates, reservations } = project(events);
         const mandate = mandates.get(mandateId);
@@ -266,7 +335,8 @@ export class CommercialMandateService {
             previous.operationClass === operationClass &&
             previous.amountMinor === amountMinor &&
             previous.parentTaskId === parentTaskId &&
-            previous.subcontractorAgentId === subcontractorAgentId;
+            previous.subcontractorAgentId === subcontractorAgentId &&
+            previous.contractId === contractId;
           if (!same) throw new Error('mandate_action_idempotency_conflict');
           return { append: false, value: previous };
         }
@@ -302,6 +372,7 @@ export class CommercialMandateService {
           agentId: mandate.agentId,
           actionId,
           taskId,
+          contractId,
           parentTaskId,
           subcontractorAgentId,
           counterpartyId,
