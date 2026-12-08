@@ -50,6 +50,28 @@ The official `https://ritual.net/agents.md` resource was inaccessible during thi
 - Protocol heartbeat/liveness is not a DARK RITUAL task-progress heartbeat. Do not build a competing authoritative liveness system; store only observations and commercial task status.
 - A TEE attestation supports an execution-environment claim. It does not certify truth, quality, originality, policy compliance or acceptance.
 
+### Persistent versus Sovereign agents; launch versus useful work
+
+The current Ritual documentation distinguishes two materially different models:
+
+- **Persistent Agent (`0x0820`):** a stateful TEE container with chain-issued identity, soul/memory/DA references and heartbeat/revival. The documented launch path allocates an `agentId`, grants the launcher operator authority, then uses the Persistent Agent factory. A successful phase-one spawn is not proof of liveness; a heartbeat claim is the runtime proof. Revival restores the last verified checkpoint, so writes after that checkpoint may be lost.
+- **Sovereign Agent (`0x080C`):** a CLI-style harness invocation in a TEE, generally paired with a contract/Scheduler loop for recurring autonomous work. It is not the same lifecycle as a continuously running Persistent Agent.
+
+Use the official factories as the production launch interface. Direct calls to `0x080C` or `0x0820` are documented as protocol debugging primitives, not the normal dApp launch path. The current agent skill also requires deployment-specific inputs (funded signer, RPC, model/provider configuration and DA storage); a launch is not a free or harmless operation.
+
+Keep the launch plane separate from the orchestration plane:
+
+1. **Launch:** deployment/spawn transaction and callback/job correlation.
+2. **Runtime:** container boot, sidecar health and on-chain heartbeat claim.
+3. **Orchestration:** intended workspace and bounded control loop actually running.
+4. **Outcome:** the intended external target contains verifiable proof of the work.
+
+A green on-chain heartbeat proves runtime liveness only. It does not prove that the correct workspace loaded or that useful work occurred. Every autonomous service therefore needs an explicit outcome proof, such as a delivered artifact, accepted task update, API result or on-chain event.
+
+Ritual's agent orchestration skill separates workspace concerns into `SOUL.md` (mission/identity), `AGENTS.md` (operating loop), `TOOLS.md` (action space), `HEARTBEAT.md` (legacy per-tick instruction), plus context files such as `USER.md`, `MEMORY.md` and `IDENTITY.md`. These files guide behavior; they do not replace runtime-enforced authorization, revocation, cancellation or resource limits.
+
+There are two distinct heartbeat concepts: the in-container runtime tick that wakes an agent and the on-chain AgentHeartbeat transaction that maintains a liveness slot. The latter is not a work trigger. DARK RITUAL should display them separately if both are observed; it must not implement a competing protocol heartbeat.
+
 ## 4. Capability ownership matrix
 
 | Capability | Existing DARK RITUAL baseline | Ritual capability | Owner | Required integration change |
