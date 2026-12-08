@@ -196,16 +196,26 @@ export function createOidcBrowserSession({
       clockTolerance: 60, nonce: challenge.nonce
     })).payload;
     const idTokenNow = clock();
-    if (!(idTokenNow instanceof Date) || !Number.isFinite(idTokenNow.getTime()) ||
-        idClaims.nonce !== challenge.nonce || typeof idClaims.sub !== 'string' ||
-        !idClaims.sub || idClaims.sub.length > 255 ||
-        !Number.isSafeInteger(idClaims.iat) || idClaims.iat > Math.floor(idTokenNow.getTime() / 1000) + 60 ||
+    const idTokenNowSeconds = idTokenNow instanceof Date && Number.isFinite(idTokenNow.getTime())
+      ? Math.floor(idTokenNow.getTime() / 1000)
+      : NaN;
+    if (!Number.isSafeInteger(idTokenNowSeconds) ||
+        idClaims.iss !== issuer || idClaims.nonce !== challenge.nonce ||
+        typeof idClaims.sub !== 'string' || !idClaims.sub || idClaims.sub.length > 255 ||
+        !Number.isSafeInteger(idClaims.iat) || idClaims.iat > idTokenNowSeconds + 60 ||
+        !Number.isSafeInteger(idClaims.exp) || idClaims.exp <= idTokenNowSeconds ||
         (idClaims.azp !== undefined && idClaims.azp !== clientId) ||
         (Array.isArray(idClaims.aud) && idClaims.aud.length > 1 && idClaims.azp !== clientId)) {
       throw new Error('oidc_id_token_claims_rejected');
     }
     const principal = await authenticator.authenticateAuthorizationHeader('Bearer ' + tokens.access_token);
     if (!principal || typeof principal.id !== 'string') throw new Error('oidc_access_token_principal_rejected');
+    // principal-context derives this opaque ID from the verified issuer and subject.
+    // Bind the independently verified ID token to that exact access-token identity.
+    const expectedPrincipalId = 'prn_' + createHash('sha256')
+      .update(issuer, 'utf8').update('\\0', 'utf8').update(idClaims.sub, 'utf8')
+      .digest('hex');
+    if (principal.id !== expectedPrincipalId) throw new Error('oidc_token_subject_mismatch');
     const sessionNow = clock();
     if (!(sessionNow instanceof Date) || !Number.isFinite(sessionNow.getTime())) throw new Error('invalid_session_clock');
     const sessionId = randomToken();
