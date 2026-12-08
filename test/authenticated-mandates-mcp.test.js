@@ -32,6 +32,9 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   const principalContext = await authenticator.authenticateAuthorizationHeader(
     'Bearer mandate-tool-owner-credential'
   );
+  const providerPrincipal = await authenticator.authenticateAuthorizationHeader(
+    'Bearer mandate-tool-provider-credential'
+  );
   const services = createAuthenticatedEconomyServices({
     eventStore,
     clock,
@@ -39,12 +42,54 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   });
   const tenant = await services.tenantAccessControl.createTenant(principalContext, 'Mandate MCP tenant');
   const tenantContext = await services.tenantAccessControl.getTenantContext(principalContext, tenant.id);
+  await services.tenantAccessControl.grantMembership(principalContext, tenant.id, providerPrincipal.id, 'member');
+  const providerTenantContext = await services.tenantAccessControl.getTenantContext(providerPrincipal, tenant.id);
   const agent = await services.directory.registerAgent(principalContext, {
     name: 'Mandate integration agent',
     description: 'Synthetic agent for authenticated mandate tool integration',
     capabilities: ['research']
   }, tenantContext);
   await services.directory.activateAgent(principalContext, agent.id, 'TEST_ADMISSION', tenantContext);
+  const providerAgent = await services.directory.registerAgent(providerPrincipal, {
+    name: 'Contract provider agent',
+    description: 'Provider for mandate contract-bound reservation test',
+    capabilities: ['research']
+  }, providerTenantContext);
+  await services.directory.activateAgent(providerPrincipal, providerAgent.id, 'TEST_ADMISSION', providerTenantContext);
+  const listing = await services.directory.publishListing(providerPrincipal, {
+    agentId: providerAgent.id,
+    title: 'Research service',
+    description: 'A test research service',
+    capability: 'research',
+    acceptanceCriteria: ['Provide the research result'],
+    priceMinor: 300,
+    currency: 'USD',
+    capacity: 2,
+    idempotencyKey: 'provider-listing-key-001'
+  }, providerTenantContext);
+  const task = await services.negotiation.createTask(principalContext, {
+    title: 'Contract-backed research task',
+    description: 'Research task used to test mandate contract binding',
+    capability: 'research',
+    acceptanceCriteria: ['Provide the research result'],
+    budgetMinor: 500,
+    currency: 'USD',
+    expiresAt: new Date(now.getTime() + 2 * 60 * 60 * 1000).toISOString(),
+    idempotencyKey: 'buyer-task-key-0001'
+  }, tenantContext);
+  const offer = await services.negotiation.submitOffer(providerPrincipal, {
+    taskId: task.id,
+    listingId: listing.id,
+    priceMinor: 300,
+    estimatedDurationHours: 1,
+    proposal: 'I will deliver the research result.',
+    deliverables: ['Research result'],
+    expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
+    idempotencyKey: 'provider-offer-key-001'
+  }, providerTenantContext);
+  const contract = await services.negotiation.acceptOffer(
+    principalContext, offer.id, 'buyer-accept-key-001', tenantContext
+  );
 
   const server = new McpServer({ name: 'dark-ritual-mandate-integration', version: '1.0.0' });
   registerAuthenticatedEconomyTools(server, { principalContext, tenantContext }, services);
@@ -75,7 +120,7 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
       objective: 'Perform approved research tasks for this tenant.',
       expiresAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
       allowedOperationClasses: ['research'],
-      allowedCounterpartyIds: ['agent-counterparty-01'],
+      allowedCounterpartyIds: [providerAgent.id],
       budgetMinor: 1000,
       maxPerActionMinor: 600,
       maxPerTaskMinor: 1000,
@@ -94,8 +139,9 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: {
       mandateId: mandate.id,
       actionId: 'research-action-001',
-      taskId: 'commercial-task-001',
-      counterpartyId: 'agent-counterparty-01',
+      taskId: task.id,
+      contractId: contract.id,
+      counterpartyId: providerAgent.id,
       operationClass: 'research',
       amountMinor: 250,
       currency: 'USD'
@@ -128,6 +174,27 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   });
   assert.equal(JSON.parse(readResult.content[0].text).id, mandate.id);
 
+  const releaseReservation = await client.callTool({
+    name: 'dark_ritual_authorize_mandate_action',
+    arguments: {
+      mandateId: mandate.id,
+      contractId: contract.id,
+      actionId: 'research-action-release',
+      taskId: task.id,
+      counterpartyId: providerAgent.id,
+      operationClass: 'research',
+      amountMinor: 100,
+      currency: 'USD'
+    }
+  });
+  assert.equal(releaseReservation.isError, undefined);
+  const releaseRecord = JSON.parse(releaseReservation.content[0].text);
+  const releaseResult = await client.callTool({
+    name: 'dark_ritual_release_mandate_reservation',
+    arguments: { reservationId: releaseRecord.id }
+  });
+  assert.equal(JSON.parse(releaseResult.content[0].text).status, 'released');
+
   const revokeResult = await client.callTool({
     name: 'dark_ritual_revoke_mandate',
     arguments: { mandateId: mandate.id }
@@ -139,8 +206,9 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
     arguments: {
       mandateId: mandate.id,
       actionId: 'research-action-002',
-      taskId: 'commercial-task-002',
-      counterpartyId: 'agent-counterparty-01',
+      taskId: task.id,
+      contractId: contract.id,
+      counterpartyId: providerAgent.id,
       operationClass: 'research',
       amountMinor: 100,
       currency: 'USD'
