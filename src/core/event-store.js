@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { constants } from 'node:fs';
 import { mkdir, open, unlink } from 'node:fs/promises';
 import { dirname, join, basename } from 'node:path';
+import { hostname } from 'node:os';
 
 function deepFreeze(value) {
   if (!value || typeof value !== 'object' || Object.isFrozen(value)) return value;
@@ -70,6 +71,15 @@ export class JsonlEventStore {
       await mkdir(dirname(this.#journalPath), { recursive: true });
       try {
         lock = await open(this.#lockPath, 'wx', 0o600);
+        await lock.chmod(0o600);
+        await lock.writeFile(JSON.stringify({
+          version: 1,
+          pid: process.pid,
+          host: hostname(),
+          createdAtMs: Date.now(),
+          token: randomUUID()
+        }), 'utf8');
+        await lock.sync();
       } catch (error) {
         if (error.code === 'EEXIST') throw new Error('event_store_locked');
         throw error;
@@ -105,7 +115,10 @@ export class JsonlEventStore {
     }
     if (!source) return [];
     const lines = source.split('\n');
-    if (lines.at(-1) === '') lines.pop();
+    if (!source.endsWith('\n')) {
+      throw new Error('event_journal_unterminated_final_record_at_line_' + lines.length);
+    }
+    lines.pop();
     const events = [];
     const versions = new Map();
     for (let index = 0; index < lines.length; index += 1) {

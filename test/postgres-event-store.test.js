@@ -10,6 +10,17 @@ function fakeDatabase() {
   const query = async (sql, values = []) => {
     calls.push({ sql, values });
     if (sql.includes('pg_advisory_xact_lock')) return { rows: [], rowCount: 1 };
+    if (sql.includes('SELECT COUNT(*)::int AS count, COALESCE(MIN(version), 0)::int AS min_version')) {
+      const versions = rows.filter(row => row.stream_id === values[0]).map(row => row.version);
+      return {
+        rows: [{
+          count: versions.length,
+          min_version: versions.length ? Math.min(...versions) : 0,
+          version: versions.length ? Math.max(...versions) : 0
+        }],
+        rowCount: 1
+      };
+    }
     if (sql.includes('SELECT COALESCE(MAX(version), 0)::int AS version')) {
       const versions = rows.filter(row => row.stream_id === values[0]).map(row => row.version);
       return { rows: [{ version: versions.length ? Math.max(...versions) : 0 }], rowCount: 1 };
@@ -138,4 +149,38 @@ test('node-postgres transaction helper commits, rolls back and always releases i
   assert.equal(statements.at(-1), 'ROLLBACK');
   assert.equal(released, 2);
   assert.throws(() => createNodePostgresTransaction({}), /invalid_postgres_pool/);
+});
+
+
+test('disposal waits for in-flight PostgreSQL event-store operations and rejects later calls', async () => {
+  let releaseQuery;
+  let markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const blocked = new Promise(resolve => { releaseQuery = resolve; });
+  const suppliedKey = Buffer.alloc(32, 31);
+  const store = createPostgresEventStore({
+    transaction: operation => operation(async sql => {
+      if (sql.includes('ORDER BY sequence_id ASC')) {
+        markStarted();
+        await blocked;
+      }
+      return { rows: [] };
+    }),
+    encryptionKey: suppliedKey,
+    clock
+  });
+
+  const pendingRead = store.read();
+  await started;
+  let disposed = false;
+  const disposing = store.dispose().then(() => { disposed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(disposed, false);
+  releaseQuery();
+  assert.deepEqual(await pendingRead, []);
+  await disposing;
+  assert.equal(disposed, true);
+  assert.deepEqual(suppliedKey, Buffer.alloc(32, 31));
+  await assert.rejects(store.read(), /postgres_event_store_disposed/);
+  await assert.rejects(store.streamVersion('stream:one'), /postgres_event_store_disposed/);
 });

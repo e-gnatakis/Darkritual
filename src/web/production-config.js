@@ -73,7 +73,7 @@ export function readProductionWebConfig(env = process.env) {
       !databaseUrl.hostname || databaseUrl.pathname.length < 2 || databaseUrl.username.length === 0 ||
       databaseUrl.password.length === 0 || databaseUrl.hash ||
       databaseUrl.searchParams.getAll('sslmode').length !== 1 ||
-      !['require', 'verify-ca', 'verify-full'].includes(databaseUrl.searchParams.get('sslmode'))) {
+      databaseUrl.searchParams.get('sslmode') !== 'verify-full') {
     throw new Error('invalid_production_database_url');
   }
 

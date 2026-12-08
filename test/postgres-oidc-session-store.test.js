@@ -148,3 +148,39 @@ test('consumes agent admission nonces once using an atomic insert and stores onl
   assert.match(insert.sql, /ON CONFLICT \(nonce_hash\) DO UPDATE/);
   await assert.rejects(store.consumeNonce('short', expiry), /invalid_admission_nonce_record/);
 });
+
+
+test('disposal waits for in-flight OIDC store writes and rejects later calls', async () => {
+  let releaseQuery;
+  let markStarted;
+  const started = new Promise(resolve => { markStarted = resolve; });
+  const blocked = new Promise(resolve => { releaseQuery = resolve; });
+  const suppliedKey = Buffer.alloc(32, 41);
+  const store = createPostgresOidcSessionStore({
+    encryptionKey: suppliedKey,
+    query: async () => {
+      markStarted();
+      await blocked;
+      return { rows: [], rowCount: 1 };
+    }
+  });
+
+  const pendingWrite = store.putPending('opaque-state-token', {
+    nonce: 'private-nonce-value',
+    verifier: 'private-pkce-verifier',
+    browserBinding: 'private-browser-binding',
+    expiresAt: Date.now() + 60_000
+  });
+  await started;
+  let disposed = false;
+  const disposing = store.dispose().then(() => { disposed = true; });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(disposed, false);
+  releaseQuery();
+  await pendingWrite;
+  await disposing;
+  assert.equal(disposed, true);
+  assert.deepEqual(suppliedKey, Buffer.alloc(32, 41));
+  await assert.rejects(store.countPending(), /postgres_oidc_session_store_disposed/);
+  await assert.rejects(store.consumeNonce('valid-admission-nonce-123', Date.now() + 60_000), /postgres_oidc_session_store_disposed/);
+});

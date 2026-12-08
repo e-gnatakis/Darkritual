@@ -56,9 +56,12 @@ export async function startProductionWebHost({
   Pool,
   createConfiguredWebServerImpl = createConfiguredWebServer,
   verifyMigrations = verifyPostgresMigrations,
-  host = '0.0.0.0',
+  host = '127.0.0.1',
   rootDir
 } = {}) {
+  if (typeof host !== 'string' || !host.trim() || host.length > 255) {
+    throw new TypeError('invalid_production_listen_host');
+  }
   if (typeof Pool !== 'function') throw new TypeError('production_postgres_driver_required');
   if (typeof createConfiguredWebServerImpl !== 'function' || typeof verifyMigrations !== 'function') {
     throw new TypeError('invalid_production_host_dependencies');
@@ -68,6 +71,7 @@ export async function startProductionWebHost({
   const eventKey = decodeProductionEncryptionKey(config.eventEncryptionKeyBase64Url, 'event');
   let pool;
   let server;
+  let composition;
   let closed = false;
 
   try {
@@ -88,7 +92,7 @@ export async function startProductionWebHost({
       ...env,
       DARK_RITUAL_REQUIRE_DURABLE_STORAGE: 'true'
     });
-    const composition = await createConfiguredWebServerImpl({
+    composition = await createConfiguredWebServerImpl({
       env: runtimeEnv,
       pool,
       sessionEncryptionKey: sessionKey,
@@ -102,6 +106,7 @@ export async function startProductionWebHost({
     await listen(server, config.port, host);
   } catch (error) {
     try { await closeServer(server); } catch {}
+    try { await composition?.close?.(); } catch {}
     try { await pool?.end(); } catch {}
     sessionKey.fill(0);
     eventKey.fill(0);
@@ -116,6 +121,7 @@ export async function startProductionWebHost({
       closed = true;
       let closeError;
       try { await closeServer(server); } catch (error) { closeError = error; }
+      try { await composition?.close?.(); } catch (error) { closeError ??= error; }
       try { await pool.end(); } catch (error) { closeError ??= error; }
       sessionKey.fill(0);
       eventKey.fill(0);

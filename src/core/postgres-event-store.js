@@ -16,6 +16,37 @@ function deepFreeze(value) {
   return Object.freeze(value);
 }
 
+function createKeyLifecycle(key, errorCode) {
+  let disposed = false;
+  let active = 0;
+  let resolveDrained;
+  let disposal;
+
+  function run(operation) {
+    if (disposed) return Promise.reject(new Error(errorCode));
+    active += 1;
+    return Promise.resolve().then(operation).finally(() => {
+      active -= 1;
+      if (disposed && active === 0) resolveDrained?.();
+    });
+  }
+
+  function dispose() {
+    if (!disposal) {
+      disposed = true;
+      disposal = (async () => {
+        if (active > 0) {
+          await new Promise(resolve => { resolveDrained = resolve; });
+        }
+        key.fill(0);
+      })();
+    }
+    return disposal;
+  }
+
+  return Object.freeze({ run, dispose });
+}
+
 function evaluateGuard(guard, guardStreams, allEvents) {
   if (guard === undefined && guardStreams === undefined) return;
   if (typeof guard !== 'function' || !Array.isArray(guardStreams) ||
@@ -88,6 +119,16 @@ function mapRow(row, key) {
   return decryptEvent(row.encrypted_event, row, key);
 }
 
+function assertStreamContinuity(events) {
+  const versions = new Map();
+  for (const event of events) {
+    const expected = (versions.get(event.streamId) ?? 0) + 1;
+    if (event.version !== expected) throw new Error('postgres_event_stream_version_gap');
+    versions.set(event.streamId, event.version);
+  }
+  return events;
+}
+
 async function lockStreams(query, streamIds) {
   for (const streamId of [...new Set(streamIds)].sort()) {
     await query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [streamId]);
@@ -101,7 +142,7 @@ async function readStreams(query, streamIds, key) {
      FROM ${TABLE} WHERE stream_id = ANY($1::text[]) ORDER BY sequence_id ASC`,
     [streamIds]
   );
-  return (result?.rows ?? []).map(row => mapRow(row, key));
+  return assertStreamContinuity((result?.rows ?? []).map(row => mapRow(row, key)));
 }
 
 async function insertEvent(query, record, key) {
@@ -130,8 +171,9 @@ export function createPostgresEventStore({ transaction, encryptionKey, clock = (
     throw new TypeError('invalid_postgres_event_store_configuration');
   }
   const key = Buffer.from(encryptionKey);
+  const lifecycle = createKeyLifecycle(key, 'postgres_event_store_disposed');
 
-  return Object.freeze({
+  const operations = {
     async append(input) {
       validateEventInput(input);
       const { streamId, expectedVersion, type, actor, correlationId, causationId, payload, guard, guardStreams } = input;
@@ -208,7 +250,7 @@ export function createPostgresEventStore({ transaction, encryptionKey, clock = (
             `SELECT id, stream_id, version, type, occurred_at, encrypted_event
              FROM ${TABLE} ORDER BY sequence_id ASC`
           );
-          allEvents = (result?.rows ?? []).map(row => mapRow(row, key));
+          allEvents = assertStreamContinuity((result?.rows ?? []).map(row => mapRow(row, key)));
         }
         evaluateGuard(guard, guardStreams, allEvents);
         return allEvents.filter(event =>
@@ -222,14 +264,31 @@ export function createPostgresEventStore({ transaction, encryptionKey, clock = (
       return transaction(async query => {
         await lockStreams(query, [streamId]);
         const result = await query(
-          `SELECT COALESCE(MAX(version), 0)::int AS version FROM ${TABLE} WHERE stream_id = $1`,
+          `SELECT COUNT(*)::int AS count, COALESCE(MIN(version), 0)::int AS min_version,
+                  COALESCE(MAX(version), 0)::int AS version
+           FROM ${TABLE} WHERE stream_id = $1`,
           [streamId]
         );
+        const count = Number(result?.rows?.[0]?.count ?? 0);
+        const minVersion = Number(result?.rows?.[0]?.min_version ?? 0);
         const version = Number(result?.rows?.[0]?.version ?? 0);
-        if (!Number.isSafeInteger(version) || version < 0) throw new Error('invalid_event_stream_version');
+        if (!Number.isSafeInteger(count) || count < 0 ||
+            !Number.isSafeInteger(version) || version < 0 ||
+            !Number.isSafeInteger(minVersion) || minVersion < 0) {
+          throw new Error('invalid_event_stream_version');
+        }
+        if (count !== version || minVersion !== (count === 0 ? 0 : 1)) {
+          throw new Error('postgres_event_stream_version_gap');
+        }
         return version;
       });
     }
+  };
+  return Object.freeze({
+    ...Object.fromEntries(Object.entries(operations).map(([name, operation]) => [
+      name, (...args) => lifecycle.run(() => operation(...args))
+    ])),
+    dispose: lifecycle.dispose
   });
 }
 

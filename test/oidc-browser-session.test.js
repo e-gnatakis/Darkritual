@@ -8,6 +8,10 @@ const issuer = 'https://identity.example.test/';
 const clientId = 'dark-ritual-browser';
 const redirectUri = 'https://app.example.test/auth/callback';
 const now = new Date();
+function principalIdForSubject(subject) {
+  return 'prn_' + createHash('sha256').update(issuer, 'utf8')
+    .update(Buffer.from([0])).update(subject, 'utf8').digest('hex');
+}
 
 async function fixture(sessionStore) {
   const { privateKey, publicKey } = await generateKeyPair('RS256');
@@ -17,13 +21,18 @@ async function fixture(sessionStore) {
   const calls = [];
   let nonce = null;
   let expectedChallenge = null;
-  async function signedIdToken(value = nonce) {
-    return new SignJWT({ nonce: value })
+  let accessSubject = 'operator-1';
+  async function signedIdToken(value = nonce, {
+    subject = 'operator-1',
+    includeExpiry = true,
+    expiresAt = Math.floor(now.getTime() / 1000) + 300
+  } = {}) {
+    const token = new SignJWT({ nonce: value })
       .setProtectedHeader({ alg: 'RS256', kid: 'oidc-test-key' })
-      .setIssuer(issuer).setAudience(clientId).setSubject('operator-1')
-      .setIssuedAt(Math.floor(now.getTime() / 1000))
-      .setExpirationTime(Math.floor(now.getTime() / 1000) + 300)
-      .sign(privateKey);
+      .setIssuer(issuer).setAudience(clientId).setSubject(subject)
+      .setIssuedAt(Math.floor(now.getTime() / 1000));
+    if (includeExpiry) token.setExpirationTime(expiresAt);
+    return token.sign(privateKey);
   }
   let idToken = await signedIdToken('unused-nonce-placeholder');
   const fetchImpl = async (url, options = {}) => {
@@ -51,7 +60,7 @@ async function fixture(sessionStore) {
     async authenticateAuthorizationHeader(value) {
       authenticatorCalls.push(value);
       assert.equal(value, 'Bearer ' + 'a'.repeat(48));
-      return { id: 'prn_test_operator' };
+      return { id: principalIdForSubject(accessSubject) };
     }
   };
   const sessions = createOidcBrowserSession({
@@ -63,6 +72,7 @@ async function fixture(sessionStore) {
     sessions, calls, authenticatorCalls,
     setNonce(value) { nonce = value; },
     setIdToken(value) { idToken = value; },
+    setAccessSubject(value) { accessSubject = value; },
     getChallenge() { return expectedChallenge; },
     signedIdToken
   };
@@ -89,7 +99,7 @@ test('uses browser-bound state, nonce and S256 PKCE before creating an opaque Ht
     cookieHeader: login.cookie.split(';')[0]
   });
   assert.equal(result.redirect, '/');
-  assert.equal(result.principalId, 'prn_test_operator');
+  assert.equal(result.principalId, principalIdForSubject('operator-1'));
   assert.match(result.cookies[0], /^dr_session=[A-Za-z0-9_-]{40,}; Path=\/; HttpOnly; SameSite=Lax; Max-Age=600; Secure$/);
   assert.match(result.cookies[1], /^dr_oidc_state=;.*Max-Age=0/);
   assert.equal(await f.sessions.authorizationHeaderFromCookie('other=x; ' + result.cookies[0].split(';')[0]), 'Bearer ' + 'a'.repeat(48));
@@ -123,6 +133,36 @@ test('rejects an ID token with a mismatched nonce and does not create a session'
     url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
     cookieHeader: login.cookie.split(';')[0]
   }));
+  assert.equal(await f.sessions.authorizationHeaderFromCookie('dr_session=not-a-valid-session-id'), null);
+});
+
+test('rejects ID tokens with a missing or expired exp claim', async () => {
+  for (const tokenOptions of [
+    { includeExpiry: false },
+    { includeExpiry: true, expiresAt: Math.floor(now.getTime() / 1000) - 120 }
+  ]) {
+    const f = await fixture();
+    const login = await f.sessions.startLogin();
+    const authorizationUrl = new URL(login.url);
+    f.setIdToken(await f.signedIdToken(authorizationUrl.searchParams.get('nonce'), tokenOptions));
+    await assert.rejects(f.sessions.completeCallback({
+      url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
+      cookieHeader: login.cookie.split(';')[0]
+    }));
+    assert.equal(await f.sessions.authorizationHeaderFromCookie('dr_session=not-a-valid-session-id'), null);
+  }
+});
+
+test('rejects an ID token whose issuer-subject identity differs from the access-token principal', async () => {
+  const f = await fixture();
+  const login = await f.sessions.startLogin();
+  const authorizationUrl = new URL(login.url);
+  f.setAccessSubject('different-access-token-subject');
+  f.setIdToken(await f.signedIdToken(authorizationUrl.searchParams.get('nonce')));
+  await assert.rejects(f.sessions.completeCallback({
+    url: redirectUri + '?code=one-time-code&state=' + authorizationUrl.searchParams.get('state'),
+    cookieHeader: login.cookie.split(';')[0]
+  }), /oidc_token_subject_mismatch/);
   assert.equal(await f.sessions.authorizationHeaderFromCookie('dr_session=not-a-valid-session-id'), null);
 });
 

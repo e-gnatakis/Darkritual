@@ -15,8 +15,8 @@ jobs:
       - run: npm ci --ignore-scripts --no-audit --no-fund
       - run: npm test
       - run: npm run check
-      - name: Audit production dependencies
-        run: npm audit --omit=dev --audit-level=high
+      - name: Audit all dependencies
+        run: npm audit --audit-level=high
 
   browser-e2e:
     runs-on: ubuntu-24.04
@@ -55,8 +55,6 @@ jobs:
         with:
           node-version: 22
       - run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Install isolated PostgreSQL test driver
-        run: npm install --no-save --package-lock=false pg@8.16.3
       - name: Exercise migrations and durable stores against PostgreSQL
         run: node --test test/postgres-integration.test.js
         env:
