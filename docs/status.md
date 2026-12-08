@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-04 (after PR #35 and dashboard proposal review)  
+**Last reviewed:** 2026-12-08 (PR #66 candidate documentation and integration review; main baseline unchanged)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
