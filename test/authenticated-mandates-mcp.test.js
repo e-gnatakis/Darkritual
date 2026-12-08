@@ -149,8 +149,8 @@ test('authenticated MCP tools create, reserve, commit, read and revoke commercia
   assert.equal(deniedReservation.isError, true);
 });
 
-test('rejects authenticated mandate-tool registration without tenant scope', async t => {
-  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-mandate-tool-boundary-'));
+test('omits mandate tools from authenticated sessions without tenant scope', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'dark-ritual-mandate-no-tenant-'));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const eventStore = new JsonlEventStore({ journalPath: join(directory, 'events.jsonl') });
   const services = createAuthenticatedEconomyServices({ eventStore });
@@ -167,13 +167,16 @@ test('rejects authenticated mandate-tool registration without tenant scope', asy
   });
   const principalContext = await authenticator.authenticateAuthorizationHeader('Bearer no-tenant-mandate-user');
   const server = new McpServer({ name: 'dark-ritual-no-tenant', version: '1.0.0' });
-  assert.throws(() => registerAuthenticatedEconomyTools(
-    server, { principalContext }, services
-  ), /invalid_authenticated_economy_tool_context/);
+  registerAuthenticatedEconomyTools(server, { principalContext }, services);
+  const client = new Client({ name: 'dark-ritual-no-tenant-client', version: '1.0.0' });
+  const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
+  await server.connect(serverTransport);
+  await client.connect(clientTransport);
+  const tools = await client.listTools();
+  assert.equal(tools.tools.some(tool => tool.name.includes('mandate')), false);
+  await client.close();
   await server.close();
 });
-
- 
 test('does not expose authenticated commercial mandate tools on the local stdio adapter', async () => {
   const { registerEconomyTools } = await import('../src/mcp/economy-tools.js');
   const server = new McpServer({ name: 'dark-ritual-local-tool-boundary', version: '1.0.0' });
