@@ -125,7 +125,8 @@ test('fails closed on rejected, malformed or unavailable mandate authorization',
     async () => ({ status: 'denied', reservationId: 'dmr_reservation_0001' }),
     async () => ({ status: 'reserved', reservationId: 'not valid' }),
     async () => { throw new Error('mandate store unavailable'); },
-    async () => ({ status: 'reserved', reservationId: 'dmr_reservation_0001', extra: true })
+    async () => ({ status: 'reserved', reservationId: 'dmr_reservation_0001', extra: true }),
+    async () => new Proxy({}, { getPrototypeOf() { throw new Error('hostile proxy'); } })
   ];
   for (const authorizeMandateAction of callbacks) {
     const f = fixture({ authorizeMandateAction });
