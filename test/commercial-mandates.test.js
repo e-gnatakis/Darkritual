@@ -89,7 +89,7 @@ test('creates a tenant-bound commercial mandate and reserves budget idempotently
   );
   assert.equal(first.status, 'reserved');
   assert.equal(retry.id, first.id);
-  const committed = await f.service.commitUsage(f.principal, f.tenantContext, first.id);
+  await assert.rejects(\n    f.service.commitUsage(f.principal, f.tenantContext, first.id),\n    /mandate_required_evidence_missing/\n  );\n  const committed = await f.service.commitUsage(f.principal, f.tenantContext, first.id, {\n    evidenceTypes: ['source-report']\n  });
   assert.equal(committed.status, 'committed');
   assert.equal((await f.service.getMandate(f.principal, f.tenantContext, mandate.id)).status, 'active');
 });
