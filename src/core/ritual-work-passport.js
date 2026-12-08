@@ -147,6 +147,17 @@ export function createRitualExecutionEvidence({
   if (contractAddress !== null && !ADDRESS.test(contractAddress)) {
     throw new TypeError('invalid_ritual_work_evidence:contractAddress');
   }
+  if (acceptanceDecision !== 'pending' && (deliveryRef === null || deliveryRef === undefined)) {
+    throw new TypeError('invalid_ritual_work_evidence:deliveryRef_required');
+  }
+  const submitted = isoTimestamp(submittedAt, 'submittedAt');
+  const started = isoTimestamp(executionStartedAt, 'executionStartedAt');
+  const completed = isoTimestamp(executionCompletedAt, 'executionCompletedAt');
+  if ((submitted && started && Date.parse(started) < Date.parse(submitted)) ||
+      (started && completed && Date.parse(completed) < Date.parse(started)) ||
+      (submitted && completed && Date.parse(completed) < Date.parse(submitted))) {
+    throw new TypeError('invalid_ritual_work_evidence:executionTimestampOrder');
+  }
 
   const record = {
     schema: 'dark-ritual.ritual-execution-evidence.v1',
@@ -171,9 +182,9 @@ export function createRitualExecutionEvidence({
       precompileCalls: referenceList(precompileCalls, 'precompileCalls', 20),
       inputHash: optionalHash(inputHash, 'inputHash'),
       outputHash: optionalHash(outputHash, 'outputHash'),
-      submittedAt: isoTimestamp(submittedAt, 'submittedAt'),
-      executionStartedAt: isoTimestamp(executionStartedAt, 'executionStartedAt'),
-      executionCompletedAt: isoTimestamp(executionCompletedAt, 'executionCompletedAt'),
+      submittedAt: submitted,
+      executionStartedAt: started,
+      executionCompletedAt: completed,
       logRefs: referenceList(logRefs, 'logRefs'),
       receiptRef: optionalRef(receiptRef, 'receiptRef')
     },
