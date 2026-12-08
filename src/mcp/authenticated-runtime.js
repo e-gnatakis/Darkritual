@@ -10,9 +10,9 @@ import { AgentEconomyDirectory } from '../core/agent-economy.js';
 import { TaskNegotiation } from '../core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../core/task-delivery.js';
-import { TenantAccessControl } from '../core/tenant-access-control.js';
+import { CommercialMandateService } from '../core/commercial-mandates.js';
+import { TenantAccessControl, isTenantContext } from '../core/tenant-access-control.js';
 import { isAuthenticatedPrincipalContext } from '../core/principal-context.js';
-import { isTenantContext } from '../core/tenant-access-control.js';
 import { registerEconomyTools } from './economy-tools.js';
 
 function validateConfiguration(options) {
@@ -86,6 +86,10 @@ export function createAuthenticatedEconomyServices(options) {
     disputeResolverPrincipalId: config.disputeResolverPrincipalId ?? null,
     tenantAccessControl
   });
+  const commercialMandates = new CommercialMandateService({
+    ...shared,
+    tenantAccessControl
+  });
 
   return Object.freeze({
     eventStore: config.eventStore,
@@ -93,7 +97,8 @@ export function createAuthenticatedEconomyServices(options) {
     directory,
     negotiation,
     ledger,
-    delivery
+    delivery,
+    commercialMandates
   });
 }
 
@@ -110,7 +115,8 @@ export function registerAuthenticatedEconomyTools(server, context, services) {
         !isTenantContext(context.tenantContext)) ||
       !services || typeof services !== 'object' ||
       !services.directory || !services.negotiation ||
-      !services.ledger || !services.delivery || !services.eventStore) {
+      !services.ledger || !services.delivery || !services.eventStore ||
+      !services.commercialMandates) {
     throw new TypeError('invalid_authenticated_economy_tool_context');
   }
 
