@@ -1,5 +1,6 @@
 // DARK RITUAL TEST MODULE: Adversarial tests for append-only journal integrity, stream versions, locking and transaction behavior.
 import test from 'node:test';
+import { spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -123,4 +124,60 @@ test('queues concurrent operations on one store instance instead of rejecting it
   assert.equal(firstRead.length, 1);
   assert.equal(secondRead.length, 1);
   assert.equal(firstRead[0].id, secondRead[0].id);
+});
+
+
+test('fails closed on an unterminated final journal record without truncating it', async t => {
+  const { store, directory } = await fixture(t);
+  await store.append(makeEvent(0));
+  const journalPath = join(directory, 'events.jsonl');
+  const validJournal = await readFile(journalPath, 'utf8');
+  const damagedJournal = validJournal + '{"id":"partial-tail';
+  await writeFile(journalPath, damagedJournal);
+  await assert.rejects(store.read(), /event_journal_unterminated_final_record_at_line_2/);
+  assert.equal(await readFile(journalPath, 'utf8'), damagedJournal);
+});
+
+test('exclusive JSONL lock prevents concurrent child processes from committing the same stream version', async t => {
+  const { store, directory } = await fixture(t);
+  const journalPath = join(directory, 'events.jsonl');
+  const moduleUrl = new URL('../src/core/event-store.js', import.meta.url).href;
+  const source = `
+    import { JsonlEventStore } from ${JSON.stringify(moduleUrl)};
+    const store = new JsonlEventStore({ journalPath: process.env.DARK_RITUAL_TEST_JOURNAL });
+    try {
+      await store.append({
+        streamId: 'task:cross-process',
+        expectedVersion: 0,
+        type: 'task.created',
+        actor: { type: 'principal', id: 'cross-process-writer' },
+        payload: { writerPid: process.pid }
+      });
+      process.stdout.write('committed');
+    } catch (error) {
+      process.stdout.write(error.message);
+      process.exitCode = 2;
+    }
+  `;
+
+  const runWriter = () => new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, ['--input-type=module', '-e', source], {
+      env: { ...process.env, DARK_RITUAL_TEST_JOURNAL: journalPath },
+      stdio: ['ignore', 'pipe', 'pipe']
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk; });
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk; });
+    child.once('error', reject);
+    child.once('close', code => resolve({ code, stdout, stderr }));
+  });
+
+  const results = await Promise.all([runWriter(), runWriter()]);
+  assert.equal(results.filter(result => result.code === 0).length, 1, JSON.stringify(results));
+  assert.equal(results.filter(result => result.code === 2).length, 1, JSON.stringify(results));
+  assert.match(results.find(result => result.code === 2).stdout,
+    /event_store_locked|event_stream_version_conflict/);
+  assert.equal(await store.streamVersion('task:cross-process'), 1);
+  assert.equal((await store.read({ streamId: 'task:cross-process' })).length, 1);
 });
