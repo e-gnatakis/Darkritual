@@ -101,7 +101,7 @@ test('labels successful checks as code presence, never as contract or TEE verifi
   assert.equal(result.blockNumber, '100');
   assert.equal(result.contracts.AgentIdentityRegistry.status, 'code_present');
   assert.equal(result.counts.codePresent, 2);
-  assert.ok(result.limitations.some(item => item.includes('TEE')));
+  assert.ok(result.limitations.some(item => item.includes('attestation')));
   assert.ok(!JSON.stringify(result).includes('"verified"'));
   assert.equal(client.inspected.length, 2);
 });
