@@ -467,6 +467,7 @@ export async function createConfiguredWebServer({
     ? createPostgresEventStore({ transaction: databaseTransaction, encryptionKey: eventEncryptionKey })
     : new JsonlEventStore({ journalPath: join(dataDirectory, 'events.jsonl') });
 
+  try {
   const admissionPublicKey = env.DARK_RITUAL_AGENT_ADMISSION_PUBLIC_KEY
     ?.replace(/\\\\n/g, '\n')
     .replace(/\\n/g, '\n');
@@ -532,7 +533,24 @@ export async function createConfiguredWebServer({
     oidcBrowserSession: browserSession,
     browserOrigin: browserSession ? new URL(oidcRedirectUri).origin : null
   });
-  return Object.freeze({ server, services, eventStore, sessionStore });
+  return Object.freeze({
+    server, services, eventStore, sessionStore,
+    async close() {
+      const disposals = [sessionStore, eventStore]
+        .filter(store => typeof store?.dispose === 'function')
+        .map(store => store.dispose());
+      const results = await Promise.allSettled(disposals);
+      const failure = results.find(result => result.status === 'rejected');
+      if (failure) throw failure.reason;
+    }
+  });
+  } catch (error) {
+    await Promise.allSettled([
+      ...(typeof sessionStore?.dispose === 'function' ? [sessionStore.dispose()] : []),
+      ...(typeof eventStore?.dispose === 'function' ? [eventStore.dispose()] : [])
+    ]);
+    throw error;
+  }
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
