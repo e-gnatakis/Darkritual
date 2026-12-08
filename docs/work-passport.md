@@ -37,6 +37,19 @@ Evidence references are hashed, not fetched or independently validated. A matchi
 
 Call `dark_ritual_export_work_passport` with a task ID as the customer or contracted provider. An accepted contract is required. The result is a private JSON export; retain it separately if you need to compare it later.
 
+## Ritual Work Passport v2 candidate — PR #66, not merged
+
+The architecture branch adds `src/core/ritual-work-passport.js` with two primitives:
+
+- `createRitualExecutionEvidence` creates a privacy-minimizing evidence envelope linking a commercial task/contract to Ritual network, chain, job, transaction, contract, executor, attestation, precompile, hash, timestamp, log and receipt references.
+- `createRitualWorkPassportV2` combines a valid v1 commercial passport with a valid Ritual evidence record without rewriting v1 history.
+
+The nine dimensions remain independent and begin as `not_verified`: data integrity, transaction inclusion, execution provenance, executor identity, TEE attestation, computational verification, commercial acceptance, payment settlement and output correctness. The v2 helper fingerprints its structured export; it does not authenticate the supplied observations.
+
+**Integration status:** the candidate currently exposes the existing private v1 export through `dark_ritual_export_work_passport`. The v2 helper is tested as a library primitive but is not yet wired into that MCP export, because the application does not yet have a verified Ritual execution/evidence ingestion lifecycle. Do not fabricate protocol evidence or create a v2 record from placeholders merely to show a v2 badge.
+
+The v2 candidate is in draft PR #66 and is not on `main`. Its implementation is not a signed credential, proof of execution, TEE verification or proof of deliverable correctness.
+
 ## Future hardening
 
 Before describing Work Passports as externally verifiable credentials:
