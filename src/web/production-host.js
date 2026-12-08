@@ -59,6 +59,9 @@ export async function startProductionWebHost({
   host = '127.0.0.1',
   rootDir
 } = {}) {
+  if (typeof host !== 'string' || !host.trim() || host.length > 255) {
+    throw new TypeError('invalid_production_listen_host');
+  }
   if (typeof Pool !== 'function') throw new TypeError('production_postgres_driver_required');
   if (typeof createConfiguredWebServerImpl !== 'function' || typeof verifyMigrations !== 'function') {
     throw new TypeError('invalid_production_host_dependencies');
