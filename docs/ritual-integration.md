@@ -2,6 +2,8 @@
 
 **Current status:** Read-only RPC client prototype; not yet connected to the web application or a live agent runtime.
 
+**Architecture baseline:** [Ritual-Native Agent Economy](ritual-native-agent-economy.md) defines the ownership boundary, seven autonomy-property mapping, network-scoped identity model, commercial mandates, multi-agent contracting, financial separation and phased adapter integration. It is an architecture baseline, not evidence of live agent execution.
+
 ## Architecture boundary
 
 DARK RITUAL is built on top of Ritual. Ritual is the underlying agent-native blockchain and execution infrastructure; DARK RITUAL is the commercial coordination and assurance application: service discovery, agreements, task orchestration, delivery evidence, customer acceptance and reputation.
@@ -24,19 +26,24 @@ System contract addresses are deployment-specific. The documentation instructs b
 
 ## Read-only adapter prototype
 
-`src/ritual/read-only-client.js` exposes only:
+`src/ritual/read-only-client.js` exposes a bounded read-only RPC surface:
 
 - `eth_chainId`
 - `eth_blockNumber`
 - `eth_getCode`
+- `eth_getBlockByNumber`
+- `eth_getTransactionReceipt`
+- `eth_getLogs` (explicit address, topic and block range; maximum 2,000 blocks and 1,000 returned logs)
 
 The client:
 - pins HTTPS requests to the official Ritual RPC hostname and keeps the approved endpoint/transport configuration in private class fields;
 - rejects custom hosts, URL credentials, paths, query strings and insecure HTTP;
 - rejects unexpected chain IDs before returning a network status or inspecting contract code;
-- validates JSON-RPC response IDs and hexadecimal quantities/bytecode;
+- validates JSON-RPC response IDs, hexadecimal quantities/bytecode, block headers, receipts and log records;
 - uses bounded request timeouts and rejects redirects;
 - has no signing, transaction submission, contract-write, wallet or compute-fee spending methods.
+
+The versioned `src/ritual/deployment-manifest.js` records the current official-documentation address snapshot and deliberately marks it `documentation_snapshot_only`. `src/ritual/deployment-inspector.js` checks chain identity and bytecode presence, reporting `code_present`, `no_code` or `unavailable`; it does not claim contract identity, ABI compatibility, proxy implementation, TEE attestation or execution verification. No live RPC verification of the full manifest is claimed yet.
 
 The adapter is an opt-in library. Importing it does not make a network request. The local workbench status probe is also opt-in through `DARK_RITUAL_ENABLE_RITUAL_READ_ONLY=true`, and the browser contacts only the same-origin local API when the operator clicks the check button. Tests use injected mock implementations; CI does not contact Ritual Mainnet. This is not a general-purpose SSRF-safe HTTP proxy, proof of RPC honesty, or independent verification of a contract's identity or security.
 

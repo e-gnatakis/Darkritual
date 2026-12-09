@@ -28,6 +28,7 @@ export function registerEconomyTools(server, {
   delivery,
   eventStore,
   tenantAccessControl = null,
+  commercialMandates = null,
   clock = () => new Date(),
   localDevMode = false,
   simulatedCreditsEnabled = false,
@@ -37,6 +38,13 @@ export function registerEconomyTools(server, {
       !principalContext || typeof principalContext.id !== 'string' ||
       !directory || !negotiation || !ledger || !delivery ||
       !eventStore || typeof eventStore.read !== 'function' ||
+      (commercialMandates !== null && (!commercialMandates ||
+        typeof commercialMandates.createMandate !== 'function' ||
+        typeof commercialMandates.getMandate !== 'function' ||
+        typeof commercialMandates.revokeMandate !== 'function' ||
+        typeof commercialMandates.authorizeAndReserve !== 'function' ||
+        typeof commercialMandates.commitUsage !== 'function' ||
+        typeof commercialMandates.releaseReservation !== 'function')) ||
       typeof clock !== 'function') {
     throw new TypeError('economy_mcp_tool_dependencies_required');
   }
@@ -62,6 +70,85 @@ export function registerEconomyTools(server, {
     if (!isTenantContext(tenantContext)) throw new Error('invalid_tenant_capability');
     if (!tenantAccessControl) throw new TypeError('tenant_access_control_required');
   }
+  if (commercialMandates) {
+    if (!authenticatedPrincipal || !tenantContext || !tenantAccessControl) {
+      throw new Error('commercial_mandates_require_authenticated_tenant_session');
+    }
+
+    server.registerTool('dark_ritual_create_mandate', {
+      description: 'Create a tenant-scoped commercial mandate for an active agent owned by this principal. This records commercial authorization and budget limits; it does not grant wallet permissions or execute transactions.',
+      inputSchema: {
+        agentId: z.string().min(8).max(200),
+        objective: z.string().min(3).max(1000),
+        validFrom: z.string().min(1).max(64).optional(),
+        expiresAt: z.string().min(1).max(64),
+        allowedOperationClasses: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,63}$/)).min(1).max(32),
+        allowedCounterpartyIds: z.array(z.string().min(3).max(200)).min(1).max(32),
+        budgetMinor: z.number().int().positive().safe(),
+        maxPerActionMinor: z.number().int().positive().safe(),
+        maxPerTaskMinor: z.number().int().positive().safe(),
+        currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
+        delegationDepth: z.union([z.literal(0), z.literal(1)]).optional(),
+        subcontractorAllowlist: z.array(z.string().min(3).max(200)).max(32).optional(),
+        requiredEvidence: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,63}$/)).max(20).optional()
+      }
+    }, async input => textResult(await commercialMandates.createMandate(
+      principalContext, tenantContext, input
+    )));
+
+    server.registerTool('dark_ritual_get_mandate', {
+      description: 'Read a mandate belonging to this authenticated principal in the selected tenant.',
+      inputSchema: { mandateId: z.string().min(8).max(200) }
+    }, async input => textResult(await commercialMandates.getMandate(
+      principalContext, tenantContext, input.mandateId
+    )));
+
+    server.registerTool('dark_ritual_revoke_mandate', {
+      description: 'Revoke an active mandate owned by this principal. New reservations and usage commitments are then denied.',
+      inputSchema: { mandateId: z.string().min(8).max(200) }
+    }, async input => textResult(await commercialMandates.revokeMandate(
+      principalContext, tenantContext, input.mandateId
+    )));
+
+    server.registerTool('dark_ritual_authorize_mandate_action', {
+      description: 'Authorize and atomically reserve commercial budget for an action under a mandate, bound to an existing accepted commercial contract owned by this customer. This is not a wallet authorization or payment.',
+      inputSchema: {
+        mandateId: z.string().min(8).max(200),
+        contractId: z.string().min(8).max(200),
+        agentId: z.string().min(8).max(200),
+        actionId: z.string().min(3).max(200),
+        taskId: z.string().min(3).max(200),
+        counterpartyId: z.string().min(3).max(200),
+        operationClass: z.string().regex(/^[a-z][a-z0-9-]{1,63}$/),
+        amountMinor: z.number().int().positive().safe(),
+        currency: z.string().regex(/^[A-Z][A-Z0-9._-]{1,15}$/),
+        parentTaskId: z.string().min(3).max(200).nullable().optional(),
+        subcontractorAgentId: z.string().min(3).max(200).nullable().optional()
+      }
+    }, async input => textResult(await commercialMandates.authorizeAndReserve(
+      principalContext, tenantContext, input
+    )));
+
+    server.registerTool('dark_ritual_commit_mandate_usage', {
+      description: 'Commit a reserved mandate usage after required evidence categories have been recorded. Supplied evidence types are declarations, not independent proof.',
+      inputSchema: {
+        reservationId: z.string().min(8).max(200),
+        evidenceTypes: z.array(z.string().regex(/^[a-z][a-z0-9-]{1,63}$/)).max(20).optional()
+      }
+    }, async input => textResult(await commercialMandates.commitUsage(
+      principalContext, tenantContext, input.reservationId, {
+        evidenceTypes: input.evidenceTypes ?? []
+      }
+    )));
+
+    server.registerTool('dark_ritual_release_mandate_reservation', {
+      description: 'Release a reserved mandate budget allocation that was not committed.',
+      inputSchema: { reservationId: z.string().min(8).max(200) }
+    }, async input => textResult(await commercialMandates.releaseReservation(
+      principalContext, tenantContext, input.reservationId
+    )));
+  }
+
   server.registerTool('dark_ritual_register_agent', {
     description: 'Register an agent identity under the authenticated principal for this MCP session. New agents remain pending and are not discoverable until admitted.',
     inputSchema: {

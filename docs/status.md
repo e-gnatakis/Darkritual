@@ -1,6 +1,6 @@
 # Project status
 
-**Last reviewed:** 2026-12-04 (after PR #35 and dashboard proposal review)  
+**Last reviewed:** 2026-12-08 (PR #66 candidate documentation and integration review; main baseline unchanged)  
 **Stage:** Pre-alpha — local economic workflow prototype  
 **Default branch:** `main`  
 **Public deployment:** None  
@@ -8,6 +8,21 @@
 **Real funds:** Not supported
 
 This page records what is present on the default branch. It deliberately separates implemented local behavior from production readiness and from work that remains in open branches or pull requests.
+
+## Active architecture candidate — PR #66 (not merged)
+
+**Branch:** `architecture/ritual-native-agent-economy`  
+**Base:** `integration/phase-one-hardening`  
+**PR:** [#66 — Ritual-native agent economy architecture](https://github.com/e-gnatakis/Darkritual/pull/66)  
+**Release status:** Draft; not merged to `main`; not deployed.
+
+The candidate branch adds a Ritual-native architecture baseline, a versioned read-only Ritual RPC/deployment inspection layer, Work Passport v2 evidence primitives, and an event-sourced commercial mandate service. The mandate service is now composed into the authenticated runtime and exposed through tenant-scoped MCP tools for mandate creation, inspection, revocation, action reservation, usage commitment and reservation release.
+
+Contract-bound mandate reservations validate the selected commercial task and accepted contract against the locked event-store snapshot: customer principal and tenant, provider counterparty, contract currency and price ceiling, task lifecycle, and continued ownership/active status of the mandated agent. Delegation reservations additionally validate the parent task's provider principal/agent, parent contract, subcontractor identity and explicit allowlist. The candidate also adds `createAuthenticatedTaskExecutionGate`, which composes an authenticated tenant's CommercialMandateService with the in-process TaskExecutionGate through a trusted host resolver. Spend actions reserve contract-scoped mandate budget before the injected executor runs. The gate returns the reservation ID for later reconciliation; it does not automatically commit/release usage. This is commercial authorization and accounting only—not wallet authorization, actual funding, execution isolation, payment or Ritual settlement.
+
+The candidate adds an authenticated MCP integration test for this path. Its exact-head CI must be checked on the current PR head; earlier CI results do not certify later commits. The branch remains a candidate and must not be described as released functionality.
+
+Outstanding candidate work includes connecting the in-process gate to a real isolated agent runtime, implementing durable reservation reconciliation and evidence verification, integrating real Ritual job lifecycle evidence into Work Passport exports, agent-to-agent contracting/delegation, live read-only deployment verification, and production security/operational controls.
 
 ## Verified implementation on main
 
@@ -22,8 +37,8 @@ This page records what is present on the default branch. It deliberately separat
 - Delivery submission with evidence references, customer acceptance and bounded revisions.
 - Dispute opening by either party and resolution by a separately configured neutral principal.
 - Local MCP tools for the end-to-end economic workflow, private Work Passport export and event history.
-- Task execution gate prototype in `src/core/task-execution-gate.js`: loads manifest, agent authorization and usage through trusted server callbacks; normalizes plain-data requests without invoking getters; rejects accessors, symbols, inherited/extra fields, malformed operation values and non-string identifiers without coercion; denies on trusted callback/clock or policy-evaluator failures and unexpected decision shapes; invokes an injected executor only for `allow`; reports executor exceptions with an explicitly unknown outcome. This is an in-process library prototype, not a sandbox or production runtime; no real agent tools are connected.
-- Task-scoped capability manifest builder and fail-closed policy evaluator: exact tool/resource/domain allowlists, expiry, integer spend bounds and one-level subcontractor decisions. Spending and delegation return `approval_required`. This is a policy library only: it is not connected to an execution gateway, manifests are unsigned, and runtime egress/ledger enforcement is not implemented.
+- Task execution gate prototype in `src/core/task-execution-gate.js`: loads manifest, agent authorization and usage through trusted server callbacks; normalizes plain-data requests without invoking getters; rejects accessors, symbols, inherited/extra fields, malformed operation values and non-string identifiers without coercion; denies on trusted callback/clock or policy-evaluator failures and unexpected decision shapes; invokes an injected executor only for `allow` or after a trusted mandate reservation callback for spend; the authenticated runtime exposes a factory that wires the callback to CommercialMandateService. It returns the reservation ID for later reconciliation and retains it when executor outcome is unknown. This is an in-process library prototype, not a sandbox or production runtime; no real agent tools are connected.
+- Task-scoped capability manifest builder and fail-closed policy evaluator: exact tool/resource/domain allowlists, expiry, integer spend bounds and one-level subcontractor decisions. Spend can be passed to the optional mandate callback in the in-process gate; without it, spend remains pending approval. Delegation still requires approval. Manifests are unsigned, and runtime egress/production ledger enforcement is not implemented.
 - Private Work Passport v1 for customer/contracted-provider principals: accepted terms, lifecycle event references, delivery/evidence fingerprints and SHA-256 export verification. It excludes raw principal IDs, delivery summary text, raw evidence URLs and proposal text. The digest is an export fingerprint, not a signature, source authentication or proof of execution/correctness.
 - Principal-scoped request fingerprinting and idempotent retries for registration, service publication, task creation, offer submission/acceptance, delivery submission, revision requests, delivery acceptance, dispute opening and dispute resolution. Exact sequential retries return the original result; reuse with a changed command or payload is rejected.
 - Principal-scoped read authorization for task, contract, delivery, dispute and activity-history data. Public task discovery is limited to public fields; providers cannot inspect competing bids; ordinary balance responses do not disclose platform-wide revenue.

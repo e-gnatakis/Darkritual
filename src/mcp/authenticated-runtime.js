@@ -10,9 +10,10 @@ import { AgentEconomyDirectory } from '../core/agent-economy.js';
 import { TaskNegotiation } from '../core/task-negotiation.js';
 import { SimulatedEscrowLedger } from '../core/simulated-escrow-ledger.js';
 import { TaskDelivery } from '../core/task-delivery.js';
-import { TenantAccessControl } from '../core/tenant-access-control.js';
+import { CommercialMandateService, createCommercialMandateExecutionAuthorizer } from '../core/commercial-mandates.js';
+import { TaskExecutionGate } from '../core/task-execution-gate.js';
+import { TenantAccessControl, isTenantContext } from '../core/tenant-access-control.js';
 import { isAuthenticatedPrincipalContext } from '../core/principal-context.js';
-import { isTenantContext } from '../core/tenant-access-control.js';
 import { registerEconomyTools } from './economy-tools.js';
 
 function validateConfiguration(options) {
@@ -86,6 +87,10 @@ export function createAuthenticatedEconomyServices(options) {
     disputeResolverPrincipalId: config.disputeResolverPrincipalId ?? null,
     tenantAccessControl
   });
+  const commercialMandates = new CommercialMandateService({
+    ...shared,
+    tenantAccessControl
+  });
 
   return Object.freeze({
     eventStore: config.eventStore,
@@ -93,7 +98,8 @@ export function createAuthenticatedEconomyServices(options) {
     directory,
     negotiation,
     ledger,
-    delivery
+    delivery,
+    commercialMandates
   });
 }
 
@@ -110,16 +116,71 @@ export function registerAuthenticatedEconomyTools(server, context, services) {
         !isTenantContext(context.tenantContext)) ||
       !services || typeof services !== 'object' ||
       !services.directory || !services.negotiation ||
-      !services.ledger || !services.delivery || !services.eventStore) {
+      !services.ledger || !services.delivery || !services.eventStore ||
+      !services.commercialMandates) {
     throw new TypeError('invalid_authenticated_economy_tool_context');
   }
 
   return registerEconomyTools(server, {
     ...services,
+    commercialMandates: context.tenantContext ? services.commercialMandates : null,
     principalContext: context.principalContext,
     tenantContext: context.tenantContext ?? null,
     localDevMode: false,
     simulatedCreditsEnabled: false,
     localStdioAdapter: false
+  });
+}
+
+
+/**
+ * Compose the in-process execution gate with an authenticated tenant's
+ * commercial mandate service. All manifest, agent, usage, executor and
+ * mandate-context resolvers are trusted host callbacks; never expose this
+ * factory as a model-controlled configuration tool.
+ *
+ * The gate reserves contract-scoped commercial spend before invoking the
+ * executor. It returns the reservation ID; the host must verify evidence and
+ * explicitly commit/release the reservation. Unknown executor outcomes retain
+ * the reservation for reconciliation. This is not a sandbox or production host.
+ */
+export function createAuthenticatedTaskExecutionGate({
+  services,
+  context,
+  loadManifest,
+  authorizeAgent,
+  loadUsage,
+  executor,
+  resolveMandateActionContext,
+  clock = () => new Date()
+} = {}) {
+  if (!services || typeof services !== 'object' ||
+      !services.commercialMandates ||
+      !context || typeof context !== 'object' ||
+      !isAuthenticatedPrincipalContext(context.principalContext) ||
+      !isTenantContext(context.tenantContext) ||
+      typeof loadManifest !== 'function' ||
+      typeof authorizeAgent !== 'function' ||
+      typeof loadUsage !== 'function' ||
+      typeof executor !== 'function' ||
+      typeof resolveMandateActionContext !== 'function' ||
+      typeof clock !== 'function') {
+    throw new TypeError('invalid_authenticated_task_execution_gate_configuration');
+  }
+
+  const authorizeMandateAction = createCommercialMandateExecutionAuthorizer({
+    commercialMandates: services.commercialMandates,
+    principalContext: context.principalContext,
+    tenantContext: context.tenantContext,
+    resolveActionContext: resolveMandateActionContext
+  });
+
+  return new TaskExecutionGate({
+    loadManifest,
+    authorizeAgent,
+    loadUsage,
+    executor,
+    authorizeMandateAction,
+    clock
   });
 }

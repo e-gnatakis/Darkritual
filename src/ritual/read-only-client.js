@@ -3,10 +3,43 @@
  */
 const RITUAL_MAINNET_CHAIN_ID = 784;
 const DEFAULT_RPC_URL = 'https://rpc.ritualfoundation.org';
-const READ_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getCode']);
+const READ_METHODS = new Set(['eth_chainId', 'eth_blockNumber', 'eth_getCode', 'eth_getBlockByNumber', 'eth_getTransactionReceipt', 'eth_getLogs']);
 const ADDRESS_PATTERN = /^0x[a-fA-F0-9]{40}$/;
 const QUANTITY_PATTERN = /^0x(?:0|[1-9a-f][0-9a-f]*)$/i;
 const BYTECODE_PATTERN = /^0x(?:[a-fA-F0-9]{2})*$/;
+const HASH_PATTERN = /^0x[a-fA-F0-9]{64}$/;
+const MAX_LOG_RANGE = 2000;
+const MAX_LOG_RESULTS = 1000;
+
+function normalizeLog(log, expectedTransactionHash = null) {
+  if (!log || typeof log !== 'object' || Array.isArray(log) ||
+      typeof log.address !== 'string' || !ADDRESS_PATTERN.test(log.address) ||
+      typeof log.blockHash !== 'string' || !HASH_PATTERN.test(log.blockHash) ||
+      typeof log.transactionHash !== 'string' || !HASH_PATTERN.test(log.transactionHash) ||
+      (expectedTransactionHash && log.transactionHash.toLowerCase() !== expectedTransactionHash.toLowerCase()) ||
+      typeof log.data !== 'string' || !BYTECODE_PATTERN.test(log.data) ||
+      !Array.isArray(log.topics) || log.topics.length > 4 ||
+      log.topics.some(topic => typeof topic !== 'string' || !HASH_PATTERN.test(topic))) {
+    throw new RitualRpcError('invalid_log_response', 'Ritual RPC returned an invalid log');
+  }
+  const blockNumber = parseQuantity(log.blockNumber, 'invalid_log_response');
+  const transactionIndex = parseQuantity(log.transactionIndex, 'invalid_log_response');
+  const logIndex = parseQuantity(log.logIndex, 'invalid_log_response');
+  if (log.removed !== undefined && typeof log.removed !== 'boolean') {
+    throw new RitualRpcError('invalid_log_response', 'Ritual RPC returned an invalid log status');
+  }
+  return Object.freeze({
+    address: log.address.toLowerCase(),
+    blockNumber: blockNumber.toString(10),
+    blockHash: log.blockHash.toLowerCase(),
+    transactionHash: log.transactionHash.toLowerCase(),
+    transactionIndex: transactionIndex.toString(10),
+    logIndex: logIndex.toString(10),
+    data: log.data.toLowerCase(),
+    topics: Object.freeze(log.topics.map(topic => topic.toLowerCase())),
+    removed: log.removed === true
+  });
+}
 const MAX_RPC_RESPONSE_BYTES = 1_048_576;
 
 /** Read a bounded JSON-RPC response, cancelling the stream if the peer exceeds the limit. */
@@ -192,6 +225,97 @@ export class RitualReadOnlyClient {
       rpcHost: 'rpc.ritualfoundation.org',
       readOnly: true
     };
+  }
+
+  async getBlockByNumber(blockTag = 'latest') {
+    if (blockTag !== 'latest' &&
+        (typeof blockTag !== 'string' || !QUANTITY_PATTERN.test(blockTag))) {
+      throw new TypeError('invalid_ritual_block_tag');
+    }
+    const block = await this.#rpc('eth_getBlockByNumber', [blockTag, false]);
+    if (block === null) return null;
+    if (!block || typeof block !== 'object' || Array.isArray(block) ||
+        typeof block.number !== 'string' || typeof block.hash !== 'string' ||
+        !HASH_PATTERN.test(block.hash) || typeof block.parentHash !== 'string' ||
+        !HASH_PATTERN.test(block.parentHash)) {
+      throw new RitualRpcError('invalid_block_response', 'Ritual RPC returned an invalid block');
+    }
+    const number = parseQuantity(block.number, 'invalid_block_response');
+    if (blockTag !== 'latest' && number !== parseQuantity(blockTag, 'invalid_block_response')) {
+      throw new RitualRpcError('invalid_block_response', 'Ritual RPC returned a different block than requested');
+    }
+    const timestamp = parseQuantity(block.timestamp, 'invalid_block_response');
+    return Object.freeze({
+      number: number.toString(10),
+      hash: block.hash.toLowerCase(),
+      parentHash: block.parentHash.toLowerCase(),
+      timestamp: timestamp.toString(10)
+    });
+  }
+
+  async getTransactionReceipt(transactionHash) {
+    if (typeof transactionHash !== 'string' || !HASH_PATTERN.test(transactionHash)) {
+      throw new TypeError('invalid_transaction_hash');
+    }
+    const receipt = await this.#rpc('eth_getTransactionReceipt', [transactionHash]);
+    if (receipt === null) return null;
+    if (!receipt || typeof receipt !== 'object' || Array.isArray(receipt) ||
+        typeof receipt.transactionHash !== 'string' ||
+        receipt.transactionHash.toLowerCase() !== transactionHash.toLowerCase() ||
+        typeof receipt.blockHash !== 'string' || !HASH_PATTERN.test(receipt.blockHash) ||
+        typeof receipt.status !== 'string' || !/^0x[01]$/i.test(receipt.status) ||
+        !Array.isArray(receipt.logs) || receipt.logs.length > MAX_LOG_RESULTS) {
+      throw new RitualRpcError('invalid_receipt_response', 'Ritual RPC returned an invalid transaction receipt');
+    }
+    const blockNumber = parseQuantity(receipt.blockNumber, 'invalid_receipt_response');
+    const blockHash = receipt.blockHash.toLowerCase();
+    const normalizedLogs = receipt.logs.map(log => normalizeLog(log, transactionHash));
+    if (normalizedLogs.some(log => log.blockNumber !== blockNumber.toString(10) || log.blockHash !== blockHash)) {
+      throw new RitualRpcError('invalid_receipt_response', 'Ritual receipt logs do not match the receipt block');
+    }
+    return Object.freeze({
+      transactionHash: transactionHash.toLowerCase(),
+      blockHash,
+      blockNumber: blockNumber.toString(10),
+      status: receipt.status.toLowerCase() === '0x1' ? 'success' : 'reverted',
+      logs: Object.freeze(normalizedLogs)
+    });
+  }
+
+  async getLogs({ address, fromBlock, toBlock, topics = [] } = {}) {
+    if (typeof address !== 'string' || !ADDRESS_PATTERN.test(address)) {
+      throw new TypeError('invalid_log_filter_address');
+    }
+    if (typeof fromBlock !== 'string' || !QUANTITY_PATTERN.test(fromBlock) ||
+        typeof toBlock !== 'string' || !QUANTITY_PATTERN.test(toBlock)) {
+      throw new TypeError('invalid_log_filter_range');
+    }
+    const from = parseQuantity(fromBlock, 'invalid_log_filter_range');
+    const to = parseQuantity(toBlock, 'invalid_log_filter_range');
+    if (to < from || to - from >= BigInt(MAX_LOG_RANGE)) {
+      throw new TypeError('ritual_log_filter_range_exceeded');
+    }
+    if (!Array.isArray(topics) || topics.length > 4 ||
+        topics.some(topic => topic !== null &&
+          (typeof topic !== 'string' || !HASH_PATTERN.test(topic)))) {
+      throw new TypeError('invalid_log_filter_topics');
+    }
+    const logs = await this.#rpc('eth_getLogs', [{
+      address: address.toLowerCase(),
+      fromBlock,
+      toBlock,
+      ...(topics.length ? { topics } : {})
+    }]);
+    if (!Array.isArray(logs) || logs.length > MAX_LOG_RESULTS) {
+      throw new RitualRpcError('invalid_log_response', 'Ritual RPC returned an invalid log collection');
+    }
+    const normalized = logs.map(log => normalizeLog(log));
+    if (normalized.some(log => log.address !== address.toLowerCase() ||
+        BigInt(log.blockNumber) < from || BigInt(log.blockNumber) > to ||
+        topics.some((topic, index) => topic !== null && log.topics[index] !== topic.toLowerCase()))) {
+      throw new RitualRpcError('invalid_log_response', 'Ritual RPC returned logs outside the requested filter');
+    }
+    return Object.freeze(normalized);
   }
 
   async verifyContractCode(address) {
