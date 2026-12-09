@@ -278,7 +278,7 @@ export class CommercialMandateService {
     const subcontractorAgentId = input.subcontractorAgentId === undefined || input.subcontractorAgentId === null
       ? null : requireId(input.subcontractorAgentId, 'subcontractorAgentId');
     if ((parentTaskId === null) !== (subcontractorAgentId === null) ||
-        (parentTaskId !== null && (parentTaskId === taskId || contractId === null || actingAgentId === null))) {
+        (parentTaskId !== null && (parentTaskId === taskId || contractId === null))) {
       throw new TypeError('invalid_mandate:delegation_reference');
     }
     const now = this.#clock();
